@@ -1,0 +1,101 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scenes/game/results.gd" id="1"]
+
+[node name="Results" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.043, 0.047, 0.063, 1)
+
+[node name="Panel" type="MarginContainer" parent="."]
+layout_mode = 1
+anchor_left = 0.5
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -480.0
+offset_top = 60.0
+offset_right = 480.0
+offset_bottom = -60.0
+grow_horizontal = 2
+
+[node name="Box" type="VBoxContainer" parent="Panel"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Title" type="Label" parent="Panel/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.561, 0.529, 0.471, 1)
+theme_override_font_sizes/font_size = 24
+text = "Game over"
+
+[node name="Winner" type="Label" parent="Panel/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.851, 0.655, 0.357, 1)
+theme_override_font_sizes/font_size = 56
+autowrap_mode = 3
+
+[node name="How" type="Label" parent="Panel/Box"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+autowrap_mode = 3
+
+[node name="Message" type="Label" parent="Panel/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.561, 0.529, 0.471, 1)
+theme_override_font_sizes/font_size = 17
+autowrap_mode = 3
+
+[node name="Facts" type="Label" parent="Panel/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.561, 0.529, 0.471, 1)
+theme_override_font_sizes/font_size = 17
+
+[node name="Gap" type="Control" parent="Panel/Box"]
+custom_minimum_size = Vector2(0, 8)
+layout_mode = 2
+
+[node name="SpiceTitle" type="Label" parent="Panel/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.561, 0.529, 0.471, 1)
+theme_override_font_sizes/font_size = 17
+text = "Final spice"
+
+[node name="Spice" type="GridContainer" parent="Panel/Box"]
+custom_minimum_size = Vector2(420, 0)
+layout_mode = 2
+size_flags_horizontal = 0
+size_flags_vertical = 3
+theme_override_constants/h_separation = 40
+theme_override_constants/v_separation = 6
+columns = 2
+
+[node name="Footer" type="HBoxContainer" parent="Panel/Box"]
+layout_mode = 2
+
+[node name="Menu" type="Button" parent="Panel/Box/Footer"]
+custom_minimum_size = Vector2(220, 52)
+layout_mode = 2
+text = "Main menu"
+
+[node name="Spacer" type="Control" parent="Panel/Box/Footer"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Again" type="Button" parent="Panel/Box/Footer"]
+custom_minimum_size = Vector2(240, 52)
+layout_mode = 2
+text = "Play again"

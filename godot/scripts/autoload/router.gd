@@ -30,7 +30,9 @@ const SCREENS := {
 	"intro": "res://scenes/boot/intro.tscn",
 	"main_menu": "res://scenes/menus/main_menu.tscn",
 	"settings": "res://scenes/menus/settings_screen.tscn",
-	"game": "res://scenes/main.tscn",
+	"game_setup": "res://scenes/game/game_setup.tscn",
+	"game": "res://scenes/game/game.tscn",
+	"results": "res://scenes/game/results.tscn",
 }
 
 const FADE_TIME := 0.18
