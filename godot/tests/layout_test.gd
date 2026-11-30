@@ -12,6 +12,24 @@ extends SceneTree
 const SCREENS := {
 	"main_menu": "res://scenes/menus/main_menu.tscn",
 	"settings": "res://scenes/menus/settings_screen.tscn",
+	"game_setup": "res://scenes/game/game_setup.tscn",
+	"game": "res://scenes/game/game.tscn",
+	"results": "res://scenes/game/results.tscn",
+}
+
+# Params handed to on_route() like the Router would (worst-case content).
+const PARAMS := {
+	"game": {"preview": true},   # lay out the screen without an engine session
+	"results": {
+		"winner": "Bene Gesserit",
+		"message": "Bene Gesserit reveals prediction (Spacing Guild on turn 7) and wins alone!",
+		"turns": 7, "players": 6, "seed": 999999, "mode": "play",
+		"spice": [
+			{"faction": "Atreides", "spice": 30}, {"faction": "Harkonnen", "spice": 120},
+			{"faction": "Fremen", "spice": 3}, {"faction": "Emperor", "spice": 10},
+			{"faction": "Spacing Guild", "spice": 15}, {"faction": "Bene Gesserit", "spice": 5},
+		],
+	},
 }
 
 # Window shape -> viewport size after the 1920x1080 "expand" stretch.
@@ -51,6 +69,8 @@ func _test() -> Variant:
 			vp.disable_3d = true
 			root.add_child(vp)
 			var screen: Control = load(SCREENS[id]).instantiate()
+			if screen.has_method("on_route"):
+				screen.on_route(PARAMS.get(id, {}))
 			vp.add_child(screen)
 			for i in 3:
 				await process_frame   # let containers lay out

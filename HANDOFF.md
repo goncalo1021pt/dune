@@ -16,7 +16,7 @@ the board now renders with the official art via imported skin packs.
 1. **Godot run — verified.** Verified headless
    on 2026-11-26: `make tests` 79/79, `ffi_smoke` + `ffi_smoke_interactive`
    PASS, `headless_test.gd` PASS (295 decisions), all scripts pass
-   `--check-only`, and a driver that loads `main.tscn`, presses Play and clicks
+   `--check-only`, and a driver that loads the game screen, presses Play and clicks
    the first panel button each time played a full seed-42 / 6-player game to
    "Game complete." (295 decisions: 164 int, 130 select, 1 yn).
    **Still needs a human in the editor:** map rendering, layout, skin picker /
@@ -44,5 +44,5 @@ the board now renders with the official art via imported skin packs.
 make re && make tests          # confirm engine still green
 make shared                    # rebuild libdune.so
 godot --headless --path godot -s res://scripts/headless_test.gd   # bridge smoke test
-# then open godot/ in Godot 4.5+, run scenes/main.tscn, hit Play (interactive)
+# then run the game: godot --path godot  (menu -> Local Game -> Start)
 ```

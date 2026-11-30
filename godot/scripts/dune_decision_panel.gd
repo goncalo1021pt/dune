@@ -13,12 +13,16 @@ class_name DuneDecisionPanel
 #   select → one button per option   → emits the chosen option, or "" if
 #                                       allow_none and the player skips
 #
-# We build the children in code so the scene file stays small. Style hooks
-# (theme, custom_minimum_size etc.) can be applied from main.tscn.
+# We build the children in code so the scene file stays small. Styling comes
+# from the project theme; the game screen (scenes/game/game.tscn) hosts it.
 
 signal submitted(value: String)
 
-const PROMPT_FONT_SIZE := 12
+const PROMPT_FONT_SIZE := 20
+
+## Faction name per player index (from the snapshot), so the panel can say
+## "Decision for Atreides" instead of "player 0".
+var faction_names: Array = []
 
 @onready var _vbox: VBoxContainer = VBoxContainer.new()
 @onready var _prompt: Label = Label.new()
@@ -38,7 +42,8 @@ func _ready() -> void:
 	add_child(_vbox)
 	_vbox.add_theme_constant_override("separation", 6)
 
-	_actor.add_theme_color_override("font_color", Color(0.7, 0.85, 1.0))
+	_actor.add_theme_color_override("font_color", Color(0.851, 0.655, 0.357))
+	_actor.add_theme_font_size_override("font_size", 22)
 	_vbox.add_child(_actor)
 
 	_prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -58,7 +63,7 @@ func _ready() -> void:
 
 	# int row
 	_int_spin.step = 1.0
-	_int_spin.custom_minimum_size = Vector2(120, 0)
+	_int_spin.custom_minimum_size = Vector2(160, 44)
 	_int_submit.text = "Submit"
 	_int_submit.pressed.connect(func(): _emit(str(int(_int_spin.value))))
 	_int_row.add_child(_int_spin)
@@ -81,7 +86,12 @@ func _ready() -> void:
 func show_decision(req: Dictionary) -> void:
 	_kind = str(req.get("kind", ""))
 	var actor_idx := int(req.get("actor_index", -1))
-	_actor.text = "" if actor_idx < 0 else "Decision for player %d" % actor_idx
+	if actor_idx < 0:
+		_actor.text = ""
+	elif actor_idx < faction_names.size() and not str(faction_names[actor_idx]).is_empty():
+		_actor.text = "Decision for %s" % faction_names[actor_idx]
+	else:
+		_actor.text = "Decision for player %d" % actor_idx
 	_prompt.text = str(req.get("prompt", "")) if _kind != "" else "(no pending decision)"
 
 	_yn_row.visible = (_kind == "yn")

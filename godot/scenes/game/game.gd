@@ -1,0 +1,249 @@
+extends Control
+
+# Game screen: the board, the decision panel, the game state and the log.
+# Opened by Game Setup with
+#   Router.go("game", {"seed": int, "players": int, "mode": "play" | "watch"})
+#
+#   play   interactive session: step -> get_pending_decision -> submit
+#          (every seat is human for now; #53 adds AI seats)
+#   watch  AI plays to the end in one call; the final board is shown
+#
+# Esc / the Menu button opens the pause overlay. When the game ends a
+# banner offers "See results", which routes to the results screen.
+# Leaving the screen (quit, results) destroys the engine session.
+
+const BoardArt := preload("res://scripts/ui/board_art.gd")
+const DuneSkin := preload("res://scripts/dune_skin.gd")
+
+const DEFAULT_CONFIG := {"seed": 42, "players": 6, "mode": "play", "preview": false}
+const LOG_LINES := 200
+
+var config: Dictionary = DEFAULT_CONFIG.duplicate()
+
+var _session: DuneSession = null
+var _running := false
+var _stop_requested := false
+var _snapshot: Dictionary = {}
+var _game_end: Dictionary = {}     # from the GAME_ENDED event: {winner, message, turn}
+var _log_lines: Array[String] = []
+var decisions_made := 0
+
+@onready var map_view = $Layout/Map
+@onready var decision_panel = $Layout/Side/Box/Decision
+@onready var _turn_label: Label = $Layout/Side/Box/Header/Turn
+@onready var _detail_label: Label = $Layout/Side/Box/Detail
+@onready var _status_label: Label = $Layout/Side/Box/Status
+@onready var _spice_grid: GridContainer = $Layout/Side/Box/Spice
+@onready var _log: RichTextLabel = $Layout/Side/Box/Log
+@onready var _menu_button: Button = $Layout/Side/Box/Header/Menu
+@onready var _game_over: Control = $Layout/Side/Box/GameOver
+@onready var _game_over_label: Label = $Layout/Side/Box/GameOver/Box/Text
+@onready var _results_button: Button = $Layout/Side/Box/GameOver/Box/Results
+@onready var pause = $Pause
+
+func on_route(params: Dictionary) -> void:
+	config = DEFAULT_CONFIG.duplicate()
+	config.merge(params, true)
+
+func _ready() -> void:
+	_menu_button.pressed.connect(pause.open)
+	pause.quit_requested.connect(quit_to_menu)
+	_results_button.pressed.connect(show_results)
+	_game_over.visible = false
+	_apply_skin()
+	Settings.setting_changed.connect(func(section, key, _v):
+		if section == "ui" and key == "skin":
+			_apply_skin())
+	_turn_label.text = "Starting…"
+	if config.preview:
+		return   # layout checks: no engine session
+	if config.mode == "watch":
+		_run_ai.call_deferred()
+	else:
+		_run_interactive.call_deferred()
+
+# Router hook: Esc pauses / resumes / closes settings; never leaves directly.
+func on_back_requested() -> bool:
+	pause.handle_back()
+	return true
+
+func _exit_tree() -> void:
+	_stop_requested = true
+	if get_tree() != null and get_tree().paused:
+		get_tree().paused = false
+	_destroy_session()
+
+func is_running() -> bool:
+	return _running
+
+func is_game_over() -> bool:
+	return _game_over.visible
+
+func quit_to_menu() -> void:
+	_stop_requested = true
+	get_tree().paused = false
+	_destroy_session()
+	Router.go("main_menu", {}, false)
+
+func show_results() -> void:
+	Router.go("results", results_params(), false)
+
+## What the results screen gets.
+func results_params() -> Dictionary:
+	var game: Dictionary = _snapshot.get("game", {})
+	var spice := []
+	for p in _snapshot.get("players", []):
+		spice.append({"faction": str(p.get("faction_name", "?")), "spice": int(p.get("spice", 0))})
+	return {
+		"winner": str(_game_end.get("winner", "")),
+		"message": str(_game_end.get("message", "")),
+		"turns": int(game.get("turn", 0)),
+		"spice": spice,
+		"seed": int(config.seed),
+		"players": int(config.players),
+		"mode": str(config.mode),
+	}
+
+# --- Running the engine ---
+
+func _run_ai() -> void:
+	_status_label.text = "The AI is playing…"
+	await get_tree().process_frame   # let the status paint before blocking
+	_session = DuneSession.new()
+	if not _session.create(int(config.seed), int(config.players)):
+		_status_label.text = "Could not start the engine session."
+		return
+	var rc: int = _session.run_to_end()
+	_drain_events()
+	_refresh_snapshot()
+	if rc != DuneSession.RESULT_DONE:
+		_status_label.text = "Engine stopped unexpectedly (code %d)." % rc
+		return
+	_on_game_over()
+
+func _run_interactive() -> void:
+	_session = DuneSession.new()
+	if not _session.create_interactive(int(config.seed), int(config.players)):
+		_status_label.text = "Could not start the engine session."
+		return
+	_running = true
+	# step() once to leave Idle; after that submit_decision() advances the
+	# engine and returns the next state, so step() must not be called again.
+	var rc: int = _session.step()
+	while not _stop_requested:
+		_drain_events()
+		_refresh_snapshot()
+		if rc == DuneSession.RESULT_DONE:
+			_running = false
+			_on_game_over()
+			return
+		if rc != DuneSession.RESULT_PENDING:
+			_status_label.text = "Engine stopped unexpectedly (code %d)." % rc
+			break
+		var parsed: Variant = JSON.parse_string(_session.get_pending_decision())
+		if typeof(parsed) != TYPE_DICTIONARY:
+			_status_label.text = "Could not read the engine's question."
+			break
+		var req: Dictionary = parsed
+		_status_label.text = "Your decision"
+		decision_panel.show_decision(req)
+		var value: String = await decision_panel.submitted
+		if _stop_requested or _session == null:
+			return
+		decision_panel.hide_decision()
+		decisions_made += 1
+		rc = _session.submit_decision(JSON.stringify({"value": value, "correlation_id": req.get("correlation_id", 0)}))
+		await get_tree().process_frame   # also where pausing holds the loop
+	_running = false
+
+func _on_game_over() -> void:
+	decision_panel.hide_decision()
+	var winner := str(_game_end.get("winner", ""))
+	_game_over_label.text = ("%s wins!" % winner) if not winner.is_empty() else "No one won before the last turn."
+	_status_label.text = "Game over"
+	_game_over.visible = true
+	_results_button.grab_focus()
+
+func _destroy_session() -> void:
+	if _session != null:
+		_session.destroy()
+		_session = null
+	_running = false
+
+# --- Reading engine state ---
+
+func _drain_events() -> void:
+	if _session == null:
+		return
+	while true:
+		var ev_json := _session.poll_event()
+		if ev_json.is_empty():
+			break
+		var parsed: Variant = JSON.parse_string(ev_json)
+		if typeof(parsed) != TYPE_DICTIONARY:
+			continue
+		var ev: Dictionary = parsed
+		if str(ev.get("type", "")) == "GAME_ENDED":
+			_game_end = {
+				"winner": str(ev.get("player_faction", "")),
+				"message": str(ev.get("message", "")),
+				"turn": int(ev.get("turn", 0)),
+			}
+		_log_lines.append(_format_event(ev))
+	while _log_lines.size() > LOG_LINES:
+		_log_lines.pop_front()
+	_log.text = "\n".join(_log_lines)
+
+static func _format_event(ev: Dictionary) -> String:
+	var faction := str(ev.get("player_faction", ""))
+	var who := "" if faction.is_empty() else "[color=#d9a75b]%s[/color] " % faction
+	return "[color=#8f8778]T%s %s[/color]  %s%s" % [
+		str(ev.get("turn", "?")), str(ev.get("phase", "")).capitalize(), who, str(ev.get("message", ""))]
+
+func _refresh_snapshot() -> void:
+	if _session == null:
+		return
+	var parsed: Variant = JSON.parse_string(_session.get_snapshot())
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	_snapshot = parsed
+	map_view.set_snapshot(_snapshot)
+	var game: Dictionary = _snapshot.get("game", {})
+	var names: Array = []
+	for p in _snapshot.get("players", []):
+		names.append(str(p.get("faction_name", "")))
+	decision_panel.faction_names = names
+	_turn_label.text = "Turn %d · %s" % [int(game.get("turn", 0)), str(game.get("phase", "")).capitalize()]
+	_detail_label.text = "Storm in sector %d   ·   Seed %d" % [
+		int(_snapshot.get("storm", {}).get("sector", 0)), int(config.seed)]
+	_fill_spice(_snapshot.get("players", []))
+
+# Faction / spice rows in a two-column grid (aligned numbers).
+func _fill_spice(players: Array) -> void:
+	var cells := _spice_grid.get_children()
+	if cells.size() != players.size() * 2:
+		for c in cells:
+			c.queue_free()
+		cells = []
+		for i in players.size() * 2:
+			var l := Label.new()
+			l.add_theme_font_size_override("font_size", 18)
+			if i % 2 == 1:
+				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				l.custom_minimum_size.x = 60
+			_spice_grid.add_child(l)
+			cells.append(l)
+	for i in players.size():
+		cells[i * 2].text = str(players[i].get("faction_name", "?"))
+		cells[i * 2 + 1].text = str(int(players[i].get("spice", 0)))
+
+func _apply_skin() -> void:
+	var path := str(Settings.get_value("ui", "skin"))
+	var skin = null
+	if path != "<none>":
+		var paths: Array = DuneSkin.list_skin_files()
+		if path.is_empty() or not paths.has(path):
+			path = paths[0] if not paths.is_empty() else ""
+		if not path.is_empty():
+			skin = DuneSkin.load_from_file(path)
+	map_view.set_skin(skin)
