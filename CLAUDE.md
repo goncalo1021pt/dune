@@ -86,6 +86,14 @@ Same `(seed, decision trace)` → byte-identical event stream. Tested in [tests/
 
 Each of the 6 factions has its own `FactionAbility` subclass (`srcs/factions/`). Ability hooks fire from phase code (e.g. `getShipmentCost`, `onBattleWon`, `onWormHitsTerritory`, `onOtherFactionPaidForCard`). Discrete-trigger abilities are wrapped by `ReactionEngine::dispatchKaramaBlock` so opponents can spend Karama to cancel them. **Faction comparison in the codebase uses `getFactionName() == "Atreides"` strings** in ~22 places — flagged as tech debt; a `faction` enum would be safer but the refactor isn't done yet.
 
+## Godot frontend (`godot/`)
+
+- **Screens change only through the `Router` autoload** ([router.gd](godot/scripts/autoload/router.gd)): `Router.go(id, params)`, `Router.back()`. Register a new screen with one line in `SCREENS`. Never call `get_tree().change_scene_*()` directly. A screen may implement `on_route(params)` (called before `_ready`) and `on_back_requested() -> bool` (Esc; return true to handle it, e.g. to open pause).
+- **Preferences go through the `Settings` autoload** ([settings.gd](godot/scripts/autoload/settings.gd)), backed by `user://settings.cfg`. Add every new key to `DEFAULTS` first; unknown keys are rejected. Display and audio keys apply immediately.
+- **Styling** comes from the project theme [dune_theme.tres](godot/ui/theme/dune_theme.tres). Change the look there, not per node. Audio buses: `Master`, `Music`, `SFX` ([default_bus_layout.tres](godot/default_bus_layout.tres)).
+- **Tests:** every `godot/tests/*_test.gd` is a `SceneTree` script that exits non-zero on failure. `make godot-test` runs them all, including `scripts_compile_test.gd`, which compiles every GDScript with autoloads loaded. `godot --check-only` can't be used for that: it rejects autoload names.
+- **Folders:** `scenes/{boot,menus,game,overlays}` for screens (created as screens land, see #40), `ui/theme/`, `scripts/autoload/`, `tests/`.
+
 ## Conventions worth knowing
 
 - **Tabs for indentation** (the codebase is consistent on this).

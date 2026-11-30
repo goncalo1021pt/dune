@@ -218,11 +218,16 @@ godot-import: ## Import the Godot project (builds the .godot/ cache)
 		|| (echo "first import crashed (known first-scan issue), retrying" && \
 		    $(GODOT) --headless --path $(GODOT_PROJECT) --import >/dev/null 2>&1)
 
-godot-test: godot-ext godot-import ## Syntax-check every GDScript, then run the headless bridge test
-	@for f in $(GODOT_PROJECT)/scripts/*.gd; do \
-		$(GODOT) --headless --path $(GODOT_PROJECT) --check-only -s "res://$${f#$(GODOT_PROJECT)/}" >/dev/null 2>&1 \
-			|| { echo "GDScript check failed: $$f"; $(GODOT) --headless --path $(GODOT_PROJECT) --check-only -s "res://$${f#$(GODOT_PROJECT)/}"; exit 1; }; \
-	done; echo "GDScript check OK"
+# Headless test scripts: godot/tests/*_test.gd, each exits non-zero on failure.
+# scripts_compile_test.gd compiles every committed GDScript (with autoloads
+# available, which `godot --check-only` can't do).
+GD_TESTS = $(sort $(wildcard $(GODOT_PROJECT)/tests/*_test.gd))
+
+godot-test: godot-ext godot-import ## Run godot/tests/*_test.gd (incl. compiling every GDScript) and the headless bridge game
+	@for t in $(GD_TESTS); do \
+		echo "--- $$t"; \
+		$(GODOT) --headless --path $(GODOT_PROJECT) -s "res://$${t#$(GODOT_PROJECT)/}" || exit 1; \
+	done
 	$(GODOT) --headless --path $(GODOT_PROJECT) -s res://scripts/headless_test.gd
 
 .PHONY: help install build test lint fmt ci all shared windows-shared clean fclean re tests \
