@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  MAKEFLAGS: -j4
+  GODOT_VERSION: 4.6.2
+
+jobs:
+  # Engine: lint, doctest suite, both C ABI smoke tests, CLI + libdune.so build.
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Toolchain: ubuntu-latest already ships g++, make and python3.
+
+      - name: CI
+        run: make ci
+
+  # Frontend: build the GDExtension bridge against libdune.so, then run every
+  # GDScript through --check-only and play a full game headless through the
+  # bridge (godot/scripts/headless_test.gd).
+  godot:
+    name: godot
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install
+        run: make install
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install SCons
+        run: pip install scons
+
+      - name: godot-cpp cache key
+        id: gdcpp
+        run: echo "sha=$(git rev-parse HEAD:godot-cpp)" >> "$GITHUB_OUTPUT"
+
+      # godot-cpp is the slow part (several minutes); its build output only
+      # changes when the submodule is bumped. SCons decides by content hash,
+      # so restored objects are reused even though the checkout is newer.
+      - name: Cache godot-cpp build
+        uses: actions/cache@v4
+        with:
+          path: |
+            godot-cpp/bin
+            godot-cpp/gen
+            godot-cpp/src/**/*.o
+            godot-cpp/src/**/*.os
+            gdextension/.sconsign.dblite
+          key: godot-cpp-${{ runner.os }}-${{ steps.gdcpp.outputs.sha }}-${{ hashFiles('gdextension/SConstruct') }}
+
+      - name: Cache Godot
+        id: godot-bin
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-linux
+
+      - name: Download Godot
+        if: steps.godot-bin.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot
+          curl -fsSL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d ~/godot
+          mv ~/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 ~/godot/godot
+          chmod +x ~/godot/godot
+
+      - name: Godot tests
+        run: make godot-test GODOT=$HOME/godot/godot

@@ -11,7 +11,10 @@ Monorepo layout: engine sources at the root (`srcs/`, `includes/`, `tests/`, `Ma
 ## Build commands
 
 ```sh
-make              # CLI binary `dune` (AI-vs-AI on stdout)
+make              # = make help (lists every target)
+make ci           # what the `ci` CI job runs: lint + tests + smokes + build
+make godot-test   # what the `godot` CI job runs: bridge build + GDScript check + headless game
+make all          # CLI binary `dune` (AI-vs-AI on stdout)
 make shared       # libdune.so for FFI/Godot consumption
 make tests        # builds + runs the doctest binary at tests/run
 make ffi_smoke    # pure-C smoke via the v1 FFI surface (run-to-end)
@@ -19,7 +22,9 @@ make ffi_smoke_interactive   # pure-C smoke via the v2 FFI surface (step / submi
 make re           # fclean + all
 ```
 
-**`make re` is mandatory after any header layout change.** Adding/removing fields on `Event`, `DecisionRequest`, etc. produces ABI-incompatible object files in `objs/` that incremental `make` happily links into a memory-corrupting binary. We've hit this twice (PR #27, PR #30); both times it manifested as mid-game `munmap_chunk: invalid pointer` aborts. If a smoke test segfaults right after a struct edit, `make fclean && make` first — don't debug.
+The roadmap lives in GitHub issues: epics #40 (game shell: scenes, menus, stats) and #41 (playability).
+
+**`make re` is mandatory after any header layout change.** Adding/removing fields on `Event`, `DecisionRequest`, etc. produces ABI-incompatible object files in `objs/` that incremental `make` happily links into a memory-corrupting binary. We've hit this twice (PR #27, PR #30); both times it manifested as mid-game `munmap_chunk: invalid pointer` aborts. If a smoke test segfaults right after a struct edit, `make re` first — don't debug.
 
 Compiler flags are unconditional: `-Wall -Wextra -Werror -g3 -std=c++17 -fPIC`. `-Werror` includes `-Werror=unused-function`, so a stale internal helper after a refactor breaks the build (this is a feature, not a bug).
 
@@ -85,7 +90,7 @@ Each of the 6 factions has its own `FactionAbility` subclass (`srcs/factions/`).
 
 - **Tabs for indentation** (the codebase is consistent on this).
 - **Doctest** for unit tests; `ffi_smoke*.c` are pure-C linker tests for the ABI.
-- **Commit style**: PR-tracked phases (`PR Phase5 commit 0`, `PR 4c commit 1`, etc.), with a `Refs: #N` line linking to the planning issue. Each commit must build clean and pass tests at its boundary — no mid-refactor commits.
+- **Workflow** (see [CONTRIBUTING.md](CONTRIBUTING.md)): `main` is the only long-lived branch and is protected. Every change goes through a PR from a short-lived `<type>/<desc>` branch, rebased on `main`, with an assignee, a type label (`bug`/`enhancement`/`documentation`/`ci`), language labels (`c++`/`c`/`gdscript`/`python`), and a Conventional Commits title (`feat(engine): ...`), because it becomes the squash commit. CI (`ci` + `godot` jobs) and the `pr-rules` check must pass. Reference the issue with `Closes #N` in the PR body. Each commit must build clean and pass tests at its boundary — no mid-refactor commits.
 - **`./dune` seed-42 is the smoke baseline.** Many PR descriptions reference its outcome; a behavior change there isn't a regression by default but should be called out in the commit message.
 - The Godot side lives **in this repo** under its own sibling directory. The C ABI (`dune_c_api.h`) and snapshot/event/decision JSON schema (`snapshot_schema.md`) are the contract between the two sides — treat them as frozen for cross-cutting changes, but a monorepo means you can update both atomically when a real gap surfaces.
 

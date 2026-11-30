@@ -1,0 +1,73 @@
+name: PR rules
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled, assigned, unassigned]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  pr-rules:
+    name: pr-rules
+    runs-on: ubuntu-latest
+    env:
+      # At least one of these labels is required on every PR.
+      TYPE_LABELS: "bug enhancement documentation ci"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Check assignee
+        run: |
+          count=$(jq '.pull_request.assignees | length' "$GITHUB_EVENT_PATH")
+          if [ "$count" -eq 0 ]; then
+            echo "::error::This PR has no assignee. Assign it to someone (usually yourself)."
+            exit 1
+          fi
+          echo "Assignees: $(jq -r '[.pull_request.assignees[].login] | join(", ")' "$GITHUB_EVENT_PATH")"
+
+      - name: Check PR title (Conventional Commits)
+        run: |
+          # The title becomes the squash commit message on main.
+          title=$(jq -r '.pull_request.title' "$GITHUB_EVENT_PATH")
+          pattern='^(feat|fix|docs|ci|build|refactor|perf|test|style|chore|revert)(\([a-z0-9._/-]+\))?!?: [^ ].*'
+          if ! printf '%s' "$title" | grep -qE "$pattern"; then
+            echo "::error::PR title '$title' doesn't follow Conventional Commits: <type>(<optional scope>): <description>"
+            echo "Allowed types: feat fix docs ci build refactor perf test style chore revert"
+            echo "Examples: 'feat: add login page', 'fix(api): handle empty body', 'ci: cache dependencies'"
+            exit 1
+          fi
+          echo "Title OK: $title"
+
+      - name: Check type label
+        run: |
+          labels=$(jq -r '.pull_request.labels[].name' "$GITHUB_EVENT_PATH")
+          for t in $TYPE_LABELS; do
+            if printf '%s\n' "$labels" | grep -qxF "$t"; then
+              echo "Type label found: $t"
+              exit 0
+            fi
+          done
+          echo "::error::This PR needs at least one type label: $TYPE_LABELS"
+          exit 1
+
+      - name: Check branch is rebased on main
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          git fetch origin "$BASE_REF"
+          if ! git merge-base --is-ancestor "origin/$BASE_REF" HEAD; then
+            echo "::error::Branch is behind $BASE_REF. Run: git fetch origin && git rebase origin/$BASE_REF && git push --force-with-lease"
+            exit 1
+          fi
+          merges=$(git rev-list --merges "origin/$BASE_REF..HEAD")
+          if [ -n "$merges" ]; then
+            echo "::error::Branch contains merge commits. Rebase instead of merging: git rebase origin/$BASE_REF"
+            exit 1
+          fi
+          echo "Branch is up to date with $BASE_REF and has linear history."
