@@ -1,4 +1,4 @@
-[gd_resource type="Theme" load_steps=8 format=3]
+[gd_resource type="Theme" load_steps=11 format=3]
 
 ; Shared theme for every screen (set as the project's custom theme).
 ; Palette: dark night-sky panels with a sand accent.
@@ -96,6 +96,39 @@ content_margin_top = 4.0
 content_margin_right = 8.0
 content_margin_bottom = 4.0
 
+[sub_resource type="StyleBoxFlat" id="tab_selected"]
+bg_color = Color(0.165, 0.18, 0.22, 1)
+border_width_bottom = 3
+border_color = Color(0.851, 0.655, 0.357, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+content_margin_left = 22.0
+content_margin_top = 10.0
+content_margin_right = 22.0
+content_margin_bottom = 10.0
+
+[sub_resource type="StyleBoxFlat" id="tab_unselected"]
+bg_color = Color(0.118, 0.129, 0.161, 1)
+border_width_bottom = 3
+border_color = Color(0.851, 0.655, 0.357, 0.15)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+content_margin_left = 22.0
+content_margin_top = 10.0
+content_margin_right = 22.0
+content_margin_bottom = 10.0
+
+[sub_resource type="StyleBoxFlat" id="tab_hovered"]
+bg_color = Color(0.22, 0.235, 0.282, 1)
+border_width_bottom = 3
+border_color = Color(0.851, 0.655, 0.357, 0.5)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+content_margin_left = 22.0
+content_margin_top = 10.0
+content_margin_right = 22.0
+content_margin_bottom = 10.0
+
 [resource]
 default_font_size = 20
 Button/colors/font_color = Color(0.91, 0.863, 0.769, 1)
@@ -120,3 +153,20 @@ OptionButton/colors/font_color = Color(0.91, 0.863, 0.769, 1)
 Panel/styles/panel = SubResource("panel")
 PanelContainer/styles/panel = SubResource("panel")
 RichTextLabel/colors/default_color = Color(0.91, 0.863, 0.769, 1)
+TabContainer/colors/font_selected_color = Color(1, 0.953, 0.867, 1)
+TabContainer/colors/font_unselected_color = Color(0.561, 0.529, 0.471, 1)
+TabContainer/colors/font_hovered_color = Color(0.91, 0.863, 0.769, 1)
+TabContainer/styles/panel = SubResource("panel")
+TabContainer/styles/tab_selected = SubResource("tab_selected")
+TabContainer/styles/tab_unselected = SubResource("tab_unselected")
+TabContainer/styles/tab_hovered = SubResource("tab_hovered")
+TabContainer/styles/tab_focus = SubResource("button_focus")
+CheckButton/colors/font_color = Color(0.91, 0.863, 0.769, 1)
+CheckButton/colors/font_pressed_color = Color(0.91, 0.863, 0.769, 1)
+CheckButton/colors/font_hover_pressed_color = Color(1, 0.953, 0.867, 1)
+CheckButton/colors/font_hover_color = Color(1, 0.953, 0.867, 1)
+CheckButton/styles/normal = SubResource("button_normal")
+CheckButton/styles/pressed = SubResource("button_normal")
+CheckButton/styles/hover = SubResource("button_hover")
+CheckButton/styles/hover_pressed = SubResource("button_hover")
+CheckButton/styles/focus = SubResource("button_focus")

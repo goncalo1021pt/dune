@@ -23,6 +23,12 @@ const DEFAULT_PATH := "user://settings.cfg"
 ## 1920x1080, with extra width (ultrawide) or height (tall windows).
 const MIN_WINDOW_SIZE := Vector2i(1024, 600)
 
+## UI scale range. Scale zooms the whole UI, which shrinks the space a screen
+## lays out in (1920x1080 / scale), so the maximum bounds the smallest layout
+## area: at 1.25 a screen gets 1536x864. tests/layout_test.gd checks that.
+const UI_SCALE_MIN := 0.8
+const UI_SCALE_MAX := 1.25
+
 const DEFAULTS := {
 	"display": {
 		# Decided 2026-11-30: start fullscreen; F11 / Alt+Enter toggles.
@@ -149,7 +155,7 @@ func _apply(section: String, key: String) -> void:
 						DisplayServer.VSYNC_ENABLED if get_value(section, key)
 						else DisplayServer.VSYNC_DISABLED)
 				"ui_scale":
-					get_tree().root.content_scale_factor = clampf(float(get_value(section, key)), 0.5, 3.0)
+					get_tree().root.content_scale_factor = clampf(float(get_value(section, key)), UI_SCALE_MIN, UI_SCALE_MAX)
 
 static func _numeric_pair(a: Variant, b: Variant) -> bool:
 	var nums := [TYPE_INT, TYPE_FLOAT]

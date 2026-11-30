@@ -29,6 +29,7 @@ const SCREENS := {
 	"splash": "res://scenes/boot/splash.tscn",
 	"intro": "res://scenes/boot/intro.tscn",
 	"main_menu": "res://scenes/menus/main_menu.tscn",
+	"settings": "res://scenes/menus/settings_screen.tscn",
 	"game": "res://scenes/main.tscn",
 }
 
