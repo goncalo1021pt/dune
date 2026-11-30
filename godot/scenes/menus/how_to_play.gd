@@ -1,0 +1,103 @@
+extends Control
+
+# How to Play: the goal, the turn's phases, the game screen, and the
+# controls. Static reference for now; an interactive tutorial is later.
+# Keep the rules text in step with the engine (srcs/), not the physical
+# board game, wherever they differ.
+
+const ControlsInfo := preload("res://scripts/ui/controls_info.gd")
+
+const SAND := "#d9a75b"
+const MUTED := "#8f8778"
+
+const GOAL := """[font_size=26]Control three strongholds.[/font_size]
+
+The five strongholds are [color=%s]Arrakeen, Carthag, Sietch Tabr, Habbanya Sietch[/color] and [color=%s]Tuek's Sietch[/color]. A faction that controls three of them at the end of a turn (the Mentat Pause) wins.
+
+The game lasts [b]10 turns[/b]. If nobody has won by then, the [color=%s]Spacing Guild[/color] wins (when it's in the game).
+
+At the start the [color=%s]Bene Gesserit[/color] secretly predict a winner and a turn. If that faction wins on that turn, the Bene Gesserit win instead.
+
+Six factions take part, each with its own abilities: Atreides, Harkonnen, Fremen, Emperor, Spacing Guild and Bene Gesserit."""
+
+const PHASES := [
+	["Storm", "The storm moves around the board. Forces and spice in the desert sectors it passes are destroyed."],
+	["Spice Blow", "Spice appears in a desert territory, or a sandworm appears and devours what's there."],
+	["CHOAM Charity", "Factions with 0 or 1 spice can collect charity to get back up to 2."],
+	["Bidding", "Treachery cards are auctioned: bid spice for weapons, defenses and special cards."],
+	["Revival", "Bring forces and leaders back from the Tleilaxu Tanks."],
+	["Shipment & Movement", "Ship forces onto Arrakis (paying spice), then move them across the board."],
+	["Battle", "Factions sharing a territory fight with a leader, dialled forces and treachery cards."],
+	["Spice Collection", "Forces in a territory with spice collect it."],
+	["Mentat Pause", "Victory is checked; then the next turn begins."],
+]
+
+const SCREEN := """[font_size=24]The board[/font_size]
+Coloured circles are [b]forces[/b]: the faction's colour and how many are there. Orange circles are [b]spice[/b] with the amount. The red wedge is the [b]storm[/b]. Hover over the board to see a territory's name.
+
+[font_size=24]The side panel[/font_size]
+At the top: the turn, the phase and where the storm is.
+[color=%s]Decisions[/color] appear below: answer yes/no, pick a number, or choose an option ([i]Skip[/i] where that's allowed). The panel says which faction is deciding; for now you make every faction's decisions.
+Then each faction's spice, and the log of everything that happened.
+
+[font_size=24]The menu[/font_size]
+[b]Menu[/b] or [b]Esc[/b] pauses the game: resume, change settings or quit to the main menu."""
+
+## What Back / Esc does (overlays may replace it).
+var close_handler: Callable = func():
+	if not await Router.back():
+		Router.go("main_menu", {}, false)
+
+@onready var _tabs: TabContainer = $Panel/Box/Tabs
+@onready var _back: Button = $Panel/Box/Footer/Back
+
+func _ready() -> void:
+	_add_text_tab("Goal", GOAL % [SAND, SAND, SAND, SAND])
+	var turn := "[font_size=24]Every turn runs through nine phases:[/font_size]\n\n"
+	for i in PHASES.size():
+		turn += "[color=%s][b]%d. %s[/b][/color]   %s\n\n" % [SAND, i + 1, PHASES[i][0], PHASES[i][1]]
+	_add_text_tab("A turn", turn)
+	_add_text_tab("The game screen", SCREEN % SAND)
+	_add_controls_tab()
+	_back.pressed.connect(func(): close_handler.call())
+	_tabs.get_tab_bar().grab_focus.call_deferred()
+
+func get_tab_titles() -> Array:
+	var out := []
+	for i in _tabs.get_tab_count():
+		out.append(_tabs.get_tab_title(i))
+	return out
+
+func _add_text_tab(title: String, bbcode: String) -> void:
+	var text := RichTextLabel.new()
+	text.name = title
+	text.bbcode_enabled = true
+	text.text = bbcode
+	text.scroll_active = true
+	text.add_theme_constant_override("line_separation", 4)
+	_tabs.add_child(_margin(text))
+	_tabs.set_tab_title(_tabs.get_tab_count() - 1, title)
+
+func _add_controls_tab() -> void:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 48)
+	grid.add_theme_constant_override("v_separation", 16)
+	for b in ControlsInfo.BINDINGS:
+		var what := Label.new()
+		what.text = b[0]
+		what.custom_minimum_size.x = 340
+		var keys := Label.new()
+		keys.text = b[1]
+		keys.add_theme_color_override("font_color", Color(SAND))
+		grid.add_child(what)
+		grid.add_child(keys)
+	_tabs.add_child(_margin(grid))
+	_tabs.set_tab_title(_tabs.get_tab_count() - 1, "Controls")
+
+func _margin(child: Control) -> MarginContainer:
+	var m := MarginContainer.new()
+	for side in ["left", "top", "right", "bottom"]:
+		m.add_theme_constant_override("margin_" + side, 28)
+	m.add_child(child)
+	return m

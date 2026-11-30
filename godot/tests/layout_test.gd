@@ -15,6 +15,8 @@ const SCREENS := {
 	"game_setup": "res://scenes/game/game_setup.tscn",
 	"game": "res://scenes/game/game.tscn",
 	"results": "res://scenes/game/results.tscn",
+	"how_to_play": "res://scenes/menus/how_to_play.tscn",
+	"credits": "res://scenes/menus/credits.tscn",
 }
 
 # Params handed to on_route() like the Router would (worst-case content).

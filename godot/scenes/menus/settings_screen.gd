@@ -9,6 +9,7 @@ extends Control
 # talks to Settings and calls `close()` when done.
 
 const DuneSkin := preload("res://scripts/dune_skin.gd")
+const ControlsInfo := preload("res://scripts/ui/controls_info.gd")
 
 const MUTED := Color(0.561, 0.529, 0.471)
 const ROW_LABEL_WIDTH := 340.0
@@ -101,14 +102,7 @@ func _build_gameplay() -> void:
 
 func _build_controls() -> void:
 	var grid := _new_tab("Controls")
-	var bindings := [
-		["Select / press", "Left click, Enter, gamepad A"],
-		["Move between options", "Arrow keys, gamepad D-pad"],
-		["Back / skip intro", "Esc"],
-		["Toggle fullscreen", "F11 or Alt+Enter"],
-		["Switch settings tab", "Ctrl+Tab, or click the tab"],
-	]
-	for b in bindings:
+	for b in ControlsInfo.BINDINGS:
 		var key := Label.new()
 		key.text = b[1]
 		_row(grid, b[0], key, "")

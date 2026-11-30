@@ -30,6 +30,8 @@ const SCREENS := {
 	"intro": "res://scenes/boot/intro.tscn",
 	"main_menu": "res://scenes/menus/main_menu.tscn",
 	"settings": "res://scenes/menus/settings_screen.tscn",
+	"how_to_play": "res://scenes/menus/how_to_play.tscn",
+	"credits": "res://scenes/menus/credits.tscn",
 	"game_setup": "res://scenes/game/game_setup.tscn",
 	"game": "res://scenes/game/game.tscn",
 	"results": "res://scenes/game/results.tscn",
