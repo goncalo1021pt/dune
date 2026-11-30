@@ -17,9 +17,16 @@ signal setting_changed(section: String, key: String, value: Variant)
 
 const DEFAULT_PATH := "user://settings.cfg"
 
+## Smallest window the game can be resized to (real pixels). Together with
+## the project's 1920x1080 "canvas_items + expand" stretch, this bounds the
+## shapes every screen must lay out for: the viewport is always at least
+## 1920x1080, with extra width (ultrawide) or height (tall windows).
+const MIN_WINDOW_SIZE := Vector2i(1024, 600)
+
 const DEFAULTS := {
 	"display": {
-		"fullscreen": false,
+		# Decided 2026-11-30: start fullscreen; F11 / Alt+Enter toggles.
+		"fullscreen": true,
 		"vsync": true,
 		"ui_scale": 1.0,
 	},
@@ -44,7 +51,20 @@ var _cfg := ConfigFile.new()
 
 func _ready() -> void:
 	load_from(DEFAULT_PATH)
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_min_size(MIN_WINDOW_SIZE)
 	apply_all()
+
+# F11 or Alt+Enter toggles fullscreen from anywhere (and is saved).
+func _unhandled_input(event: InputEvent) -> void:
+	if is_fullscreen_toggle(event):
+		get_viewport().set_input_as_handled()
+		set_value("display", "fullscreen", not get_value("display", "fullscreen"))
+
+static func is_fullscreen_toggle(event: InputEvent) -> bool:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return false
+	return event.keycode == KEY_F11 or (event.keycode == KEY_ENTER and event.alt_pressed)
 
 # Re-points the store at `p` and loads it. A missing or unreadable file is
 # not an error: every value just reads as its default. Tests use this to work

@@ -45,7 +45,7 @@ func _test_settings() -> Variant:
 	settings.load_from(TEST_CFG)
 
 	_check(settings.get_value("audio", "music") == 0.8, "default music volume is 0.8")
-	_check(settings.get_value("display", "fullscreen") == false, "default fullscreen is false")
+	_check(settings.get_value("display", "fullscreen") == true, "default fullscreen is true (start fullscreen)")
 	_check(settings.get_value("ui", "skin") == "", "default skin is empty")
 
 	var seen := []
@@ -70,13 +70,21 @@ func _test_settings() -> Variant:
 	disk.set_value("display", "fullscreen", "yes please")
 	disk.save(TEST_CFG)
 	settings.load_from(TEST_CFG)
-	_check(settings.get_value("display", "fullscreen") == false, "wrong-typed value reads as default")
+	_check(settings.get_value("display", "fullscreen") == true, "wrong-typed value reads as default")
 	_check(is_equal_approx(settings.get_value("audio", "music"), 0.3), "other values survive a reload")
 
 	# The [ui] skin key written before this autoload existed still reads.
 	settings.set_value("ui", "skin", "res://assets/skins/gf9art-zimmer.json")
 	settings.load_from(TEST_CFG)
 	_check(settings.get_value("ui", "skin") == "res://assets/skins/gf9art-zimmer.json", "ui/skin persists")
+
+	# Fullscreen shortcut detection: F11 and Alt+Enter, not plain Enter.
+	_check(settings.is_fullscreen_toggle(_key(KEY_F11)), "F11 toggles fullscreen")
+	_check(settings.is_fullscreen_toggle(_key(KEY_ENTER, true)), "Alt+Enter toggles fullscreen")
+	_check(not settings.is_fullscreen_toggle(_key(KEY_ENTER)), "plain Enter does not")
+	var echo := _key(KEY_F11)
+	echo.echo = true
+	_check(not settings.is_fullscreen_toggle(echo), "held-key repeats do not")
 
 	settings.reset_to_defaults()
 	_check(settings.get_value("audio", "music") == 0.8, "reset_to_defaults restores defaults")
@@ -159,3 +167,10 @@ func _press_cancel() -> void:
 func _settle() -> void:
 	for i in 3:
 		await process_frame
+
+func _key(code: Key, alt := false) -> InputEventKey:
+	var ev := InputEventKey.new()
+	ev.keycode = code
+	ev.alt_pressed = alt
+	ev.pressed = true
+	return ev

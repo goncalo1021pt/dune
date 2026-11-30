@@ -14,6 +14,9 @@ var _finished := false
 # _input, not _unhandled_input: the screen's own Control root would otherwise
 # swallow mouse clicks before an unhandled-input handler sees them.
 func _input(event: InputEvent) -> void:
+	# The fullscreen shortcut (F11 / Alt+Enter) is not a skip.
+	if Settings.is_fullscreen_toggle(event):
+		return
 	var pressed := false
 	if event is InputEventKey:
 		pressed = event.pressed and not event.echo

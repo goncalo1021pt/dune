@@ -28,6 +28,7 @@ const SCREENS := {
 	"boot": "res://scenes/boot/boot.tscn",
 	"splash": "res://scenes/boot/splash.tscn",
 	"intro": "res://scenes/boot/intro.tscn",
+	"main_menu": "res://scenes/menus/main_menu.tscn",
 	"game": "res://scenes/main.tscn",
 }
 
@@ -57,6 +58,13 @@ func _ready() -> void:
 
 func register(id: String, scene_path: String) -> void:
 	_registry[id] = scene_path
+
+## Removes a screen id (or restores it from SCREENS when given a path).
+## Mostly for tests that register stand-in screens.
+func unregister(id: String) -> void:
+	_registry.erase(id)
+	if SCREENS.has(id):
+		_registry[id] = SCREENS[id]
 
 func has_screen(id: String) -> bool:
 	return _registry.has(id)

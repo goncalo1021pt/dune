@@ -55,6 +55,17 @@ func _ready() -> void:
 
 	status_label.text = "libdune API %s" % DuneSession.api_version()
 
+# Router hook (Esc). While an interactive game is running, swallow it so a
+# stray key press can't throw the game away; the pause overlay (#45) will
+# take this over. Otherwise let the Router go back (to the main menu).
+func on_back_requested() -> bool:
+	return _interactive_running
+
+func _exit_tree() -> void:
+	# Leaving the screen ends the session (joins the engine's worker thread).
+	_stop_requested = true
+	_destroy_session()
+
 # --- Skin selector ---
 
 func _populate_skin_picker() -> void:
