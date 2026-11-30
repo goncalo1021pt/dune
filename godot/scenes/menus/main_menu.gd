@@ -34,8 +34,14 @@ const ENTRIES := [
 
 const TITLE := "DUNE"
 const BG := Color(0.043, 0.047, 0.063)
-const MUTED := Color(0.561, 0.529, 0.471)
 const STORM_SPEED := 0.12   # radians per second: a slow drift, not a show
+
+# Layout, in viewport units. The project stretches a 1920x1080 base with
+# "expand", so the viewport is always at least 1920x1080; ultrawide windows
+# add width, tall windows add height. The board gets everything right of the
+# menu column, minus these margins.
+const BOARD_GAP := 100.0      # between the menu column and the board's art
+const BOARD_MARGIN := 48.0    # between the board's art and the screen edges
 
 ## Replaced in tests so "Quit" doesn't end the test run.
 var quit_handler: Callable = func(): get_tree().quit()
@@ -84,14 +90,14 @@ func _build_entries() -> void:
 	for entry in ENTRIES:
 		if entry.id == "quit":
 			var gap := Control.new()
-			gap.custom_minimum_size = Vector2(0, 14)
+			gap.custom_minimum_size = Vector2(0, 18)
 			_entries_box.add_child(gap)
 		var b := Button.new()
 		b.name = entry.id
 		b.text = entry.label
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(300, 44)
-		b.add_theme_font_size_override("font_size", 20)
+		b.custom_minimum_size = Vector2(380, 54)
+		b.add_theme_font_size_override("font_size", 24)
 		var available := is_available(entry)
 		b.disabled = not available
 		# Disabled entries are skipped by keyboard/gamepad navigation.
@@ -108,11 +114,11 @@ func _build_entries() -> void:
 func _soon_tag() -> Label:
 	var tag := Label.new()
 	tag.text = "SOON"
-	tag.add_theme_font_size_override("font_size", 11)
+	tag.add_theme_font_size_override("font_size", 13)
 	tag.add_theme_color_override("font_color", Color(BoardArt.SAND, 0.55))
 	tag.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	tag.offset_left = -58
-	tag.offset_right = -14
+	tag.offset_left = -70
+	tag.offset_right = -16
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return tag
@@ -143,28 +149,35 @@ func get_button(id: String) -> Button:
 
 # --- Backdrop ---
 
+## Where the board goes for the current size: {center, radius, art_radius}.
+## `radius` is what draw_board() takes; `art_radius` is how far the drawn
+## artwork actually reaches (frame included), which is what must fit.
+func board_layout() -> Dictionary:
+	var col: Control = $Column
+	var left := col.position.x + col.size.x + BOARD_GAP
+	var region := Rect2(left, BOARD_MARGIN, size.x - left - BOARD_MARGIN, size.y - BOARD_MARGIN * 2.0)
+	var art_r := maxf(0.0, minf(region.size.x, region.size.y) * 0.5)
+	var extent := BoardArt.art_extent(_skin)
+	return {
+		"center": region.get_center(),
+		"radius": art_r / extent,
+		"art_radius": art_r,
+	}
+
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), BG)
 
 	# Board on the right, slightly dimmed, with the storm drifting around it.
-	var r := minf(size.y * 0.44, size.x * 0.30)
-	var c := Vector2(size.x * 0.66, size.y * 0.52)
+	var board := board_layout()
+	var c: Vector2 = board.center
+	var r: float = board.radius
 	BoardArt.draw_board(self, c, r, 0.62, _skin)
 	var front := BoardArt.storm_start_angle(_skin) - _t * STORM_SPEED
 	BoardArt.draw_storm(self, c, r, front, 0.62, _skin != null, _dust, _t)
 
-	# Fade the left side to background so the menu reads over the board.
-	var w := size.x * 0.55
-	draw_polygon(
-		PackedVector2Array([Vector2(0, 0), Vector2(w, 0), Vector2(w, size.y), Vector2(0, size.y)]),
-		PackedColorArray([BG, Color(BG, 0.0), Color(BG, 0.0), BG]))
-	draw_rect(Rect2(0, 0, w * 0.45, size.y), BG)
-
-	# Title above the entries.
+	# Title, centred in its slot at the top of the menu column.
 	if _font != null:
-		var col: Control = $Column
-		var fs := int(clampf(size.y * 0.075, 40.0, 84.0))
-		var cx := col.position.x + col.size.x * 0.5
-		BoardArt.draw_title(self, _font, TITLE, cx, col.position.y - fs * 0.55, fs, 1.0, 1.0)
-		draw_string(_font, Vector2(col.position.x, size.y - 28), "a game by goncalo1021pt",
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, MUTED)
+		var title: Control = $Column/Title
+		var rect := Rect2(title.global_position - global_position, title.size)
+		var fs := 96
+		BoardArt.draw_title(self, _font, TITLE, rect.get_center().x, rect.end.y - 44.0, fs, 1.0, 1.0)

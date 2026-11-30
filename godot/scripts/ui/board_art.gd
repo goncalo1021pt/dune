@@ -38,6 +38,43 @@ static func load_board_skin():
 			return skin
 	return null
 
+## How far the drawn board reaches from its centre, as a multiple of the
+## radius passed to draw_board(): the skin image extends past the planet
+## circle (frame, sector arrows), the procedural wheel draws an outer ring.
+## Size boards with this so the whole artwork fits on screen.
+static func art_extent(skin) -> float:
+	if skin != null and skin.board_radius > 0.0:
+		var r := _opaque_rect(skin)   # skin pixel space
+		var c: Vector2 = skin.board_center
+		var far := maxf(maxf(c.x - r.position.x, r.end.x - c.x), maxf(c.y - r.position.y, r.end.y - c.y))
+		return far / skin.board_radius
+	return 1.08
+
+# Opaque bounds of the skin's map image, in skin pixel space. Board images
+# carry transparent margins (the GF9 one has ~15% above and below the
+# circle), so the image rectangle overstates the artwork. Measured once per
+# image and cached for the session.
+static var _opaque_cache := {}
+
+static func _opaque_rect(skin) -> Rect2:
+	var key: String = skin.map_image_path
+	if _opaque_cache.has(key):
+		return _opaque_cache[key]
+	var full := Rect2(Vector2.ZERO, skin.map_size)
+	var tex: Texture2D = skin.get_map_texture()
+	var img: Image = tex.get_image() if tex != null else null
+	if img == null or img.is_empty() or skin.map_size.x <= 0.0:
+		_opaque_cache[key] = full
+		return full
+	var used := img.get_used_rect()
+	if used.size.x <= 0 or used.size.y <= 0:
+		_opaque_cache[key] = full
+		return full
+	var s: float = skin.map_size.x / float(img.get_width())
+	var rect := Rect2(Vector2(used.position) * s, Vector2(used.size) * s)
+	_opaque_cache[key] = rect
+	return rect
+
 ## Angle (radians, screen space) of the Storm Start sector's centre.
 static func storm_start_angle(skin) -> float:
 	if skin != null:
