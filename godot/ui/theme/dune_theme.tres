@@ -1,0 +1,122 @@
+[gd_resource type="Theme" load_steps=8 format=3]
+
+; Shared theme for every screen (set as the project's custom theme).
+; Palette: dark night-sky panels with a sand accent.
+;   background #14161c   panel #1e2129   panel-raised #2a2e38
+;   sand accent #d9a75b  text #e8dcc4    muted text #8f8778
+
+[sub_resource type="StyleBoxFlat" id="panel"]
+bg_color = Color(0.118, 0.129, 0.161, 0.96)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.851, 0.655, 0.357, 0.25)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+content_margin_left = 10.0
+content_margin_top = 8.0
+content_margin_right = 10.0
+content_margin_bottom = 8.0
+
+[sub_resource type="StyleBoxFlat" id="button_normal"]
+bg_color = Color(0.165, 0.18, 0.22, 1)
+border_width_bottom = 2
+border_color = Color(0.851, 0.655, 0.357, 0.35)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+content_margin_left = 14.0
+content_margin_top = 6.0
+content_margin_right = 14.0
+content_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxFlat" id="button_hover"]
+bg_color = Color(0.22, 0.235, 0.282, 1)
+border_width_bottom = 2
+border_color = Color(0.851, 0.655, 0.357, 0.9)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+content_margin_left = 14.0
+content_margin_top = 6.0
+content_margin_right = 14.0
+content_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxFlat" id="button_pressed"]
+bg_color = Color(0.851, 0.655, 0.357, 1)
+border_width_bottom = 2
+border_color = Color(0.6, 0.44, 0.2, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+content_margin_left = 14.0
+content_margin_top = 6.0
+content_margin_right = 14.0
+content_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxFlat" id="button_disabled"]
+bg_color = Color(0.141, 0.149, 0.176, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+content_margin_left = 14.0
+content_margin_top = 6.0
+content_margin_right = 14.0
+content_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxFlat" id="button_focus"]
+draw_center = false
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.851, 0.655, 0.357, 0.8)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="line_edit"]
+bg_color = Color(0.09, 0.098, 0.122, 1)
+border_width_bottom = 1
+border_color = Color(0.851, 0.655, 0.357, 0.4)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 8.0
+content_margin_bottom = 4.0
+
+[resource]
+default_font_size = 16
+Button/colors/font_color = Color(0.91, 0.863, 0.769, 1)
+Button/colors/font_hover_color = Color(1, 0.953, 0.867, 1)
+Button/colors/font_pressed_color = Color(0.078, 0.086, 0.11, 1)
+Button/colors/font_focus_color = Color(1, 0.953, 0.867, 1)
+Button/colors/font_disabled_color = Color(0.561, 0.529, 0.471, 0.6)
+Button/styles/normal = SubResource("button_normal")
+Button/styles/hover = SubResource("button_hover")
+Button/styles/pressed = SubResource("button_pressed")
+Button/styles/disabled = SubResource("button_disabled")
+Button/styles/focus = SubResource("button_focus")
+Label/colors/font_color = Color(0.91, 0.863, 0.769, 1)
+LineEdit/colors/font_color = Color(0.91, 0.863, 0.769, 1)
+LineEdit/styles/normal = SubResource("line_edit")
+LineEdit/styles/focus = SubResource("line_edit")
+OptionButton/styles/normal = SubResource("button_normal")
+OptionButton/styles/hover = SubResource("button_hover")
+OptionButton/styles/pressed = SubResource("button_pressed")
+OptionButton/styles/focus = SubResource("button_focus")
+OptionButton/colors/font_color = Color(0.91, 0.863, 0.769, 1)
+Panel/styles/panel = SubResource("panel")
+PanelContainer/styles/panel = SubResource("panel")
+RichTextLabel/colors/default_color = Color(0.91, 0.863, 0.769, 1)
