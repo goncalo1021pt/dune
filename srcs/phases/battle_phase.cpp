@@ -94,10 +94,10 @@ std::string selectBattleCard(PhaseContext& ctx, Player* player,
 		return "";
 	}
 
-	if (ctx.adapter) {
+	if (ctx.adapterFor(player->getFactionIndex())) {
 		DecisionRequest req;
 		req.kind = "select";
-		req.actor_index = -1;  // caller sets player index implicitly via player ptr
+		req.actor_index = player->getFactionIndex();
 		req.prompt = player->getFactionName() + ", choose a " + label + " card:";
 		req.options = available;
 		req.allow_none = allowNone;
@@ -181,8 +181,7 @@ BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player,
 		return choice;
 	}
 
-	auto view = ctx.getBattleView();
-	if (!view.interactiveMode) {
+	if (!ctx.adapterFor(player->getFactionIndex())) {
 		if (!leaders.empty()) {
 			int bestIdx = 0;
 			int bestPower = -1;
@@ -205,7 +204,7 @@ BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player,
 		return choice;
 	}
 
-	if (ctx.adapter) {
+	if (ctx.adapterFor(player->getFactionIndex())) {
 		std::vector<std::string> options;
 		for (const auto& l : leaders) {
 			options.push_back(l.name + " (power:" + std::to_string(l.power) + ")");
@@ -216,6 +215,7 @@ BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player,
 
 		DecisionRequest req;
 		req.kind = "select";
+		req.actor_index = player->getFactionIndex();
 		req.prompt = player->getFactionName() + ", select leader for battle:";
 		req.options = options;
 		req.allow_none = false;
@@ -412,7 +412,7 @@ BeneVoiceState prepareBeneVoiceForBattle(PhaseContext& ctx, int attackerIdx, int
 	voice.beneIdx = beneIdx;
 	voice.targetIdx = targetIdx;
 
-	if (!ctx.adapter) {
+	if (!ctx.adapterFor(beneIdx)) {
 		voice.active = false;
 		return voice;
 	}
@@ -509,9 +509,10 @@ BattleElementToPeek askAtreidesWhichElementToPeek(PhaseContext& ctx, const Playe
 			" asks " + opponent->getFactionName() + " about one Battle Plan element.");
 	}
 
-	if (ctx.adapter) {
+	if (ctx.adapterFor(atreides->getFactionIndex())) {
 		DecisionRequest req;
 		req.kind = "select";
+		req.actor_index = atreides->getFactionIndex();
 		req.prompt = "[Atreides Prescience] Choose which element to reveal from opponent:";
 		req.options = {"Leader", "Weapon", "Defense", "Dial (wheel value)"};
 		req.allow_none = false;
@@ -696,7 +697,7 @@ void BattlePhase::execute(PhaseContext& ctx) {
 
 		// Player resolves battles in contested territories
 		while (!contestedTerritories.empty()) {
-			if (ctx.adapter && contestedTerritories.size() > 1) {
+			if (ctx.adapterFor(playerIdx) && contestedTerritories.size() > 1) {
 				DecisionRequest req;
 				req.kind = "select";
 				req.actor_index = playerIdx;
@@ -1158,9 +1159,10 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 			}
 
 			bool keep = true;
-			if (ctx.adapter) {
+			if (ctx.adapterFor(winner->getFactionIndex())) {
 				DecisionRequest req;
 				req.kind = "yn";
+				req.actor_index = winner->getFactionIndex();
 				req.prompt = winner->getFactionName() + ", keep card \"" + cardName + "\"?";
 				auto resp = ctx.adapter->requestDecision(req);
 				keep = resp && resp->valid && resp->payload_json == "y";
@@ -1348,7 +1350,7 @@ int BattlePhase::getBattleWheelChoice(PhaseContext& ctx, int playerIndex, int ma
 		maxStrength = calculateUnitStrength(maxUnits, n, e, eliteStrength);
 	}
 	
-	if (ctx.adapter) {
+	if (ctx.adapterFor(playerIndex)) {
 		DecisionRequest req;
 		req.kind = "int";
 		req.actor_index = playerIndex;
@@ -1415,7 +1417,7 @@ std::pair<int, int> BattlePhase::askCasualtyDistribution(PhaseContext& ctx, int 
 		return {normalAvailable - normalSurvive, eliteAvailable - eliteSurvive};
 	}
 	
-	if (ctx.adapter) {
+	if (ctx.adapterFor(playerIndex)) {
 		DecisionRequest req;
 		req.kind = "int";
 		req.actor_index = playerIndex;

@@ -23,10 +23,11 @@ struct GuildSourceSelection {
 	int eliteAvailable;
 };
 
-bool readIntInRange(PhaseContext& ctx, int minValue, int maxValue, int& outValue) {
-	if (ctx.adapter) {
+bool readIntInRange(PhaseContext& ctx, int actor, int minValue, int maxValue, int& outValue) {
+	if (ctx.adapterFor(actor)) {
 		DecisionRequest req;
 		req.kind = "int";
+		req.actor_index = actor;
 		req.int_min = minValue;
 		req.int_max = maxValue;
 		req.prompt = "Enter value (" + std::to_string(minValue) + "-" + std::to_string(maxValue) + "): ";
@@ -51,10 +52,11 @@ bool readIntInRange(PhaseContext& ctx, int minValue, int maxValue, int& outValue
 	}
 }
 
-int promptMenuChoice(PhaseContext& ctx, const std::string& title, const std::vector<std::string>& options) {
-	if (ctx.adapter) {
+int promptMenuChoice(PhaseContext& ctx, int actor, const std::string& title, const std::vector<std::string>& options) {
+	if (ctx.adapterFor(actor)) {
 		DecisionRequest req;
 		req.kind = "select";
+		req.actor_index = actor;
 		req.prompt = title;
 		req.options = options;
 		req.allow_none = true;
@@ -72,7 +74,7 @@ int promptMenuChoice(PhaseContext& ctx, const std::string& title, const std::vec
 		}
 	}
 	int choice = -1;
-	if (!readIntInRange(ctx, 0, static_cast<int>(options.size()), choice)) {
+	if (!readIntInRange(ctx, actor, 0, static_cast<int>(options.size()), choice)) {
 		return -1;
 	}
 	if (choice == 0) {
@@ -104,7 +106,7 @@ bool selectGuildSource(PhaseContext& ctx, int factionIndex, const std::string& f
 		return false;
 	}
 
-	int sourceIdx = promptMenuChoice(ctx, failPrefix + ": choose source territory (0 to cancel)", sourceTerritories);
+	int sourceIdx = promptMenuChoice(ctx, factionIndex, failPrefix + ": choose source territory (0 to cancel)", sourceTerritories);
 	if (sourceIdx < 0) return false;
 	std::string fromTerritory = sourceTerritories[sourceIdx];
 
@@ -130,7 +132,7 @@ bool selectGuildSource(PhaseContext& ctx, int factionIndex, const std::string& f
 			int units = view.map.getUnitsInTerritorySector(fromTerritory, factionIndex, s);
 			sectorOptions.push_back("Sector " + std::to_string(s) + " (" + std::to_string(units) + " units)");
 		}
-		int sectorIdx = promptMenuChoice(ctx, "Choose source sector (0 to cancel):", sectorOptions);
+		int sectorIdx = promptMenuChoice(ctx, factionIndex, "Choose source sector (0 to cancel):", sectorOptions);
 		if (sectorIdx < 0) return false;
 		fromSector = sourceSectors[sectorIdx];
 	}
@@ -145,6 +147,7 @@ bool selectGuildSource(PhaseContext& ctx, int factionIndex, const std::string& f
 }
 
 bool selectUnitSplitFromSource(PhaseContext& ctx,
+	int actor,
 	int normalAvailable,
 	int eliteAvailable,
 	const std::string& totalPrompt,
@@ -158,7 +161,7 @@ bool selectUnitSplitFromSource(PhaseContext& ctx,
 	}
 
 	int totalUnits = 0;
-	if (!readIntInRange(ctx, 0, totalAvailable, totalUnits)) {
+	if (!readIntInRange(ctx, actor, 0, totalAvailable, totalUnits)) {
 		return false;
 	}
 	if (totalUnits == 0) {
@@ -173,7 +176,7 @@ bool selectUnitSplitFromSource(PhaseContext& ctx,
 			ctx.logger->logDebug("How many elite among these " + std::to_string(totalUnits) + "? (" +
 				std::to_string(minElite) + "-" + std::to_string(maxElite) + "): ");
 		}
-		if (!readIntInRange(ctx, minElite, maxElite, eliteUnits)) {
+		if (!readIntInRange(ctx, actor, minElite, maxElite, eliteUnits)) {
 			return false;
 		}
 	}
@@ -219,7 +222,7 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 			if (advisors <= 0) continue;
 
 			bool doFlip = false;
-			if (ctx.adapter) {
+			if (ctx.adapterFor(beneIndex)) {
 				DecisionRequest req;
 				req.kind = "yn";
 				req.actor_index = beneIndex;
@@ -320,7 +323,7 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 	std::vector<int> nonGuildOrder = view.turnOrder;
 	nonGuildOrder.erase(std::remove(nonGuildOrder.begin(), nonGuildOrder.end(), guildIndex), nonGuildOrder.end());
 
-	if (!ctx.adapter) {
+	if (!ctx.adapterFor(guildIndex)) {
 		runShipmentStep(nonGuildOrder);
 		executeShipmentForPlayer(guildIndex);
 		executeMovementForPlayer(guildIndex);
@@ -390,7 +393,7 @@ bool ShipAndMovePhase::executePlayerShipment(PhaseContext& ctx, Player* player) 
 	FactionAbility* ability = player->getFactionAbility();
 	bool isGuild = ability && ability->canCrossShip() && ability->canShipToReserves();
 
-	if (isGuild && ctx.adapter) {
+	if (isGuild && ctx.adapterFor(player->getFactionIndex())) {
 		if (ctx.logger) {
 			ctx.logger->logDebug("Shipment type:");
 			ctx.logger->logDebug("  0. Skip");
@@ -401,7 +404,7 @@ bool ShipAndMovePhase::executePlayerShipment(PhaseContext& ctx, Player* player) 
 		}
 
 		int shipmentType = -1;
-		readIntInRange(ctx, 0, 3, shipmentType);
+		readIntInRange(ctx, player->getFactionIndex(), 0, 3, shipmentType);
 
 		if (shipmentType == 0) {
 			if (ctx.logger) ctx.logger->logDebug("Shipment: Skipped");
@@ -431,7 +434,7 @@ bool ShipAndMovePhase::executePlayerShipment(PhaseContext& ctx, Player* player) 
 	std::vector<std::string> validTargets = getValidDeploymentTargets(ctx, player->getFactionIndex());
 
 	DeploymentDecision decision;
-	if (ctx.adapter) {
+	if (ctx.adapterFor(player->getFactionIndex())) {
 		decision = interactiveDeploymentDecision(ctx, player, validTargets);
 	} else {
 		decision = aiDecideDeployment(ctx, player);
@@ -468,7 +471,7 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 
 	int normalUnits = 0;
 	int eliteUnits = 0;
-	if (!selectUnitSplitFromSource(ctx, source.normalAvailable, source.eliteAvailable,
+	if (!selectUnitSplitFromSource(ctx, factionIndex, source.normalAvailable, source.eliteAvailable,
 		"How many units to ship?", normalUnits, eliteUnits)) {
 		return false;
 	}
@@ -486,7 +489,7 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 		return false;
 	}
 
-	int destIdx = promptMenuChoice(ctx, "Choose destination territory (0 to cancel):", destinationTerritories);
+	int destIdx = promptMenuChoice(ctx, factionIndex, "Choose destination territory (0 to cancel):", destinationTerritories);
 	if (destIdx < 0) return false;
 	std::string toTerritory = destinationTerritories[destIdx];
 
@@ -510,7 +513,7 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 		for (int s : safeDestSectors) {
 			sectorOptions.push_back("Sector " + std::to_string(s));
 		}
-		int sectorIdx = promptMenuChoice(ctx, "Choose destination sector (0 to cancel):", sectorOptions);
+		int sectorIdx = promptMenuChoice(ctx, factionIndex, "Choose destination sector (0 to cancel):", sectorOptions);
 		if (sectorIdx < 0) return false;
 		toSector = safeDestSectors[sectorIdx];
 	}
@@ -542,7 +545,7 @@ bool ShipAndMovePhase::executeGuildReturnToReserveShipment(PhaseContext& ctx, Pl
 
 	int normalUnits = 0;
 	int eliteUnits = 0;
-	if (!selectUnitSplitFromSource(ctx, source.normalAvailable, source.eliteAvailable,
+	if (!selectUnitSplitFromSource(ctx, factionIndex, source.normalAvailable, source.eliteAvailable,
 		"How many units to ship to reserves?", normalUnits, eliteUnits)) {
 		return false;
 	}
@@ -684,7 +687,7 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 			if (static_cast<int>(i) == player->getFactionIndex()) continue;
 			if (view.map.getCombatUnitsInTerritory(territoryName, static_cast<int>(i)) <= 0) continue;
 			bool flip = true; // AI default: always flip
-			if (ctx.adapter) {
+			if (ctx.adapterFor(static_cast<int>(i))) {
 				DecisionRequest req;
 				req.kind = "yn";
 				req.actor_index = static_cast<int>(i);
@@ -756,7 +759,7 @@ bool ShipAndMovePhase::executePlayerMovement(PhaseContext& ctx, Player* player) 
 	}
 	
 	MovementDecision decision;
-	if (ctx.adapter) {
+	if (ctx.adapterFor(player->getFactionIndex())) {
 		decision = interactiveMovementDecision(ctx, player, territoriesWithUnits, movementRange);
 	} else {
 		decision = aiDecideMovement(ctx, player, movementRange);
@@ -805,7 +808,7 @@ bool ShipAndMovePhase::executePlayerMovement(PhaseContext& ctx, Player* player) 
 		std::vector<std::string> extraTerritories =
 			view.map.getTerritoriesWithUnits(player->getFactionIndex());
 		MovementDecision extraDecision;
-		if (ctx.adapter) {
+		if (ctx.adapterFor(player->getFactionIndex())) {
 			extraDecision = interactiveMovementDecision(ctx, player, extraTerritories, movementRange);
 		} else {
 			extraDecision = aiDecideMovement(ctx, player, movementRange);
@@ -1018,7 +1021,7 @@ bool ShipAndMovePhase::moveUnits(PhaseContext& ctx, int factionIndex,
 			if (static_cast<int>(i) == factionIndex) continue;
 			if (view.map.getCombatUnitsInTerritory(toTerritory, static_cast<int>(i)) <= 0) continue;
 			bool flip = true; // AI default: always flip
-			if (ctx.adapter) {
+			if (ctx.adapterFor(static_cast<int>(i))) {
 				DecisionRequest req;
 				req.kind = "yn";
 				req.actor_index = static_cast<int>(i);
@@ -1127,7 +1130,7 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 	decision.sector       = -1;
 	decision.spiceCost    = 0;
 
-	if (!ctx.adapter) return decision;
+	if (!ctx.adapterFor(player->getFactionIndex())) return decision;
 	if (validTargets.empty()) return decision;
 
 	const int factionIndex = player->getFactionIndex();
@@ -1251,7 +1254,7 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 	decision.fromSector  = -1;
 	decision.toSector    = -1;
 
-	if (!ctx.adapter) return decision;
+	if (!ctx.adapterFor(player->getFactionIndex())) return decision;
 	if (territoriesWithUnits.empty()) return decision;
 
 	const int factionIndex = player->getFactionIndex();

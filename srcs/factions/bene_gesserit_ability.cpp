@@ -42,7 +42,7 @@ void BeneGesseritAbility::placeStartingForces(PhaseContext& ctx) {
 		std::string chosenTerritory;
 		const auto& territories = ctx.map.getTerritories();
 
-		if (ctx.adapter) {
+		if (ctx.adapterFor(beneIndex)) {
 			std::vector<std::string> options;
 			for (const auto& terr : territories) {
 				if (ctx.map.canAddFactionToTerritory(terr.name, beneIndex)) {
@@ -215,7 +215,7 @@ void BeneGesseritAbility::onOtherFactionShipped(PhaseContext& ctx, int shippingF
 	}
 
 	bool shipAdvisor = true;
-	if (ctx.adapter) {
+	if (ctx.adapterFor(beneIndex)) {
 		DecisionRequest req;
 		req.kind = "yn";
 		req.actor_index = beneIndex;
@@ -277,7 +277,7 @@ void BeneGesseritAbility::choosePrediction(PhaseContext& ctx, int beneIndex) {
 	int factionPick = candidates[0];
 	int turnPick = std::min(5, MAX_TURNS);
 
-	if (ctx.adapter) {
+	if (ctx.adapterFor(beneIndex)) {
 		std::vector<std::string> factionOptions;
 		for (int c : candidates) {
 			factionOptions.push_back(ctx.players[c]->getFactionName());

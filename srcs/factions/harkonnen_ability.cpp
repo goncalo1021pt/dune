@@ -125,7 +125,7 @@ void HarkonnenAbility::onBattleWon(PhaseContext& ctx, int opponentIndex) {
 	}
 
 	int captureIdx = 0;
-	if (ctx.adapter) {
+	if (ctx.adapterFor(harkonnenIndex)) {
 		std::vector<std::string> options;
 		for (const auto& leader : opponentLeaders) {
 			options.push_back(leader.name + " (power:" + std::to_string(leader.power) + ")");
@@ -169,7 +169,7 @@ void HarkonnenAbility::onBattleWon(PhaseContext& ctx, int opponentIndex) {
 
 	// Immediately after capture, Harkonnen may execute the captured leader for 2 spice.
 	bool executeCapturedLeader = false;
-	if (ctx.adapter) {
+	if (ctx.adapterFor(harkonnenIndex)) {
 		DecisionRequest req;
 		req.kind = "yn";
 		req.actor_index = harkonnenIndex;

@@ -30,15 +30,26 @@ func _test() -> Variant:
 	_check(await _wait_for("game_setup"), "Local Game opens Game Setup")
 	var setup = current_scene
 	var cfg: Dictionary = setup.get_config()
-	_check(cfg.players == 6 and cfg.mode == "play", "setup defaults: 6 players, play (%s)" % [cfg])
+	_check(cfg.players == 6 and cfg.mode == "play" and cfg.faction == 0, "setup defaults: 6 players, play as Atreides (%s)" % [cfg])
 	_check(cfg.seed >= 1, "setup picks a seed")
 
 	# Watch an AI game: seed 42, 6 players (the engine's smoke baseline).
 	setup.get_node("Panel/Box/Rows/SeedRow/Seed").value = 42
 	var mode: OptionButton = setup.get_node("Panel/Box/Rows/Mode")
-	mode.select(1)
-	mode.item_selected.emit(1)
-	_check(setup.get_config() == {"seed": 42, "players": 6, "mode": "watch"}, "setup config reflects the choices")
+	# Fewer players limit the faction list to the factions in the game.
+	var players_opt: OptionButton = setup.get_node("Panel/Box/Rows/Players")
+	var faction_opt: OptionButton = setup.get_node("Panel/Box/Rows/Faction")
+	players_opt.select(1)          # 3 players
+	players_opt.item_selected.emit(1)
+	_check(faction_opt.item_count == 3, "3 players offer 3 factions (%d)" % faction_opt.item_count)
+	players_opt.select(4)          # back to 6
+	players_opt.item_selected.emit(4)
+	faction_opt.select(4)          # Spacing Guild
+	_check(setup.get_config().faction == 4, "the chosen faction is in the config")
+	mode.select(2)                 # watch
+	mode.item_selected.emit(2)
+	_check(not faction_opt.visible, "the faction picker hides outside Play mode")
+	_check(setup.get_config() == {"seed": 42, "players": 6, "mode": "watch", "faction": 4}, "setup config reflects the choices")
 	setup.get_node("Panel/Box/Footer/Start").pressed.emit()
 	_check(await _wait_for("game"), "Start opens the game screen")
 	var game = current_scene
@@ -66,7 +77,7 @@ func _test() -> Variant:
 	_check(await _wait_for("main_menu"), "Results -> Main menu")
 
 	# Interactive game + pause overlay.
-	router.go("game", {"seed": 7, "players": 3, "mode": "play"}, false)
+	router.go("game", {"seed": 7, "players": 3, "mode": "hotseat"}, false)
 	await _wait_for("game")
 	game = current_scene
 	_check(await _until(func(): return game.decision_panel.visible, 300), "interactive game asks a decision")
@@ -89,20 +100,34 @@ func _test() -> Variant:
 	await _frames(2)
 	_check(not is_instance_valid(game), "the game screen was freed (session destroyed with it)")
 
-	# A full interactive game, answered by always taking the first option.
-	router.go("game", {"seed": 42, "players": 6, "mode": "play"}, false)
+	# A full game as one faction against the AI (#53), always taking the
+	# first option: every question must be addressed to your seat.
+	var you := 2   # Fremen
+	router.go("game", {"seed": 42, "players": 6, "mode": "play", "faction": you}, false)
 	await _wait_for("game")
 	game = current_scene
+	var not_yours := [0]
 	var done := await _until(func():
 		if game.is_game_over():
 			return true
 		if game.decision_panel.visible:
+			if int(game.last_request.get("actor_index", -1)) != you:
+				not_yours[0] += 1
 			_answer_first(game.decision_panel)
 		return false, 20000)
-	_check(done, "a full interactive game reaches game over (%d decisions)" % game.decisions_made)
-	_check(game.decisions_made > 100, "it took real decisions (%d)" % game.decisions_made)
+	_check(done, "a you-vs-AI game reaches game over (%d decisions)" % game.decisions_made)
+	_check(game.decisions_made > 0, "you were asked decisions (%d)" % game.decisions_made)
+	_check(not_yours[0] == 0, "every decision was yours (%d were not)" % not_yours[0])
+	var seats: Array = game._snapshot.get("players", []).map(func(p): return bool(p.get("human", false)))
+	_check(seats == [false, false, true, false, false, false], "the snapshot marks only your seat human (%s)" % [seats])
+	var rp: Dictionary = game.results_params()
+	_check(rp.you == "Fremen" and rp.faction == you, "results know who you are")
 	game.show_results()
 	_check(await _wait_for("results"), "and shows its results")
+	var head: String = current_scene.get_node("Panel/Box/Winner").text
+	_check(head == "You won" if rp.winner == "Fremen" else head.ends_with("wins") or head == "No winner",
+		"results headline speaks to you (%s)" % head)
+	_check(current_scene.get_node("Panel/Box/Facts").text.contains("you played Fremen"), "results say which faction you played")
 	await _press_action("ui_cancel")
 	_check(await _wait_for("main_menu"), "Esc on results goes to the main menu")
 	return true

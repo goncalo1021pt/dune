@@ -19,6 +19,7 @@
 #include <deque>
 #include <exception>
 #include <memory>
+#include <vector>
 #include <mutex>
 #include <new>
 #include <thread>
@@ -103,11 +104,11 @@ int stableStateToReturnCode(FFIAsync::SessionState state) {
 extern "C" {
 
 const char* dune_api_version(void) {
-	return "1.0+pr4a";
+	return "1.1";
 }
 
 const char* dune_api_build_info(void) {
-	return "compiler=g++ std=c++17 schema_version=1 ffi_version=1.0+pr4a";
+	return "compiler=g++ std=c++17 schema_version=1 ffi_version=1.1";
 }
 
 dune_session_t* dune_session_create(unsigned int seed, int num_players) {
@@ -222,7 +223,12 @@ void dune_free(char* p) {
 
 /* ---- v2: interactive session (PR 4b) ------------------------------ */
 
-dune_session_t* dune_session_create_interactive(unsigned int seed, int num_players) {
+namespace {
+
+// Shared by create_interactive (every seat human) and create_seats (#53).
+// `seats` empty = every seat human; otherwise seats[i] = player i is human.
+dune_session_t* createInteractiveSession(unsigned int seed, int num_players,
+		const std::vector<bool>& seats) {
 	if (num_players < 2 || num_players > 6) return nullptr;
 	try {
 		auto session = std::make_unique<dune_session>();
@@ -236,6 +242,7 @@ dune_session_t* dune_session_create_interactive(unsigned int seed, int num_playe
 		session->game = std::make_unique<Game>(num_players, seed, /*interactive=*/true);
 		session->game->setInteractionAdapter(
 			std::make_unique<FFIAsync::FFIAsyncAdapter>(&session->channel));
+		if (!seats.empty()) session->game->setHumanSeats(seats);
 
 		dune_session* raw = session.get();
 		raw->subscription_id = raw->game->getEventBus().subscribe(
@@ -248,6 +255,20 @@ dune_session_t* dune_session_create_interactive(unsigned int seed, int num_playe
 	} catch (...) {
 		return nullptr;
 	}
+}
+
+} // namespace
+
+dune_session_t* dune_session_create_interactive(unsigned int seed, int num_players) {
+	return createInteractiveSession(seed, num_players, {});
+}
+
+dune_session_t* dune_session_create_seats(unsigned int seed, int num_players,
+		unsigned int human_mask) {
+	if (num_players < 2 || num_players > 6) return nullptr;
+	std::vector<bool> seats(static_cast<size_t>(num_players), false);
+	for (int i = 0; i < num_players; ++i) seats[static_cast<size_t>(i)] = (human_mask >> i) & 1u;
+	return createInteractiveSession(seed, num_players, seats);
 }
 
 int dune_session_step(dune_session_t* session) {

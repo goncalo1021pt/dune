@@ -61,7 +61,27 @@ struct PhaseContext {
 	// Interaction adapter: replaces direct std::cin reads in phase code.
 	// Set to a TtyAdapter when interactiveMode=true; nullptr for AI/non-interactive runs.
 	// Will become mandatory (non-null) in PR 4 once all phases are fully migrated.
+	//
+	// Phase code must NOT test `adapter` directly to choose between asking a
+	// human and the AI fallback: ask `adapterFor(playerIndex)` for the player
+	// whose decision it is, so mixed human/AI games work (#53).
 	IInteractionAdapter* adapter;
+
+	// Which seats are human, by player index (owned by Game). nullptr means
+	// every seat is human whenever there is an adapter: the hot-seat and TTY
+	// behaviour from before per-seat play existed.
+	const std::vector<bool>* humanSeats = nullptr;
+
+	// The adapter if player `playerIndex` is a human seat, else nullptr (the
+	// AI decides). Out-of-range indices are never human.
+	IInteractionAdapter* adapterFor(int playerIndex) const {
+		if (adapter == nullptr) return nullptr;
+		if (humanSeats == nullptr) return adapter;
+		if (playerIndex < 0 || playerIndex >= static_cast<int>(humanSeats->size())) return nullptr;
+		return (*humanSeats)[playerIndex] ? adapter : nullptr;
+	}
+
+	bool isHuman(int playerIndex) const { return adapterFor(playerIndex) != nullptr; }
 
 	// Reaction engine: brackets phase code with named ReactionWindows so
 	// Weather Control, Hajr, Voice, Peek, Harkonnen capture, and Tleilaxu

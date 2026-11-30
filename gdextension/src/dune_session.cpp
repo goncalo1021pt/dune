@@ -20,6 +20,7 @@ void DuneSession::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("create", "seed", "num_players"), &DuneSession::create);
 	ClassDB::bind_method(D_METHOD("create_interactive", "seed", "num_players"), &DuneSession::create_interactive);
+	ClassDB::bind_method(D_METHOD("create_seats", "seed", "num_players", "human_mask"), &DuneSession::create_seats);
 	ClassDB::bind_method(D_METHOD("destroy"), &DuneSession::destroy);
 	ClassDB::bind_method(D_METHOD("is_open"), &DuneSession::is_open);
 	ClassDB::bind_method(D_METHOD("is_interactive"), &DuneSession::is_interactive);
@@ -74,6 +75,15 @@ bool DuneSession::create_interactive(uint32_t seed, int num_players) {
 		return false;
 	}
 	handle = dune_session_create_interactive(seed, num_players);
+	interactive = true;
+	return handle != nullptr;
+}
+
+bool DuneSession::create_seats(uint32_t seed, int num_players, int64_t human_mask) {
+	if (handle != nullptr || human_mask < 0) {
+		return false;
+	}
+	handle = dune_session_create_seats(seed, num_players, static_cast<unsigned int>(human_mask));
 	interactive = true;
 	return handle != nullptr;
 }

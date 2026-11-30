@@ -34,7 +34,7 @@ std::string chooseFremenWormDestination(PhaseContext& ctx) {
 		return "";
 	}
 
-	if (ctx.adapter) {
+	if (ctx.adapterFor(fremenIndex)) {
 		DecisionRequest req;
 		req.kind = "select";
 		req.actor_index = fremenIndex;

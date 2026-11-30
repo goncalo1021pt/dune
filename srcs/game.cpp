@@ -157,6 +157,23 @@ int Game::getNextStormCard() const {
 	return nextStormCard;
 }
 
+void Game::setHumanSeats(const std::vector<bool>& seats) {
+	humanSeats.assign(static_cast<size_t>(playerCount), false);
+	for (size_t i = 0; i < seats.size() && i < humanSeats.size(); ++i) {
+		humanSeats[i] = seats[i];
+	}
+}
+
+const std::vector<bool>* Game::humanSeatsForContext() const {
+	return humanSeats.empty() ? nullptr : &humanSeats;
+}
+
+bool Game::isHumanSeat(int playerIndex) const {
+	if (!interactionAdapter) return false;
+	if (playerIndex < 0 || playerIndex >= playerCount) return false;
+	return humanSeats.empty() || humanSeats[static_cast<size_t>(playerIndex)];
+}
+
 bool Game::isInteractiveMode() const {
 	return interactiveMode;
 }
@@ -238,6 +255,7 @@ void Game::initializeGame() {
 		spiceDeck, treacheryDeck, traitorDeck, turnOrder, beneGesseritCharity, rng,
 		interactiveMode, eventLogger.get(), interactionAdapter.get(),
 		&reactionEngine, featureSettings);
+	tempCtx.humanSeats = humanSeatsForContext();
 	for (int i = 0; i < playerCount; ++i) {
 		if (players[i]->getFactionAbility()) {
 			players[i]->getFactionAbility()->placeStartingForces(tempCtx);
@@ -366,6 +384,7 @@ void Game::processPhase() {
 		treacheryDeck, traitorDeck, turnOrder, beneGesseritCharity, rng, interactiveMode,
 		eventLogger.get(), interactionAdapter.get(), &reactionEngine, featureSettings
 	);
+	ctx.humanSeats = humanSeatsForContext();
 
 	if (phases[static_cast<int>(currentPhase)]) {
 		phases[static_cast<int>(currentPhase)]->execute(ctx);
@@ -440,6 +459,7 @@ void Game::runGame() {
 			treacheryDeck, traitorDeck, turnOrder, beneGesseritCharity, rng, interactiveMode,
 			eventLogger.get(), interactionAdapter.get(), &reactionEngine, featureSettings
 		);
+		ctx.humanSeats = humanSeatsForContext();
 
 		for (int i = 0; i < playerCount; ++i) {
 			FactionAbility* ability = players[i]->getFactionAbility();

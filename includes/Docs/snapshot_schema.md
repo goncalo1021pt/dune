@@ -51,6 +51,7 @@ to clients.
     {
       "faction_index":    <int>,           // 0..5
       "faction_name":     <string>,
+      "human":            <bool>,          // v2.1: decided by a person (false = engine AI)
       "home_sector":      <int>,
       "spice":            <int>,
       "reserve":          { "normal": <int>, "elite": <int> },
@@ -133,6 +134,8 @@ later PRs as hidden-information sites are converted.
 
 ## Versioning
 
+Additive since v1: `players[].human` (API "1.1", #53).
+
 `schema_version: 1` is fixed for the v1 surface. The next bump (`2`)
 will land alongside any breaking change. All v1 readers should accept
 unknown extra fields silently — that's how additive changes ship.
@@ -141,7 +144,8 @@ unknown extra fields silently — that's how additive changes ship.
 
 ## Decision protocol (v2, PR 4b)
 
-Interactive sessions (`dune_session_create_interactive`) drive the
+Interactive sessions (`dune_session_create_interactive`, or
+`dune_session_create_seats` for a mix of human and AI seats) drive the
 engine through a request/submit loop. The host calls `dune_session_step`
 to advance until either a decision is needed or the game ends; on
 `DUNE_PENDING` the host reads the request, decides, and submits a

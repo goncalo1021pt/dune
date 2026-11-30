@@ -258,7 +258,7 @@ bool BiddingPhase::askPlayerToBid(PhaseContext& ctx, int playerIndex, int curren
 	auto view = ctx.getBiddingView();
 	Player* player = view.players[playerIndex];
 
-	if (ctx.adapter) {
+	if (ctx.adapterFor(playerIndex)) {
 		DecisionRequest req;
 		req.kind = "int";
 		req.actor_index = playerIndex;
