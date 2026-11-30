@@ -90,6 +90,10 @@ func _check_fits(screen: Control, view: Vector2, where: String) -> void:
 	for c in _controls(screen):
 		if not c.is_visible_in_tree() or c.size == Vector2.ZERO:
 			continue
+		# Content inside a ScrollContainer may extend past it (it's clipped and
+		# scrolls); the ScrollContainer itself is checked like anything else.
+		if _inside_scroll(c, screen):
+			continue
 		if not bounds.encloses(c.get_global_rect()):
 			offenders.append("%s %s" % [screen.get_path_to(c), c.get_global_rect()])
 	_check(offenders.is_empty(), "%s: everything on screen %s" % [where, offenders])
@@ -111,6 +115,14 @@ func _check_board(screen: Control, view: Vector2, where: String) -> void:
 		_check(not footer.get_global_rect().intersects(col.get_global_rect()),
 			"%s: footer clear of the menu column" % where)
 	_check(art >= 380.0, "%s: board is a sensible size (art radius %.0f)" % [where, art])
+
+func _inside_scroll(c: Node, screen: Node) -> bool:
+	var p := c.get_parent()
+	while p != null and p != screen:
+		if p is ScrollContainer:
+			return true
+		p = p.get_parent()
+	return false
 
 func _controls(n: Node) -> Array[Control]:
 	var out: Array[Control] = []

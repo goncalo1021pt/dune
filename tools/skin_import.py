@@ -16,7 +16,8 @@ and radius) plus URLs for the art. This script:
   4. Computes a force anchor for every engine (territory, sector) pair, using
      the pack's hand-placed point when one falls in that sector and the centre
      of the outline clipped to the sector wedge otherwise. Same for spice.
-  5. Downloads the board image and faction token art into
+  5. Downloads the board image, faction token art, treachery card art
+     (GIF in the packs, converted to PNG) and leader portraits into
      godot/assets/cache/<art>/ (shared between packs with the same art).
   6. Writes godot/assets/skins/<pack>.json in the format dune_skin.gd reads.
 
@@ -27,18 +28,23 @@ script is committed.
 Standard library only.
 """
 import argparse
+import csv
 import glob
 import json
 import math
 import os
 import re
 import sys
+import struct
 import urllib.request
+import zlib
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GODOT = os.path.join(REPO, "godot")
 ASSETS = os.path.join(GODOT, "assets")
 MAP_CPP = os.path.join(REPO, "srcs", "map.cpp")
+CARDS_CSV = os.path.join(REPO, "includes", "Docs", "treachery_cards.csv")
+LEADERS_CSV = os.path.join(REPO, "includes", "Docs", "Leaders.csv")
 TREACHERY_BASE = "https://treachery.online/"
 
 SECTOR_COUNT = 18
@@ -251,6 +257,144 @@ def fetch(url, dest, offline):
     return "res://" + os.path.relpath(dest, GODOT).replace(os.sep, "/")
 
 
+# --- GIF -> PNG ---------------------------------------------------------------
+# Godot can't load GIF, and the packs ship treachery card art as GIF. These
+# decode a GIF's first frame and re-encode it as PNG with the standard
+# library only (the importer has no third-party dependencies).
+
+def _lzw_decode(data, min_code_size, pixel_count):
+    clear = 1 << min_code_size
+    end = clear + 1
+    out = bytearray()
+    size = min_code_size + 1
+    table = [bytes([i]) for i in range(clear)] + [b"", b""]
+    prev = None
+    bitbuf = bitcnt = pos = 0
+    while len(out) < pixel_count:
+        while bitcnt < size:
+            if pos >= len(data):
+                return bytes(out)
+            bitbuf |= data[pos] << bitcnt
+            pos += 1
+            bitcnt += 8
+        code = bitbuf & ((1 << size) - 1)
+        bitbuf >>= size
+        bitcnt -= size
+        if code == clear:
+            table = table[:clear + 2]
+            size = min_code_size + 1
+            prev = None
+            continue
+        if code == end:
+            break
+        if prev is None:
+            entry = table[code]
+        elif code < len(table):
+            entry = table[code]
+            table.append(prev + entry[:1])
+        else:  # code == len(table): the KwKwK case
+            entry = prev + prev[:1]
+            table.append(entry)
+        out += entry
+        prev = entry
+        if len(table) == (1 << size) and size < 12:
+            size += 1
+    return bytes(out[:pixel_count])
+
+
+def gif_to_rgba(data):
+    """First frame of a GIF -> (width, height, RGBA bytes)."""
+    if data[:6] not in (b"GIF87a", b"GIF89a"):
+        raise ValueError("not a GIF")
+    w, h, packed = struct.unpack("<HHB", data[6:11])
+    pos = 13
+    gct = None
+    if packed & 0x80:
+        n = 3 * (2 << (packed & 7))
+        gct = data[pos:pos + n]
+        pos += n
+    transparent = None
+    while pos < len(data):
+        b = data[pos]
+        pos += 1
+        if b == 0x21:  # extension
+            label = data[pos]
+            pos += 1
+            if label == 0xF9 and data[pos] >= 4 and data[pos + 1] & 1:
+                transparent = data[pos + 4]
+            while data[pos]:
+                pos += data[pos] + 1
+            pos += 1
+        elif b == 0x2C:  # image descriptor
+            left, top, iw, ih, ipacked = struct.unpack("<HHHHB", data[pos:pos + 9])
+            pos += 9
+            table = gct
+            if ipacked & 0x80:
+                n = 3 * (2 << (ipacked & 7))
+                table = data[pos:pos + n]
+                pos += n
+            min_code = data[pos]
+            pos += 1
+            chunks = bytearray()
+            while data[pos]:
+                chunks += data[pos + 1:pos + 1 + data[pos]]
+                pos += data[pos] + 1
+            indices = _lzw_decode(bytes(chunks), min_code, iw * ih)
+            if ipacked & 0x40:  # interlaced: rows come in 4 passes
+                order = [y for start, step in ((0, 8), (4, 8), (2, 4), (1, 2)) for y in range(start, ih, step)]
+                rows = [indices[i * iw:(i + 1) * iw] for i in range(ih)]
+                fixed = [b""] * ih
+                for i, y in enumerate(order):
+                    fixed[y] = rows[i]
+                indices = b"".join(fixed)
+            rgba = bytearray(w * h * 4)
+            for y in range(ih):
+                for x in range(iw):
+                    k = y * iw + x
+                    if k >= len(indices):
+                        break
+                    ci = indices[k]
+                    if ci == transparent or table is None or 3 * ci + 2 >= len(table):
+                        continue
+                    o = ((top + y) * w + left + x) * 4
+                    rgba[o:o + 4] = bytes((table[3 * ci], table[3 * ci + 1], table[3 * ci + 2], 255))
+            return w, h, bytes(rgba)
+        elif b == 0x3B:  # trailer
+            break
+        else:
+            raise ValueError(f"unexpected GIF block 0x{b:02x}")
+    raise ValueError("GIF has no image")
+
+
+def rgba_to_png(w, h, rgba):
+    def chunk(kind, payload):
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+    raw = b"".join(b"\x00" + rgba[y * w * 4:(y + 1) * w * 4] for y in range(h))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def fetch_as_png(url, dest_png, offline):
+    """Like fetch(), but converts a GIF to PNG on the way (dest is .png)."""
+    if not url:
+        return ""
+    if not os.path.exists(dest_png):
+        gif_path = dest_png[:-4] + ".gif"
+        if not fetch(url, gif_path, offline):
+            return ""
+        try:
+            with open(gif_path, "rb") as f:
+                w, h, rgba = gif_to_rgba(f.read())
+            with open(dest_png + ".part", "wb") as f:
+                f.write(rgba_to_png(w, h, rgba))
+            os.replace(dest_png + ".part", dest_png)
+            os.remove(gif_path)
+        except Exception as e:  # noqa: BLE001 - report and carry on
+            print(f"  warning: could not convert {url}: {e}")
+            return ""
+    return "res://" + os.path.relpath(dest_png, GODOT).replace(os.sep, "/")
+
+
 def art_slug(pack_path):
     # skin-gf9art-zimmer.json -> gf9art ; art is shared across music variants.
     m = re.match(r"skin-([a-z0-9]+)-", os.path.basename(pack_path))
@@ -376,6 +520,35 @@ def convert(pack_path, engine, offline, verbose):
             "icon_image": art("FactionImage_URL"),
         }
 
+    # Treachery card art (GIF in the packs -> PNG) and leader portraits, keyed
+    # by the engine's names (includes/Docs/*.csv), so the UI can look them up
+    # by what the snapshot says.
+    cards = {}
+    by_card = {v.lower(): k for k, v in pack.get("TreacheryCardName_STR", {}).items()}
+    card_urls = pack.get("TreacheryCardImage_URL", {})
+    with open(CARDS_CSV, encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            k = by_card.get(row["Name"].lower())
+            u = card_urls.get(k, "") if k else ""
+            if not u:
+                continue
+            png = os.path.join(cache, "cards", re.sub(r"[^A-Za-z0-9]+", "_", row["Name"]).strip("_") + ".png")
+            res = fetch_as_png(u, png, offline) if u.lower().endswith(".gif") else fetch(u, png[:-4] + os.path.splitext(url_file(u))[1], offline)
+            if res:
+                cards[row["Name"]] = {"image": res}
+    leaders = {}
+    by_person = {v.lower(): k for k, v in pack.get("PersonName_STR", {}).items()}
+    person_urls = pack.get("PersonImage_URL", {})
+    with open(LEADERS_CSV, encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            k = by_person.get(row["Name"].lower())
+            u = person_urls.get(k, "") if k else ""
+            if u:
+                res = fetch(u, os.path.join(cache, "leaders", url_file(u)), offline)
+                if res:
+                    leaders[row["Name"]] = {"portrait": res}
+    print(f"  art: {len(cards)} treachery cards, {len(leaders)} leader portraits")
+
     dims = pack["MapDimensions"]
     skin = {
         "schema_version": 1,
@@ -401,6 +574,8 @@ def convert(pack_path, engine, offline, verbose):
         },
         "territories": territories,
         "factions": factions,
+        "treachery_cards": cards,
+        "leaders": leaders,
     }
     out_dir = os.path.join(ASSETS, "skins")
     os.makedirs(out_dir, exist_ok=True)
