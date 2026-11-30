@@ -56,18 +56,18 @@ jobs:
           echo "::error::This PR needs at least one type label: $TYPE_LABELS"
           exit 1
 
-      - name: Check branch is rebased on main
+      # The branch must contain the latest base so it was tested against the
+      # code it will land on. How it got there doesn't matter: merge commits
+      # inside a PR branch are fine, because main only takes squash merges
+      # (each PR lands as one commit, so main stays linear either way).
+      # GitHub's "Update branch" button therefore satisfies this check.
+      - name: Check branch is up to date with main
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           git fetch origin "$BASE_REF"
           if ! git merge-base --is-ancestor "origin/$BASE_REF" HEAD; then
-            echo "::error::Branch is behind $BASE_REF. Run: git fetch origin && git rebase origin/$BASE_REF && git push --force-with-lease"
+            echo "::error::Branch is behind $BASE_REF. Use the PR's \"Update branch\" button, or run: git fetch origin && git merge origin/$BASE_REF (or rebase) && git push"
             exit 1
           fi
-          merges=$(git rev-list --merges "origin/$BASE_REF..HEAD")
-          if [ -n "$merges" ]; then
-            echo "::error::Branch contains merge commits. Rebase instead of merging: git rebase origin/$BASE_REF"
-            exit 1
-          fi
-          echo "Branch is up to date with $BASE_REF and has linear history."
+          echo "Branch is up to date with $BASE_REF."

@@ -9,11 +9,11 @@ has a clean, linear, readable history where every commit is one reviewed change.
 2. Open a pull request into `main` — **never push to `main` directly**.
 3. **Assign** the PR to someone (yourself, if you're doing the work).
 4. **Label** it: at least one type label, plus a language label for each language you touched.
-5. **Rebase** onto `main` before merging (no merge commits in your branch).
+5. **Update** your branch with the latest `main` before merging (GitHub's **Update branch** button is fine).
 6. Merge with **Squash and merge** only.
 
-CI enforces the assignee, labels, and rebase rules — a PR that breaks them gets a red check and
-can't be merged.
+CI enforces the assignee, labels, title and up-to-date rules — a PR that breaks them gets a red
+check and can't be merged.
 
 ## Local development
 
@@ -42,28 +42,19 @@ stale object files link into a binary that corrupts memory (see `CLAUDE.md`).
   `feature/user-login`, `fix/crash-on-empty-input`, `docs/setup-guide`, `ci/cache-deps`.
 - Keep branches short-lived and focused on one thing.
 
-## Keeping your branch up to date (rebase, don't merge)
+## Keeping your branch up to date
 
-Your branch must contain the latest `main` and must not contain merge commits. Update it with a
-rebase, never by merging `main` into it:
+Your branch must contain the latest `main` before it can merge, so CI has tested it against the
+code it will actually land on. Any way of getting there is fine:
 
-```sh
-git fetch origin
-git rebase origin/main
-# fix any conflicts, then: git add <files> && git rebase --continue
-git push --force-with-lease
-```
+- **On GitHub:** press **Update branch** on the PR. It merges `main` into your branch.
+- **Locally, merge:** `git fetch origin && git merge origin/main && git push`
+- **Locally, rebase** (tidier branch history): `git fetch origin && git rebase origin/main`, then
+  `git push --force-with-lease`. Use `--force-with-lease`, not `--force`: it refuses to overwrite
+  the remote branch if someone else pushed to it since you last fetched.
 
-Use `--force-with-lease` (not `--force`): it refuses to overwrite the remote branch if someone
-else pushed to it since you last fetched.
-
-**On GitHub, use "Update with rebase", not "Update branch".** When a PR is behind `main`, the
-**Update branch** button adds a merge commit to your branch, which the `pr-rules` check rejects
-("Branch contains merge commits"). Open the button's dropdown arrow and pick **Update with
-rebase** instead, or rebase locally as shown above.
-
-Why: history in `main` stays linear, and the PR is tested against the code it will actually land
-on. GitHub also requires the branch to be up to date before the merge button becomes available.
+Merge commits inside a PR branch don't reach `main`: PRs land with **Squash and merge** only, so
+each PR becomes one commit and `main`'s history stays linear either way.
 
 ## Pull requests
 
@@ -139,5 +130,5 @@ A PR can have more than one (e.g. a feature that also updates the docs → `enha
 
 - The only merge method enabled is **Squash and merge**. Your whole branch becomes a single commit
   on `main`, titled with the PR title.
-- Before merging, check: branch rebased on `main`, CI green, assignee set, labels set.
+- Before merging, check: branch up to date with `main`, CI green, assignee set, labels set.
 - The branch is deleted automatically after merge.
