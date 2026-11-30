@@ -19,6 +19,9 @@ godot-cpp/gen/
 .sconsign.dblite
 gdextension/.sconsign.dblite
 
+# Python bytecode (make lint compiles tools/*.py)
+__pycache__/
+
 # IDE
 .vscode/
 .idea/

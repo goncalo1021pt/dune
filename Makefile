@@ -1,3 +1,12 @@
+# Single entry point for the project. `make help` lists the targets.
+# Standard targets (same names in every project, CI calls only these):
+#   help install build test lint fmt clean ci
+# Engine targets (42-style): all shared windows-shared tests ffi_smoke*
+#   clean fclean re
+# Godot targets: godot-ext godot-import godot-test
+
+.DEFAULT_GOAL := help
+
 NAME = dune
 SHARED = libdune.so
 SHARED_WIN = libdune.dll
@@ -75,7 +84,33 @@ BLUE = \033[0;34m
 ORANGE = \033[0;33m
 NC = \033[0m
 
-all: $(NAME)
+# --- Standard targets ------------------------------------------------------
+
+help: ## Show this help
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
+
+install: ## Fetch the godot-cpp submodule (the engine itself only needs g++ and make)
+	git submodule update --init --recursive godot-cpp
+
+build: all shared ## Build the CLI (dune) and libdune.so
+
+test: tests ffi_smoke ffi_smoke_interactive ## Run the doctest suite and both C ABI smoke tests
+
+# C++ warnings are already errors at build time (-Werror). lint covers the
+# rest of the repo: the Python tooling must at least compile.
+lint: ## Static checks (Python tooling; C++ is linted by -Werror at build)
+	@python3 -m py_compile tools/*.py && echo "tools/*.py OK"
+
+# No formatter is configured yet (adding clang-format would reformat the
+# whole codebase); kept so the target set matches every other project.
+fmt: ## Format code (no formatter configured yet)
+	@echo "No formatter configured yet."
+
+ci: lint test build ## Run everything the engine CI job runs
+
+# --- Engine -------------------------------------------------------------------
+
+all: $(NAME) ## Build the CLI binary (AI vs AI on stdout)
 
 $(NAME): $(CORE_OBJS) $(CLI_ONLY_OBJS)
 	@echo "$(GREEN)$(NAME)$(NC) compiling..."
@@ -90,7 +125,7 @@ $(SHARED): $(CORE_OBJS) $(FFI_OBJS)
 	@$(CXX) $(CXXFLAGS) -shared -Wl,-soname,$(SHARED) -o $@ $(CORE_OBJS) $(FFI_OBJS) $(INCLUDES)
 	@echo "$(ORANGE)$(SHARED)$(NC) ready!"
 
-shared: $(SHARED)
+shared: $(SHARED) ## Build libdune.so for the Godot bridge
 
 # Windows DLL: same source set as libdune.so, cross-compiled via mingw-w64.
 # -static -static-libgcc -static-libstdc++ folds the mingw runtime into the
@@ -109,7 +144,7 @@ $(SHARED_WIN): $(CORE_OBJS_WIN) $(FFI_OBJS_WIN)
 		-o $@ $(CORE_OBJS_WIN) $(FFI_OBJS_WIN) $(INCLUDES)
 	@echo "$(ORANGE)$(SHARED_WIN)$(NC) ready!"
 
-windows-shared: $(SHARED_WIN)
+windows-shared: $(SHARED_WIN) ## Cross-compile libdune.dll (mingw-w64)
 
 $(OBJS_DIR)/%.o: $(SRCS_DIR)/%.cpp
 	@mkdir -p $(dir $@)
@@ -128,7 +163,7 @@ $(TEST_BIN): $(ENGINE_OBJS) $(TEST_OBJS)
 	@$(CXX) $(CXXFLAGS) -o $@ $^ $(INCLUDES)
 	@echo "$(BLUE)tests$(NC) ready!"
 
-tests: $(TEST_BIN)
+tests: $(TEST_BIN) ## Build and run the doctest suite
 	@./$(TEST_BIN)
 
 # FFI smoke test: pure C, links libdune.so. Runs from the build dir with
@@ -138,7 +173,7 @@ $(FFI_SMOKE_BIN): $(FFI_SMOKE_SRC) $(SHARED)
 	@$(CC) -Wall -Wextra -Werror -I $(INCLUDES_DIR) -o $@ $(FFI_SMOKE_SRC) -L. -ldune
 	@echo "$(BLUE)ffi_smoke$(NC) ready!"
 
-ffi_smoke: $(FFI_SMOKE_BIN)
+ffi_smoke: $(FFI_SMOKE_BIN) ## C ABI smoke test (v1, run to end)
 	@LD_LIBRARY_PATH=. ./$(FFI_SMOKE_BIN)
 
 # Interactive FFI smoke (PR 4b): drives a full game via the v2 surface
@@ -148,21 +183,47 @@ $(FFI_SMOKE_INTERACTIVE_BIN): $(FFI_SMOKE_INTERACTIVE_SRC) $(SHARED)
 	@$(CC) -Wall -Wextra -Werror -I $(INCLUDES_DIR) -o $@ $(FFI_SMOKE_INTERACTIVE_SRC) -L. -ldune
 	@echo "$(BLUE)ffi_smoke_interactive$(NC) ready!"
 
-ffi_smoke_interactive: $(FFI_SMOKE_INTERACTIVE_BIN)
+ffi_smoke_interactive: $(FFI_SMOKE_INTERACTIVE_BIN) ## C ABI smoke test (v2, step/submit)
 	@LD_LIBRARY_PATH=. ./$(FFI_SMOKE_INTERACTIVE_BIN)
 
-clean:
+clean: ## Remove object files and test binaries
 	@rm -rf $(OBJS_DIR) $(OBJS_DIR_WIN)
 	@rm -f $(TEST_BIN) $(FFI_SMOKE_BIN) $(FFI_SMOKE_INTERACTIVE_BIN)
 	@echo "$(RED)$(NAME)$(NC) OBJS cleaned!"
 
-fclean: clean
+fclean: clean ## clean + remove dune and the shared libraries
 	@rm -f $(NAME) $(SHARED) $(SHARED_WIN) $(SHARED_WIN).a
 	@echo "$(RED)$(NAME)$(NC) cleaned!"
 
 fcount:
 	wc -l $(SRCS_DIR)/*.cpp $(SRCS_DIR)/**/*.cpp $(HEADERS)
 
-re: fclean all
+re: fclean all ## Full rebuild (mandatory after header layout changes)
 
-.PHONY: all shared windows-shared clean fclean re tests ffi_smoke ffi_smoke_interactive
+# --- Godot frontend ------------------------------------------------------------
+
+GODOT ?= godot
+GODOT_PROJECT = godot
+JOBS ?= $(shell nproc 2>/dev/null || echo 2)
+
+godot-ext: shared ## Build the GDExtension bridge (needs `make install` + scons)
+	@test -f godot-cpp/SConstruct || (echo "godot-cpp missing: run 'make install'" && exit 1)
+	cd gdextension && scons platform=linux target=template_debug -j$(JOBS)
+
+# The first-ever import of the project (no .godot/ cache) crashes Godot
+# 4.6.2 once when the extension is present (signal 11 on the initial scan;
+# every later run is clean). Retry once and require the retry to pass.
+godot-import: ## Import the Godot project (builds the .godot/ cache)
+	@$(GODOT) --headless --path $(GODOT_PROJECT) --import >/dev/null 2>&1 \
+		|| (echo "first import crashed (known first-scan issue), retrying" && \
+		    $(GODOT) --headless --path $(GODOT_PROJECT) --import >/dev/null 2>&1)
+
+godot-test: godot-ext godot-import ## Syntax-check every GDScript, then run the headless bridge test
+	@for f in $(GODOT_PROJECT)/scripts/*.gd; do \
+		$(GODOT) --headless --path $(GODOT_PROJECT) --check-only -s "res://$${f#$(GODOT_PROJECT)/}" >/dev/null 2>&1 \
+			|| { echo "GDScript check failed: $$f"; $(GODOT) --headless --path $(GODOT_PROJECT) --check-only -s "res://$${f#$(GODOT_PROJECT)/}"; exit 1; }; \
+	done; echo "GDScript check OK"
+	$(GODOT) --headless --path $(GODOT_PROJECT) -s res://scripts/headless_test.gd
+
+.PHONY: help install build test lint fmt ci all shared windows-shared clean fclean re tests \
+	ffi_smoke ffi_smoke_interactive godot-ext godot-import godot-test
