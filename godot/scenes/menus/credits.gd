@@ -36,6 +36,15 @@ var close_handler: Callable = func():
 
 var _credits: RichTextLabel
 var _licenses: RichTextLabel
+var _mono: Font = _make_mono_font()
+
+# License texts are laid out for fixed-width fonts (MPL-2.0 draws its
+# sections in asterisk boxes), so they render in the system monospace font.
+# SystemFont falls back to the default font if none of these exist.
+static func _make_mono_font() -> Font:
+	var f := SystemFont.new()
+	f.font_names = PackedStringArray(["DejaVu Sans Mono", "Liberation Mono", "Consolas", "Menlo", "Courier New", "monospace"])
+	return f
 
 @onready var _tabs: TabContainer = $Panel/Box/Tabs
 @onready var _back: Button = $Panel/Box/Footer/Back
@@ -81,10 +90,10 @@ func _write_credits() -> void:
 func _write_licenses() -> void:
 	var t := _licenses
 	_heading(t, "Godot Engine")
-	t.add_text(Engine.get_license_text() + "\n\n")
+	_license_text(t, Engine.get_license_text())
 	for b in BUNDLED:
 		_heading(t, b.name)
-		t.add_text("MIT License\n\n%s\n\n%s\n\n" % [b.copyright, MIT_BODY])
+		_license_text(t, "MIT License\n\n%s\n\n%s" % [b.copyright, MIT_BODY])
 
 	# Godot's own third-party components and their license texts.
 	_heading(t, "Components bundled in Godot Engine")
@@ -104,8 +113,8 @@ func _write_licenses() -> void:
 	var names := texts.keys()
 	names.sort()
 	for n in names:
-		_heading(t, str(n), 18)
-		t.add_text(str(texts[n]) + "\n\n")
+		_heading(t, str(n), 20)
+		_license_text(t, str(texts[n]))
 
 # --- Helpers ---
 
@@ -122,6 +131,12 @@ func _add_tab(title: String) -> RichTextLabel:
 	m.add_child(t)
 	_tabs.add_child(m)
 	return t
+
+# Verbatim license text in the monospace font, never through BBCode.
+func _license_text(t: RichTextLabel, text: String) -> void:
+	t.push_font(_mono, 15)
+	t.add_text(text.strip_edges(false, true) + "\n\n")
+	t.pop()
 
 # Headings through the push/pop API so license text never goes through the
 # BBCode parser (it may contain square brackets).

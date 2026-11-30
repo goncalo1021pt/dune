@@ -1,4 +1,4 @@
-[gd_resource type="Theme" load_steps=11 format=3]
+[gd_resource type="Theme" load_steps=12 format=3]
 
 ; Shared theme for every screen (set as the project's custom theme).
 ; Palette: dark night-sky panels with a sand accent.
@@ -129,6 +129,8 @@ content_margin_top = 10.0
 content_margin_right = 22.0
 content_margin_bottom = 10.0
 
+[sub_resource type="StyleBoxEmpty" id="no_focus"]
+
 [resource]
 default_font_size = 20
 Button/colors/font_color = Color(0.91, 0.863, 0.769, 1)
@@ -170,3 +172,4 @@ CheckButton/styles/pressed = SubResource("button_normal")
 CheckButton/styles/hover = SubResource("button_hover")
 CheckButton/styles/hover_pressed = SubResource("button_hover")
 CheckButton/styles/focus = SubResource("button_focus")
+RichTextLabel/styles/focus = SubResource("no_focus")
