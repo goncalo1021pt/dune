@@ -57,6 +57,11 @@ git push --force-with-lease
 Use `--force-with-lease` (not `--force`): it refuses to overwrite the remote branch if someone
 else pushed to it since you last fetched.
 
+**On GitHub, use "Update with rebase", not "Update branch".** When a PR is behind `main`, the
+**Update branch** button adds a merge commit to your branch, which the `pr-rules` check rejects
+("Branch contains merge commits"). Open the button's dropdown arrow and pick **Update with
+rebase** instead, or rebase locally as shown above.
+
 Why: history in `main` stays linear, and the PR is tested against the code it will actually land
 on. GitHub also requires the branch to be up to date before the merge button becomes available.
 
