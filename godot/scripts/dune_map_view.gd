@@ -218,20 +218,28 @@ func _territory_polygon(ring: int, sectors_raw: Array, center: Vector2,
 func _draw_hover_highlight() -> void:
 	if _hover_territory.is_empty():
 		return
+	# Fill: outer shapes with any holes cut out (Habbanya Ridge Flat's hole is
+	# Habbanya Sietch), so a territory never paints over the one inside it.
+	var hc := _skin.highlight_color
+	for poly in _skin.territory_fill_polygons(_hover_territory):
+		var pts := _to_view(poly)
+		if pts.size() >= 3 and not Geometry2D.triangulate_polygon(pts).is_empty():
+			# Half the pack's alpha: a light wash keeps the board art readable.
+			draw_colored_polygon(pts, Color(hc, hc.a * 0.5))
+	# Outline every ring (outer shapes and hole edges).
 	for poly in _skin.territory_borders(_hover_territory):
-		var pts := PackedVector2Array()
-		for p in poly:
-			pts.push_back(_skin_to_view(p))
+		var pts := _to_view(poly)
 		if pts.size() < 3:
 			continue
-		var tris := Geometry2D.triangulate_polygon(pts)
-		if not tris.is_empty():
-			# Half the pack's alpha: a light wash keeps the board art readable.
-			var hc := _skin.highlight_color
-			draw_colored_polygon(pts, Color(hc, hc.a * 0.5))
 		var outline := pts.duplicate()
 		outline.push_back(pts[0])
 		draw_polyline(outline, Color(1, 1, 1, 0.9), 2.0, true)
+
+func _to_view(poly: PackedVector2Array) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for p in poly:
+		pts.push_back(_skin_to_view(p))
+	return pts
 
 func _draw_hover_label() -> void:
 	if _hover_territory.is_empty() or _font == null:

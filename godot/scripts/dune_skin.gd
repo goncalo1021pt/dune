@@ -18,7 +18,16 @@ var map_image_path: String = ""
 var map_size: Vector2 = Vector2.ZERO
 var background_color: Color = Color("#1a1a1a")
 
-# territory name -> { borders: Array[PackedVector2Array], sectors: { sector_int -> SectorEntry } }
+# territory name -> {
+#   borders: Array[PackedVector2Array]   every outline as given (outer shapes and holes)
+#   shapes:  Array of { outer: PackedVector2Array, holes: Array[PackedVector2Array],
+#                       area: float (outer minus holes), fill: PackedVector2Array }
+#   sectors: { sector_int -> SectorEntry }
+# }
+# A territory outline lying inside another outline of the same territory is a
+# hole: Habbanya Ridge Flat's second outline is exactly Habbanya Sietch's
+# shape, cut out of the flat. `fill` is the outer joined to its holes by a
+# zero-width bridge, so it can be filled as one simple polygon.
 # SectorEntry is { force_anchor: Vector2 or null, spice_anchor: Vector2 or null }
 var territories: Dictionary = {}
 
@@ -146,6 +155,7 @@ func _parse_territories(td: Dictionary) -> void:
 				borders.append(svg_poly)
 		var entry := {
 			"borders": borders,
+			"shapes": _build_shapes(borders),
 			"sectors": {},
 		}
 		var sectors: Dictionary = t.get("sectors", {})
@@ -215,18 +225,30 @@ func territory_borders(territory_name: String) -> Array:
 	if t == null: return []
 	return t.borders
 
+# Polygons to fill when highlighting a territory: one per outer shape, with
+# its holes cut out (bridged), so the fill never covers a hole.
+func territory_fill_polygons(territory_name: String) -> Array:
+	var t = territories.get(territory_name)
+	if t == null: return []
+	return t.shapes.map(func(sh): return sh.fill)
+
 # Name of the territory under `p` (skin pixel space), or "" if none. When
 # outlines nest (a sietch inside its surrounding flat) the smallest wins.
 func territory_at(p: Vector2) -> String:
 	var best := ""
 	var best_area := INF
 	for terr_name in territories:
-		for poly in territories[terr_name].borders:
-			if Geometry2D.is_point_in_polygon(p, poly):
-				var a := absf(_poly_area(poly))
-				if a < best_area:
-					best_area = a
-					best = terr_name
+		for sh in territories[terr_name].shapes:
+			if not Geometry2D.is_point_in_polygon(p, sh.outer):
+				continue
+			var in_hole := false
+			for h in sh.holes:
+				if Geometry2D.is_point_in_polygon(p, h):
+					in_hole = true
+					break
+			if not in_hole and sh.area < best_area:
+				best_area = sh.area
+				best = terr_name
 	return best
 
 # Centre angle (radians) of storm sector `s`, if the skin has a board.
@@ -299,6 +321,66 @@ static func _load_texture_from_disk(path: String, svg_raster_px: float) -> Textu
 		return null
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
+
+# Splits a territory's outlines into outer shapes and the holes inside them.
+static func _build_shapes(borders: Array) -> Array:
+	var shapes := []
+	var is_hole := []
+	for i in borders.size():
+		var hole := false
+		for j in borders.size():
+			if i != j and absf(_poly_area(borders[j])) > absf(_poly_area(borders[i])) \
+					and _all_inside(borders[i], borders[j]):
+				hole = true
+				break
+		is_hole.append(hole)
+	for i in borders.size():
+		if is_hole[i]:
+			continue
+		var outer: PackedVector2Array = borders[i]
+		var holes: Array[PackedVector2Array] = []
+		var area := absf(_poly_area(outer))
+		for j in borders.size():
+			if is_hole[j] and _all_inside(borders[j], outer):
+				holes.append(borders[j])
+				area -= absf(_poly_area(borders[j]))
+		var fill := outer
+		for h in holes:
+			fill = _bridge_hole(fill, h)
+		shapes.append({"outer": outer, "holes": holes, "area": area, "fill": fill})
+	return shapes
+
+static func _all_inside(inner: PackedVector2Array, outer: PackedVector2Array) -> bool:
+	for v in inner:
+		if not Geometry2D.is_point_in_polygon(v, outer):
+			return false
+	return true
+
+# Keyhole: join `hole` into `outer` through the closest pair of vertices,
+# walking the hole the opposite way round, giving one simple polygon whose
+# fill excludes the hole.
+static func _bridge_hole(outer: PackedVector2Array, hole: PackedVector2Array) -> PackedVector2Array:
+	var h := hole.duplicate()
+	if (_poly_area(outer) > 0.0) == (_poly_area(h) > 0.0):
+		h.reverse()
+	var bi := 0
+	var bj := 0
+	var best := INF
+	for i in outer.size():
+		for j in h.size():
+			var d := outer[i].distance_squared_to(h[j])
+			if d < best:
+				best = d
+				bi = i
+				bj = j
+	var out := PackedVector2Array()
+	for i in range(0, bi + 1):
+		out.push_back(outer[i])
+	for k in h.size() + 1:
+		out.push_back(h[(bj + k) % h.size()])
+	for i in range(bi, outer.size()):
+		out.push_back(outer[i])
+	return out
 
 static func _poly_area(poly: PackedVector2Array) -> float:
 	var a := 0.0
