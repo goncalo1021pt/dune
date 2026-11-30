@@ -92,6 +92,7 @@ Each of the 6 factions has its own `FactionAbility` subclass (`srcs/factions/`).
 - **Preferences go through the `Settings` autoload** ([settings.gd](godot/scripts/autoload/settings.gd)), backed by `user://settings.cfg`. Add every new key to `DEFAULTS` first; unknown keys are rejected. Display and audio keys apply immediately.
 - **Styling** comes from the project theme [dune_theme.tres](godot/ui/theme/dune_theme.tres). Change the look there, not per node. Audio buses: `Master`, `Music`, `SFX` ([default_bus_layout.tres](godot/default_bus_layout.tres)).
 - **Tests:** every `godot/tests/*_test.gd` is a `SceneTree` script that exits non-zero on failure. `make godot-test` runs them all, including `scripts_compile_test.gd`, which compiles every GDScript with autoloads loaded. `godot --check-only` can't be used for that: it rejects autoload names.
+- **Startup:** the main scene is `scenes/boot/boot.tscn` → splash → intro → main menu (falls back to `game` until #44 registers `main_menu`). Timed screens extend `scripts/ui/skippable_screen.gd` (any key/click/Esc skips; set `next_screens`). Extend it by path, not `class_name`, so a fresh checkout compiles before the class cache exists.
 - **Folders:** `scenes/{boot,menus,game,overlays}` for screens (created as screens land, see #40), `ui/theme/`, `scripts/autoload/`, `tests/`.
 
 ## Conventions worth knowing

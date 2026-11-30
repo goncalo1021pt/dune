@@ -22,8 +22,10 @@ func _initialize() -> void:
 func _run() -> void:
 	# Autoloads are added to the tree after _initialize; wait for them.
 	await process_frame
-	_test_settings()
-	await _test_router()
+	# Each section returns true at its very end; a script error inside one
+	# aborts it early (returning null), which must count as a failure.
+	_check(_test_settings() == true, "settings tests ran to completion")
+	_check(await _test_router() == true, "router tests ran to completion")
 	settings.load_from(settings.DEFAULT_PATH)   # don't leave it on the scratch file
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_CFG))
 	print("autoload_test: %d checks, %d failed" % [_checks, _failures])
@@ -38,7 +40,7 @@ func _check(cond: bool, what: String) -> void:
 
 # --- Settings ---
 
-func _test_settings() -> void:
+func _test_settings() -> Variant:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_CFG))
 	settings.load_from(TEST_CFG)
 
@@ -78,10 +80,11 @@ func _test_settings() -> void:
 
 	settings.reset_to_defaults()
 	_check(settings.get_value("audio", "music") == 0.8, "reset_to_defaults restores defaults")
+	return true
 
 # --- Router ---
 
-func _test_router() -> void:
+func _test_router() -> Variant:
 	router.transitions_enabled = false
 	router.register("a", SCREEN_A)
 	router.register("b", SCREEN_B)
@@ -131,6 +134,20 @@ func _test_router() -> void:
 	_check(router.current_id == "b", "go() with fade switches screens")
 	_check(router._fade_rect.color.a == 0.0, "fade ends transparent")
 	_check(router._fade_rect.mouse_filter == Control.MOUSE_FILTER_IGNORE, "fade lets clicks through afterwards")
+
+	# A go() made while a fade is running is queued, not dropped (a screen
+	# that routes from its own _ready while fading in).
+	router.go("a")                        # starts fading; router is busy
+	_check(router._busy, "router is busy during a fade")
+	_check(await router.go("b", {"queued": true}), "go() during a fade is accepted")
+	for i in 120:
+		if router.current_id == "b" and not router._busy:
+			break
+		await process_frame
+	_check(router.current_id == "b", "queued go() runs after the fade")
+	_check(current_scene.received_params == {"queued": true}, "queued go() keeps its params")
+	router.transitions_enabled = false
+	return true
 
 func _press_cancel() -> void:
 	var ev := InputEventAction.new()
