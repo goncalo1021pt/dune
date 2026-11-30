@@ -11,6 +11,7 @@ extends SceneTree
 
 const SCREENS := {
 	"main_menu": "res://scenes/menus/main_menu.tscn",
+	"settings": "res://scenes/menus/settings_screen.tscn",
 }
 
 # Window shape -> viewport size after the 1920x1080 "expand" stretch.
@@ -21,6 +22,12 @@ const SIZES := {
 	"tall 1024x1400": Vector2i(1920, 2625),
 	"21:9 ultrawide": Vector2i(2560, 1080),
 	"32:9 super-ultrawide": Vector2i(3840, 1080),
+	# At the maximum UI scale (Settings.UI_SCALE_MAX = 1.25) the UI is zoomed,
+	# so a screen lays out in the window's viewport divided by 1.25.
+	"16:9 @ UI scale 125%": Vector2i(1536, 864),
+	"min window @ UI scale 125%": Vector2i(1536, 900),
+	"21:9 @ UI scale 125%": Vector2i(2048, 864),
+	"tall @ UI scale 125%": Vector2i(1536, 2100),
 }
 
 var _failures := 0
