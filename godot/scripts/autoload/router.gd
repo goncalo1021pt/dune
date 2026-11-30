@@ -25,6 +25,9 @@ signal screen_changed(id: String)
 # Screen id -> scene path. Ids are what the rest of the code uses; paths can
 # move without touching callers.
 const SCREENS := {
+	"boot": "res://scenes/boot/boot.tscn",
+	"splash": "res://scenes/boot/splash.tscn",
+	"intro": "res://scenes/boot/intro.tscn",
 	"game": "res://scenes/main.tscn",
 }
 
@@ -38,6 +41,7 @@ var _registry: Dictionary = SCREENS.duplicate()
 var _history: Array[Dictionary] = []    # [{id, params}], most recent last
 var _current_params: Dictionary = {}
 var _busy := false
+var _pending: Dictionary = {}   # go() requested during a transition
 var _fade_layer: CanvasLayer
 var _fade_rect: ColorRect
 
@@ -65,17 +69,20 @@ func id_for_path(scene_path: String) -> String:
 
 # --- Navigation ---
 
-## Shows screen `id`. Returns false (and does nothing) if the id is unknown or
-## a transition is already running.
+## Shows screen `id`. Returns false if the id is unknown or its scene is
+## missing. A go() requested mid-transition (e.g. from a screen's _ready while
+## it is still fading in) is queued and runs as soon as the transition ends;
+## only the latest queued request is kept.
 func go(id: String, params: Dictionary = {}, add_to_history := true) -> bool:
 	if not _registry.has(id):
 		push_error("Router: unknown screen '%s'" % id)
 		return false
-	if _busy:
-		return false
 	if not ResourceLoader.exists(_registry[id]):
 		push_error("Router: screen '%s' points at missing scene %s" % [id, _registry[id]])
 		return false
+	if _busy:
+		_pending = {"id": id, "params": params, "history": add_to_history}
+		return true
 	if add_to_history and not current_id.is_empty():
 		_history.append({"id": current_id, "params": _current_params})
 	await _switch(id, params)
@@ -144,6 +151,11 @@ func _switch(id: String, params: Dictionary) -> void:
 	if transitions_enabled:
 		await _fade(0.0)
 	_busy = false
+
+	if not _pending.is_empty():
+		var p := _pending
+		_pending = {}
+		go(p.id, p.params, p.history)
 
 func _build_fade() -> void:
 	_fade_layer = CanvasLayer.new()

@@ -205,6 +205,8 @@ re: fclean all ## Full rebuild (mandatory after header layout changes)
 GODOT ?= godot
 GODOT_PROJECT = godot
 JOBS ?= $(shell nproc 2>/dev/null || echo 2)
+# Seconds before a hung Godot test is killed (a test that never calls quit()).
+GODOT_TEST_TIMEOUT ?= 300
 
 godot-ext: shared ## Build the GDExtension bridge (needs `make install` + scons)
 	@test -f godot-cpp/SConstruct || (echo "godot-cpp missing: run 'make install'" && exit 1)
@@ -226,9 +228,9 @@ GD_TESTS = $(sort $(wildcard $(GODOT_PROJECT)/tests/*_test.gd))
 godot-test: godot-ext godot-import ## Run godot/tests/*_test.gd (incl. compiling every GDScript) and the headless bridge game
 	@for t in $(GD_TESTS); do \
 		echo "--- $$t"; \
-		$(GODOT) --headless --path $(GODOT_PROJECT) -s "res://$${t#$(GODOT_PROJECT)/}" || exit 1; \
+		timeout $(GODOT_TEST_TIMEOUT) $(GODOT) --headless --path $(GODOT_PROJECT) -s "res://$${t#$(GODOT_PROJECT)/}" || exit 1; \
 	done
-	$(GODOT) --headless --path $(GODOT_PROJECT) -s res://scripts/headless_test.gd
+	timeout $(GODOT_TEST_TIMEOUT) $(GODOT) --headless --path $(GODOT_PROJECT) -s res://scripts/headless_test.gd
 
 .PHONY: help install build test lint fmt ci all shared windows-shared clean fclean re tests \
 	ffi_smoke ffi_smoke_interactive godot-ext godot-import godot-test
