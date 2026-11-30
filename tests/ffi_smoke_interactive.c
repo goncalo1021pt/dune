@@ -209,6 +209,60 @@ int main(void) {
 		printf("[ffi_smoke_interactive] interactive rejects run_to_end: OK\n");
 	}
 
+	/* --- Test 6 (#53): create_seats. Mask 0 = all AI, so the very first
+	 * step finishes the game; mask with one bit = only that seat is asked. --- */
+	{
+		dune_session_t* s = dune_session_create_seats(42, 6, 0u);
+		if (!s) return fail("test6: create_seats(mask=0) returned NULL");
+		if (dune_session_step(s) != DUNE_DONE) {
+			dune_session_destroy(s);
+			return fail("test6: an all-AI seats session should finish on the first step");
+		}
+		dune_session_destroy(s);
+
+		if (dune_session_create_seats(42, 7, 1u) != NULL) return fail("test6: 7 players should be rejected");
+
+		const unsigned int human = 4; /* Spacing Guild */
+		s = dune_session_create_seats(42, 6, 1u << human);
+		if (!s) return fail("test6: create_seats(Guild) returned NULL");
+		char expect[32];
+		snprintf(expect, sizeof(expect), "\"actor_index\":%u", human);
+		int rc = dune_session_step(s);
+		int asked = 0;
+		while (rc == DUNE_PENDING && asked < 100000) {
+			char* req = NULL;
+			if (dune_session_get_pending_decision(s, &req) != DUNE_OK || !req) {
+				dune_session_destroy(s);
+				return fail("test6: get_pending_decision failed");
+			}
+			if (!strstr(req, expect)) {
+				fprintf(stderr, "unexpected request: %s\n", req);
+				dune_free(req);
+				dune_session_destroy(s);
+				return fail("test6: a non-human seat was asked a decision");
+			}
+			char buf[256];
+			craft_response(req, buf, sizeof(buf));
+			dune_free(req);
+			rc = dune_session_submit_decision(s, buf);
+			++asked;
+		}
+		if (rc != DUNE_DONE || asked == 0) {
+			dune_session_destroy(s);
+			return fail("test6: Guild-only game did not finish with decisions asked");
+		}
+		char* snap = NULL;
+		dune_session_get_snapshot(s, &snap);
+		if (!snap || !strstr(snap, "\"human\":true") || !strstr(snap, "\"human\":false")) {
+			if (snap) dune_free(snap);
+			dune_session_destroy(s);
+			return fail("test6: snapshot should report human and AI seats");
+		}
+		dune_free(snap);
+		dune_session_destroy(s);
+		printf("[ffi_smoke_interactive] per-seat sessions (create_seats): OK (%d Guild decisions)\n", asked);
+	}
+
 	printf("[ffi_smoke_interactive] PASS\n");
 	return 0;
 }

@@ -105,7 +105,7 @@ bool FremenAbility::onWormHitsTerritory(PhaseContext& ctx, const std::string& te
 			validDests.push_back(terr.name);
 		}
 
-		if (ctx.adapter && !validDests.empty()) {
+		if (ctx.adapterFor(fremenIndex) && !validDests.empty()) {
 			DecisionRequest req;
 			req.kind = "select";
 			req.actor_index = fremenIndex;
@@ -225,7 +225,7 @@ void FremenAbility::placeStartingForces(PhaseContext& ctx) {
 		ctx.logger->logDebug("  3. False Wall West");
 	}
 	
-	if (ctx.adapter) {
+	if (ctx.adapterFor(fremenIndex)) {
 		// Interactive mode via adapter: ask player for each territory one by one
 		if (ctx.logger) {
 			ctx.logger->logDebug("PLAYER INPUT REQUIRED:");
@@ -296,7 +296,7 @@ void FremenAbility::placeStartingForces(PhaseContext& ctx) {
 	}
 
 	// Deploy units for AI mode (interactive already deployed in loop above)
-	if (!ctx.adapter) {
+	if (!ctx.adapterFor(fremenIndex)) {
 		// AI: distribute special units only in advanced faction mode.
 		int eliteDistribution[3] = {0, 0, 0};
 		if (useAdvancedFactionRules) {

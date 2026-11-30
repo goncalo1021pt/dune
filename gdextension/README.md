@@ -55,6 +55,7 @@ worker thread for interactive sessions).
 | `DuneSession.build_info()`  (static)              | both    | `dune_api_build_info`              |
 | `create(seed, num_players)`                       | v1      | `dune_session_create`              |
 | `create_interactive(seed, num_players)`           | v2      | `dune_session_create_interactive`  |
+| `create_seats(seed, num_players, human_mask)`     | v2.1    | `dune_session_create_seats`        |
 | `destroy()`                                       | both    | `dune_session_destroy`             |
 | `is_open()` / `is_interactive()`                  | both    | wrapper bookkeeping                |
 | `run_to_end()`                                    | v1      | `dune_session_run_to_end`          |

@@ -109,6 +109,13 @@ class Game {
 		// Stored as unique_ptr so the phase context can hold a raw non-owning pointer.
 		std::unique_ptr<IInteractionAdapter> interactionAdapter;
 
+		// Human seats by player index (#53). Empty = every seat is human
+		// whenever there is an adapter (hot-seat / TTY behaviour).
+		std::vector<bool> humanSeats;
+
+		// What every PhaseContext should see for humanSeats.
+		const std::vector<bool>* humanSeatsForContext() const;
+
 	public:
 		// Override the interaction adapter post-construction. Used by the FFI
 		// session to install an FFIAsyncAdapter in place of the default
@@ -162,6 +169,13 @@ class Game {
 		const TreacheryDeck& getTreacheryDeck() const { return treacheryDeck; }
 		const ReactionEngine& getReactionEngine() const { return reactionEngine; }
 		bool isInteractiveMode() const;
+
+		// Per-seat human/AI control (#53). `seats[i]` = player i is human;
+		// shorter vectors pad with AI. Must be called before runGame().
+		// Without a call, every seat is human in interactive mode.
+		void setHumanSeats(const std::vector<bool>& seats);
+		// Whether player i's decisions go to the adapter (a human).
+		bool isHumanSeat(int playerIndex) const;
 		bool isGameEnded() const { return gameEnded; }
 		unsigned int getInitialSeed() const { return initialSeed; }
 		const GameFeatureSettings& getFeatureSettings() const { return featureSettings; }

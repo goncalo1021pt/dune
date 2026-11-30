@@ -2,11 +2,13 @@ extends Control
 
 # Game screen: the board, the decision panel, the game state and the log.
 # Opened by Game Setup with
-#   Router.go("game", {"seed": int, "players": int, "mode": "play" | "watch"})
+#   Router.go("game", {"seed": int, "players": int,
+#                      "mode": "play" | "hotseat" | "watch", "faction": int})
 #
-#   play   interactive session: step -> get_pending_decision -> submit
-#          (every seat is human for now; #53 adds AI seats)
-#   watch  AI plays to the end in one call; the final board is shown
+#   play     you play `faction`, the AI plays the rest (create_seats, #53):
+#            step -> get_pending_decision -> submit, asked only for your seat
+#   hotseat  every seat is human (create_interactive)
+#   watch    AI plays to the end in one call; the final board is shown
 #
 # Esc / the Menu button opens the pause overlay. When the game ends a
 # banner offers "See results", which routes to the results screen.
@@ -15,7 +17,8 @@ extends Control
 const BoardArt := preload("res://scripts/ui/board_art.gd")
 const DuneSkin := preload("res://scripts/dune_skin.gd")
 
-const DEFAULT_CONFIG := {"seed": 42, "players": 6, "mode": "play", "preview": false}
+const DEFAULT_CONFIG := {"seed": 42, "players": 6, "mode": "play", "faction": 0, "preview": false}
+const FACTIONS := ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"]
 const LOG_LINES := 200
 
 var config: Dictionary = DEFAULT_CONFIG.duplicate()
@@ -27,6 +30,8 @@ var _snapshot: Dictionary = {}
 var _game_end: Dictionary = {}     # from the GAME_ENDED event: {winner, message, turn}
 var _log_lines: Array[String] = []
 var decisions_made := 0
+## The decision currently (or last) asked: tests check whose it was.
+var last_request: Dictionary = {}
 
 @onready var map_view = $Layout/Map
 @onready var decision_panel = $Layout/Side/Box/Decision
@@ -89,6 +94,13 @@ func show_results() -> void:
 	Router.go("results", results_params(), false)
 
 ## What the results screen gets.
+## Your faction's name in "play" mode, "" otherwise.
+func your_faction() -> String:
+	if str(config.mode) != "play":
+		return ""
+	var i := int(config.faction)
+	return FACTIONS[i] if i >= 0 and i < FACTIONS.size() else ""
+
 func results_params() -> Dictionary:
 	var game: Dictionary = _snapshot.get("game", {})
 	var spice := []
@@ -102,6 +114,8 @@ func results_params() -> Dictionary:
 		"seed": int(config.seed),
 		"players": int(config.players),
 		"mode": str(config.mode),
+		"faction": int(config.faction),
+		"you": your_faction(),
 	}
 
 # --- Running the engine ---
@@ -123,7 +137,14 @@ func _run_ai() -> void:
 
 func _run_interactive() -> void:
 	_session = DuneSession.new()
-	if not _session.create_interactive(int(config.seed), int(config.players)):
+	var ok := false
+	if str(config.mode) == "play":
+		# Only your seat is human; the AI plays every other faction inside
+		# step/submit, between your decisions.
+		ok = _session.create_seats(int(config.seed), int(config.players), 1 << int(config.faction))
+	else:
+		ok = _session.create_interactive(int(config.seed), int(config.players))
+	if not ok:
 		_status_label.text = "Could not start the engine session."
 		return
 	_running = true
@@ -145,7 +166,8 @@ func _run_interactive() -> void:
 			_status_label.text = "Could not read the engine's question."
 			break
 		var req: Dictionary = parsed
-		_status_label.text = "Your decision"
+		last_request = req
+		_status_label.text = "Your move" if str(config.mode) == "play" else "Decision"
 		decision_panel.show_decision(req)
 		var value: String = await decision_panel.submitted
 		if _stop_requested or _session == null:
@@ -159,7 +181,13 @@ func _run_interactive() -> void:
 func _on_game_over() -> void:
 	decision_panel.hide_decision()
 	var winner := str(_game_end.get("winner", ""))
-	_game_over_label.text = ("%s wins!" % winner) if not winner.is_empty() else "No one won before the last turn."
+	var you := your_faction()
+	if not you.is_empty() and winner == you:
+		_game_over_label.text = "You won!"
+	elif not winner.is_empty():
+		_game_over_label.text = "%s wins!" % winner
+	else:
+		_game_over_label.text = "No one won before the last turn."
 	_status_label.text = "Game over"
 	_game_over.visible = true
 	_results_button.grab_focus()
@@ -214,8 +242,11 @@ func _refresh_snapshot() -> void:
 		names.append(str(p.get("faction_name", "")))
 	decision_panel.faction_names = names
 	_turn_label.text = "Turn %d · %s" % [int(game.get("turn", 0)), str(game.get("phase", "")).capitalize()]
-	_detail_label.text = "Storm in sector %d   ·   Seed %d" % [
+	var detail := "Storm in sector %d   ·   Seed %d" % [
 		int(_snapshot.get("storm", {}).get("sector", 0)), int(config.seed)]
+	if not your_faction().is_empty():
+		detail = "You are %s   ·   %s" % [your_faction(), detail]
+	_detail_label.text = detail
 	_fill_spice(_snapshot.get("players", []))
 
 # Faction / spice rows in a two-column grid (aligned numbers).
@@ -233,9 +264,16 @@ func _fill_spice(players: Array) -> void:
 				l.custom_minimum_size.x = 60
 			_spice_grid.add_child(l)
 			cells.append(l)
+	var you := your_faction()
 	for i in players.size():
-		cells[i * 2].text = str(players[i].get("faction_name", "?"))
+		var name := str(players[i].get("faction_name", "?"))
+		cells[i * 2].text = name + ("  (you)" if name == you else "")
 		cells[i * 2 + 1].text = str(int(players[i].get("spice", 0)))
+		for c in [cells[i * 2], cells[i * 2 + 1]]:
+			if name == you:
+				c.add_theme_color_override("font_color", Color("#d9a75b"))
+			else:
+				c.remove_theme_color_override("font_color")
 
 func _apply_skin() -> void:
 	var path := str(Settings.get_value("ui", "skin"))

@@ -161,7 +161,11 @@ std::string buildSnapshotJson(const Game& game) {
 	json players = json::array();
 	for (int i = 0; i < game.getPlayerCount(); ++i) {
 		const Player* p = game.getPlayer(i);
-		if (p) players.push_back(buildPlayerJson(*p));
+		if (p) {
+			json pj = buildPlayerJson(*p);
+			pj["human"] = game.isHumanSeat(i);   // #53: decided by a person
+			players.push_back(pj);
+		}
 	}
 	out["players"] = players;
 

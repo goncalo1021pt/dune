@@ -24,13 +24,17 @@ func on_route(p: Dictionary) -> void:
 
 func _ready() -> void:
 	var winner := str(params.get("winner", ""))
-	_winner.text = ("%s wins" % winner) if not winner.is_empty() else "No winner"
+	var you := str(params.get("you", ""))
+	if not you.is_empty():
+		_winner.text = ("You won" if winner == you else ("%s wins" % winner if not winner.is_empty() else "No winner"))
+	else:
+		_winner.text = ("%s wins" % winner) if not winner.is_empty() else "No winner"
 	_how.text = victory_type(str(params.get("message", "")), winner)
 	_message.text = str(params.get("message", ""))
 	_message.visible = not _message.text.is_empty()
 	_facts.text = "%d turns   ·   %d players   ·   seed %d   ·   %s" % [
 		int(params.get("turns", 0)), int(params.get("players", 0)), int(params.get("seed", 0)),
-		"you played" if str(params.get("mode", "play")) == "play" else "AI game"]
+		_mode_text(str(params.get("mode", "play")), you)]
 	_fill_spice(params.get("spice", []), winner)
 	_again.pressed.connect(play_again)
 	_menu.pressed.connect(func(): Router.go("main_menu", {}, false))
@@ -49,11 +53,18 @@ static func victory_type(message: String, winner: String) -> String:
 		return "Stronghold victory"
 	return "Victory"
 
+static func _mode_text(mode: String, you: String) -> String:
+	match mode:
+		"play": return "you played %s" % you if not you.is_empty() else "you played"
+		"hotseat": return "hot-seat"
+		_: return "AI game"
+
 func play_again() -> void:
 	Router.go("game", {
 		"seed": randi_range(1, 999999),
 		"players": int(params.get("players", 6)),
 		"mode": str(params.get("mode", "play")),
+		"faction": int(params.get("faction", 0)),
 	}, false)
 
 # Esc from the results goes home rather than back into a finished game.
@@ -64,9 +75,10 @@ func on_back_requested() -> bool:
 func _fill_spice(rows: Array, winner: String) -> void:
 	var sorted := rows.duplicate()
 	sorted.sort_custom(func(a, b): return int(a.spice) > int(b.spice))
+	var you := str(params.get("you", ""))
 	for r in sorted:
 		var name := Label.new()
-		name.text = str(r.faction)
+		name.text = str(r.faction) + ("  (you)" if str(r.faction) == you else "")
 		var amount := Label.new()
 		amount.text = str(int(r.spice))
 		amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT

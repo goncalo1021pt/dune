@@ -136,7 +136,7 @@ int ReactionEngine::dispatchBeforeStormMove(PhaseContext& ctx, int defaultMove,
 		if (!playerHasCard(ctx.players[idx], "Weather Control")) continue;
 
 		bool play = false;
-		if (ctx.adapter) {
+		if (ctx.adapterFor(idx)) {
 			DecisionRequest req;
 			req.kind = "yn";
 			req.actor_index = idx;
@@ -148,7 +148,7 @@ int ReactionEngine::dispatchBeforeStormMove(PhaseContext& ctx, int defaultMove,
 		if (!play) continue;
 
 		// Player accepted — ask for the override value.
-		if (ctx.adapter) {
+		if (ctx.adapterFor(idx)) {
 			DecisionRequest req;
 			req.kind = "int";
 			req.actor_index = idx;
@@ -184,7 +184,7 @@ bool ReactionEngine::dispatchAfterMovementHajr(PhaseContext& ctx,
 	WindowGuard guard(*this, ReactionWindow::AfterMovement);
 
 	bool playHajr = true; // AI default: always play
-	if (ctx.adapter) {
+	if (ctx.adapterFor(playerIndex)) {
 		DecisionRequest req;
 		req.kind = "yn";
 		req.actor_index = playerIndex;
@@ -269,7 +269,7 @@ namespace {
 // if the player declines or the adapter is unavailable. hardCap caps the
 // upper bound (Ghola = 5, Emperor advanced Karama = 3).
 int promptForceReviveCount(PhaseContext& ctx, int playerIndex, int maxAvailable, int hardCap) {
-	if (!ctx.adapter) return 0;
+	if (!ctx.adapterFor(playerIndex)) return 0;
 	int upper = std::min(hardCap, maxAvailable);
 	if (upper <= 0) return 0;
 	DecisionRequest req;
@@ -285,7 +285,7 @@ int promptForceReviveCount(PhaseContext& ctx, int playerIndex, int maxAvailable,
 
 // Choose dead leader index via adapter select prompt; returns -1 on cancel.
 int promptLeaderReviveIndex(PhaseContext& ctx, int playerIndex, const Player& player) {
-	if (!ctx.adapter) return -1;
+	if (!ctx.adapterFor(playerIndex)) return -1;
 	const auto& dead = player.getDeadLeaders();
 	if (dead.empty()) return -1;
 	DecisionRequest req;
@@ -334,6 +334,7 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 	if (!ctx.adapter) return;
 
 	for (int idx : ctx.turnOrder) {
+		if (!ctx.adapterFor(idx)) continue;   // AI seats never play these (see above)
 		Player* player = ctx.players[idx];
 		if (!playerHasCard(player, "Tleilaxu Ghola")) continue;
 
@@ -397,6 +398,7 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 
 	// --- Emperor advanced Karama: free 1-leader OR 1-3 force revival ---
 	for (int idx : ctx.turnOrder) {
+		if (!ctx.adapterFor(idx)) continue;   // AI seats never play these (see above)
 		Player* player = ctx.players[idx];
 		auto* ability = player->getFactionAbility();
 		if (!ability || ability->getFactionName() != "Emperor") continue;
@@ -462,6 +464,7 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 
 	// --- Fremen advanced Karama: place a sandworm in any desert territory ---
 	for (int idx : ctx.turnOrder) {
+		if (!ctx.adapterFor(idx)) continue;   // AI seats never play these (see above)
 		Player* player = ctx.players[idx];
 		auto* ability = player->getFactionAbility();
 		if (!ability || ability->getFactionName() != "Fremen") continue;
@@ -501,6 +504,7 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 
 	// --- Harkonnen advanced Karama: blind hand-swap ---
 	for (int idx : ctx.turnOrder) {
+		if (!ctx.adapterFor(idx)) continue;   // AI seats never play these (see above)
 		Player* harkonnen = ctx.players[idx];
 		auto* ability = harkonnen->getFactionAbility();
 		if (!ability || ability->getFactionName() != "Harkonnen") continue;
@@ -745,6 +749,7 @@ bool ReactionEngine::dispatchKaramaBlock(PhaseContext& ctx, int ownerIdx,
 
 	for (int idx : ctx.turnOrder) {
 		if (idx == ownerIdx) continue;
+		if (!ctx.adapterFor(idx)) continue;   // AI seats never spend Karama
 		Player* opp = ctx.players[idx];
 		std::string karamaCard = findKaramaCard(*opp);
 		if (karamaCard.empty()) continue;
@@ -797,6 +802,7 @@ bool ReactionEngine::dispatchBeforeShipment(PhaseContext& ctx, int shipperIdx) {
 		}
 	}
 	if (guildIdx < 0 || guildIdx == shipperIdx) return false;
+	if (!ctx.adapterFor(guildIdx)) return false;   // an AI Guild declines (AI default)
 	if (!playerHasCard(ctx.players[guildIdx], "Karama")) return false;
 
 	DecisionRequest req;

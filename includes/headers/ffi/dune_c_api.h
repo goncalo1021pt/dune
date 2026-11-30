@@ -14,6 +14,10 @@
  *     - dune_session_submit_decision
  *   Same opaque session handle, additive only. v1 callers keep working.
  *
+ * v2.1 (#53, api version "1.1"): per-seat human/AI. Adds:
+ *     - dune_session_create_seats
+ *   and the snapshot field players[].human. Additive only.
+ *
  * String ownership: every char* returned via an out-pointer is heap-allocated
  * by the engine. Callers MUST free it with dune_free(). Strings returned by
  * value (const char* from dune_api_version etc.) are static and not freed.
@@ -124,6 +128,18 @@ DUNE_API void dune_free(char* p);
 /* Allocates a new interactive session. Returns NULL on failure.
  * Same constraints as dune_session_create (num_players: 2-6). */
 DUNE_API dune_session_t* dune_session_create_interactive(unsigned int seed, int num_players);
+
+/* v2.1 (#53): interactive session where only some seats are human.
+ * Bit i of human_mask = player i (faction i: 0 Atreides, 1 Harkonnen,
+ * 2 Fremen, 3 Emperor, 4 Spacing Guild, 5 Bene Gesserit) is human; every
+ * other seat is played by the engine's AI. Decisions are requested only for
+ * human seats, and the AI seats play between them inside step/submit.
+ * human_mask = 0 plays an all-AI game through the interactive protocol (step
+ * returns DUNE_DONE); it produces exactly the same events as v1 run_to_end.
+ * create_interactive(seed, n) behaves like every bit set. Returns NULL on
+ * failure (num_players outside 2-6). */
+DUNE_API dune_session_t* dune_session_create_seats(unsigned int seed, int num_players,
+	unsigned int human_mask);
 
 /* Advance the engine until the next decision request or game completion.
  * Behaviour by current state:

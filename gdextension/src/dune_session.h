@@ -48,6 +48,9 @@ public:
 	// Calling create*() on an already-open session is rejected (returns false).
 	bool create(uint32_t seed, int num_players);
 	bool create_interactive(uint32_t seed, int num_players);
+	// Interactive session where only the seats in human_mask are human
+	// (bit i = player/faction i); the AI plays the rest (#53).
+	bool create_seats(uint32_t seed, int num_players, int64_t human_mask);
 
 	// Idempotent — safe on a closed session, safe to call twice.
 	void destroy();
