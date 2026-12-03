@@ -10,6 +10,10 @@ extends Control
 #   hotseat  every seat is human (create_interactive)
 #   watch    AI plays to the end in one call; the final board is shown
 #
+# Battles involving a human seat open the battle screen (battle_view.gd) over
+# the board: battle events feed it, and questions with a battle topic are
+# answered there instead of in the side panel.
+#
 # Esc / the Menu button opens the pause overlay. When the game ends a
 # banner offers "See results", which routes to the results screen.
 # Leaving the screen (quit, results) destroys the engine session.
@@ -20,6 +24,8 @@ const DuneSkin := preload("res://scripts/dune_skin.gd")
 const DEFAULT_CONFIG := {"seed": 42, "players": 6, "mode": "play", "faction": 0, "preview": false}
 const FACTIONS := ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"]
 const LOG_LINES := 200
+## Events the battle screen follows.
+const BATTLE_EVENTS := ["BATTLE_STARTED", "BATTLE_PLANS_REVEALED", "TRAITOR_REVEALED", "BATTLE_RESOLVED"]
 
 var config: Dictionary = DEFAULT_CONFIG.duplicate()
 
@@ -29,12 +35,14 @@ var _stop_requested := false
 var _snapshot: Dictionary = {}
 var _game_end: Dictionary = {}     # from the GAME_ENDED event: {winner, message, turn}
 var _log_lines: Array[String] = []
+var _battle_events: Array = []     # drained but not yet shown on the battle screen
 var decisions_made := 0
 ## The decision currently (or last) asked: tests check whose it was.
 var last_request: Dictionary = {}
 
-@onready var map_view = $Layout/MapColumn/Map
-@onready var faction_panel = $Layout/MapColumn/Faction
+@onready var map_view = $Layout/MapArea/MapColumn/Map
+@onready var faction_panel = $Layout/MapArea/MapColumn/Faction
+@onready var battle_view = $Layout/MapArea/Battle
 @onready var decision_panel = $Layout/Side/Box/Decision
 @onready var _turn_label: Label = $Layout/Side/Box/Header/Turn
 @onready var _detail_label: Label = $Layout/Side/Box/Detail
@@ -56,6 +64,7 @@ func _ready() -> void:
 	pause.quit_requested.connect(quit_to_menu)
 	_results_button.pressed.connect(show_results)
 	_game_over.visible = false
+	battle_view.you = your_faction()
 	_apply_skin()
 	Settings.setting_changed.connect(func(section, key, _v):
 		if section == "ui" and key == "skin":
@@ -65,6 +74,9 @@ func _ready() -> void:
 		# Layout checks: no engine session; show worst-case content (a full
 		# Harkonnen panel and a 30-option question).
 		faction_panel.show_player(faction_panel.sample_player(), map_view._skin)
+		if config.get("preview_battle", false):
+			battle_view.faction_names = FACTIONS
+			battle_view.show_sample()
 		var options := []
 		for i in 30:
 			options.append("Option %d with a longish territory name" % i)
@@ -164,7 +176,11 @@ func _run_interactive() -> void:
 	while not _stop_requested:
 		_drain_events()
 		_refresh_snapshot()
+		await _play_battle_events()
+		if _stop_requested or _session == null:
+			return
 		if rc == DuneSession.RESULT_DONE:
+			await battle_view.finish()
 			_running = false
 			_on_game_over()
 			return
@@ -176,13 +192,23 @@ func _run_interactive() -> void:
 			_status_label.text = "Could not read the engine's question."
 			break
 		var req: Dictionary = parsed
+		# Battle questions go to the battle screen; anything else waits until
+		# a finished battle's result has been read (Continue).
+		var in_battle: bool = battle_view.handles(req)
+		if not in_battle and battle_view.awaiting_continue():
+			await battle_view.finish()
+			if _stop_requested or _session == null:
+				return
+		elif not in_battle and battle_view.is_open() and str(_snapshot.get("game", {}).get("phase", "")) != "BATTLE":
+			battle_view.finish()   # a battle that ended without a result
 		last_request = req
 		# Hot-seat: the panel must switch to the new decider *before* they see
 		# the question, or they'd be looking at the previous player's secrets.
 		_refresh_faction_panel()
-		_status_label.text = "Your move" if str(config.mode) == "play" else "Decision"
-		decision_panel.show_decision(req)
-		var value: String = await decision_panel.submitted
+		_status_label.text = ("Battle!" if in_battle else "Your move") if str(config.mode) == "play" else "Decision"
+		var panel = battle_view if in_battle else decision_panel
+		panel.show_decision(req)
+		var value: String = await panel.submitted
 		if _stop_requested or _session == null:
 			return
 		decision_panel.hide_decision()
@@ -190,6 +216,31 @@ func _run_interactive() -> void:
 		rc = _session.submit_decision(JSON.stringify({"value": value, "correlation_id": req.get("correlation_id", 0)}))
 		await get_tree().process_frame   # also where pausing holds the loop
 	_running = false
+
+# Feeds drained battle events to the battle screen. A battle opens it only
+# when a human seat fights in it; a new battle first waits for the previous
+# result to be read.
+func _play_battle_events() -> void:
+	while not _battle_events.is_empty() and not _stop_requested:
+		var ev: Dictionary = _battle_events.pop_front()
+		if str(ev.get("type", "")) != "BATTLE_STARTED":
+			battle_view.handle_event(ev)
+			continue
+		var d: Dictionary = ev.get("details", {})
+		var a := str(d.get("attacker", ""))
+		var b := str(d.get("defender", ""))
+		if not (_is_human(a) or _is_human(b)):
+			continue
+		await battle_view.finish()
+		battle_view.start(ev, your_faction() if not your_faction().is_empty() else (a if _is_human(a) else b))
+
+func _is_human(faction: String) -> bool:
+	if str(config.mode) == "hotseat":
+		return true
+	for p in _snapshot.get("players", []):
+		if str(p.get("faction_name", "")) == faction:
+			return bool(p.get("human", false))
+	return false
 
 func _on_game_over() -> void:
 	decision_panel.hide_decision()
@@ -224,6 +275,8 @@ func _drain_events() -> void:
 		if typeof(parsed) != TYPE_DICTIONARY:
 			continue
 		var ev: Dictionary = parsed
+		if str(config.mode) != "watch" and str(ev.get("type", "")) in BATTLE_EVENTS:
+			_battle_events.append(ev)
 		if str(ev.get("type", "")) == "GAME_ENDED":
 			_game_end = {
 				"winner": str(ev.get("player_faction", "")),
@@ -257,6 +310,7 @@ func _refresh_snapshot() -> void:
 	for p in _snapshot.get("players", []):
 		names.append(str(p.get("faction_name", "")))
 	decision_panel.faction_names = names
+	battle_view.faction_names = names
 	_turn_label.text = "Turn %d · %s" % [int(game.get("turn", 0)), str(game.get("phase", "")).capitalize()]
 	var detail := "Storm in sector %d   ·   Seed %d" % [
 		int(_snapshot.get("storm", {}).get("sector", 0)), int(config.seed)]
@@ -324,3 +378,4 @@ func _apply_skin() -> void:
 		if not path.is_empty():
 			skin = DuneSkin.load_from_file(path)
 	map_view.set_skin(skin)
+	battle_view.set_skin(skin)

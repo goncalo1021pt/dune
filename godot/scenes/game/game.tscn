@@ -1,10 +1,11 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://scenes/game/game.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/dune_map_view.gd" id="2"]
 [ext_resource type="Script" path="res://scripts/dune_decision_panel.gd" id="3"]
 [ext_resource type="PackedScene" path="res://scenes/overlays/pause_menu.tscn" id="4"]
 [ext_resource type="Script" path="res://scenes/game/faction_panel.gd" id="5"]
+[ext_resource type="Script" path="res://scenes/game/battle_view.gd" id="6"]
 
 [node name="Game" type="Control"]
 layout_mode = 3
@@ -38,19 +39,27 @@ grow_horizontal = 2
 grow_vertical = 2
 theme_override_constants/separation = 24
 
-[node name="MapColumn" type="VBoxContainer" parent="Layout"]
+[node name="MapArea" type="MarginContainer" parent="Layout"]
 layout_mode = 2
 size_flags_horizontal = 3
+
+[node name="MapColumn" type="VBoxContainer" parent="Layout/MapArea"]
+layout_mode = 2
 theme_override_constants/separation = 16
 
-[node name="Map" type="Control" parent="Layout/MapColumn"]
+[node name="Map" type="Control" parent="Layout/MapArea/MapColumn"]
 layout_mode = 2
 size_flags_vertical = 3
 script = ExtResource("2")
 
-[node name="Faction" type="PanelContainer" parent="Layout/MapColumn"]
+[node name="Faction" type="PanelContainer" parent="Layout/MapArea/MapColumn"]
 layout_mode = 2
 script = ExtResource("5")
+
+[node name="Battle" type="PanelContainer" parent="Layout/MapArea"]
+visible = false
+layout_mode = 2
+script = ExtResource("6")
 
 [node name="Side" type="PanelContainer" parent="Layout"]
 custom_minimum_size = Vector2(560, 0)

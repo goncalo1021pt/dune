@@ -30,6 +30,11 @@ class BattlePhase : public Phase {
 			int defUnitStrength = 0;
 			int attackerEliteStrength = 1;
 			int defenderEliteStrength = 1;
+			// For the BATTLE_RESOLVED details.
+			int attackerValue = 0;
+			int defenderValue = 0;
+			bool attackerLeaderKilled = false;
+			bool defenderLeaderKilled = false;
 		};
 
 		// Main battle resolution for a contested territory

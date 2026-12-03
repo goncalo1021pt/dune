@@ -98,6 +98,7 @@ std::string selectBattleCard(PhaseContext& ctx, Player* player,
 		DecisionRequest req;
 		req.kind = "select";
 		req.actor_index = player->getFactionIndex();
+		req.topic = (label == "offense") ? "battle.weapon" : "battle.defense";
 		req.prompt = player->getFactionName() + ", choose a " + label + " card:";
 		req.options = available;
 		req.allow_none = allowNone;
@@ -216,6 +217,7 @@ BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player,
 		DecisionRequest req;
 		req.kind = "select";
 		req.actor_index = player->getFactionIndex();
+		req.topic = "battle.leader";
 		req.prompt = player->getFactionName() + ", select leader for battle:";
 		req.options = options;
 		req.allow_none = false;
@@ -421,6 +423,7 @@ BeneVoiceState prepareBeneVoiceForBattle(PhaseContext& ctx, int attackerIdx, int
 		DecisionRequest req;
 		req.kind = "yn";
 		req.actor_index = voice.beneIdx;
+		req.topic = "battle.voice";
 		req.prompt = "[Bene Voice] Use Voice against " + targetPlayer->getFactionName() + " this battle?";
 		auto resp = ctx.adapter->requestDecision(req);
 		if (!resp || !resp->valid || resp->payload_json != "y") {
@@ -450,6 +453,7 @@ BeneVoiceState prepareBeneVoiceForBattle(PhaseContext& ctx, int attackerIdx, int
 		DecisionRequest req;
 		req.kind = "select";
 		req.actor_index = voice.beneIdx;
+		req.topic = "battle.voice_command";
 		req.prompt = "[Bene Voice] Command type:";
 		req.options = voiceOptions;
 		req.allow_none = false;
@@ -513,6 +517,7 @@ BattleElementToPeek askAtreidesWhichElementToPeek(PhaseContext& ctx, const Playe
 		DecisionRequest req;
 		req.kind = "select";
 		req.actor_index = atreides->getFactionIndex();
+		req.topic = "battle.prescience";
 		req.prompt = "[Atreides Prescience] Choose which element to reveal from opponent:";
 		req.options = {"Leader", "Weapon", "Defense", "Dial (wheel value)"};
 		req.allow_none = false;
@@ -701,6 +706,7 @@ void BattlePhase::execute(PhaseContext& ctx) {
 				DecisionRequest req;
 				req.kind = "select";
 				req.actor_index = playerIdx;
+				req.topic = "battle.choose";
 				req.prompt = attacker->getFactionName() + "'s contested territories — choose which to battle first:";
 				req.options = contestedTerritories;
 				req.allow_none = false;
@@ -773,6 +779,22 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 	// For now, pick first defender (in multi-defender scenarios, could be more complex)
 	int defenderIdx = defenderIndices[0];
 	Player* defender = view.players[defenderIdx];
+
+	// The battle screen (#56) reads these details; the message is for the log.
+	if (ctx.logger) {
+		Event e(EventType::BATTLE_STARTED,
+			attacker->getFactionName() + " attacks " + defender->getFactionName() + " in " + territoryName,
+			ctx.turnNumber, "BATTLE");
+		e.playerFaction = attacker->getFactionName();
+		e.territory = territoryName;
+		e.details = {
+			{"attacker", attacker->getFactionName()},
+			{"defender", defender->getFactionName()},
+			{"attacker_forces", std::to_string(view.map.getCombatUnitsInTerritory(territoryName, attackerIdx))},
+			{"defender_forces", std::to_string(view.map.getCombatUnitsInTerritory(territoryName, defenderIdx))},
+		};
+		ctx.logger->logEvent(e);
+	}
 
 	const std::string attackerFaction = attacker->getFactionName();
 	const std::string defenderFaction = defender->getFactionName();
@@ -858,6 +880,11 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 				ctx.turnNumber, "BATTLE");
 			e.playerFaction = attacker->getFactionName();
 			e.territory = territoryName;
+			e.details = {
+				{"outcome", "no_defender_leader"},
+				{"winner", attacker->getFactionName()},
+				{"loser", defender->getFactionName()},
+			};
 			ctx.logger->logEvent(e);
 		}
 
@@ -1031,6 +1058,34 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 			(defenderDefense.empty() ? "None" : defenderDefense));
 	}
 
+	// Both plans are now committed: reveal them (the battle screen shows them
+	// side by side). "dial" is the strength on the wheel, as asked.
+	if (ctx.logger) {
+		auto dialStrength = [&](int idx, int units, int eliteStrength) {
+			auto [n, el] = view.map.getCombatUnitBreakdown(territoryName, idx);
+			return calculateUnitStrength(units, n, el, eliteStrength);
+		};
+		Event e(EventType::BATTLE_PLANS_REVEALED,
+			"Battle plans revealed in " + territoryName,
+			ctx.turnNumber, "BATTLE");
+		e.territory = territoryName;
+		e.details = {
+			{"attacker", attackerFaction},
+			{"defender", defenderFaction},
+			{"attacker_leader", attackerChoice.leaderName},
+			{"attacker_leader_power", std::to_string(attackerChoice.leaderPower)},
+			{"attacker_weapon", attackerWeapon},
+			{"attacker_defense", attackerDefense},
+			{"attacker_dial", std::to_string(dialStrength(attackerIdx, wheelValue, attackerEliteStrength))},
+			{"defender_leader", defenderChoice.leaderName},
+			{"defender_leader_power", std::to_string(defenderChoice.leaderPower)},
+			{"defender_weapon", defenderWeapon},
+			{"defender_defense", defenderDefense},
+			{"defender_dial", std::to_string(dialStrength(defenderIdx, defWheelValue, defenderEliteStrength))},
+		};
+		ctx.logger->logEvent(e);
+	}
+
 	// --- Traitors (#77) ------------------------------------------------------
 	// Plans are revealed: a player holding a traitor card that names the
 	// opponent's leader may call the treachery. That settles the battle before
@@ -1051,6 +1106,7 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 			DecisionRequest req;
 			req.kind = "yn";
 			req.actor_index = callerIdx;
+			req.topic = "battle.traitor";
 			req.prompt = "Traitor! " + opponentLeader.leaderName + " leads the opposing forces and secretly works for " +
 				caller->getFactionName() + ". Reveal the traitor and win this battle?";
 			auto resp = adapter->requestDecision(req);
@@ -1094,6 +1150,7 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 					"Both leaders were traitors in " + territoryName + ": both sides lose everything",
 					ctx.turnNumber, "BATTLE");
 				e.territory = territoryName;
+				e.details = {{"outcome", "double_traitor"}};
 				ctx.logger->logEvent(e);
 			}
 			return;
@@ -1125,6 +1182,13 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 				ctx.turnNumber, "BATTLE");
 			e.playerFaction = winner->getFactionName();
 			e.territory = territoryName;
+			e.details = {
+				{"outcome", "traitor"},
+				{"winner", winner->getFactionName()},
+				{"loser", loser->getFactionName()},
+				{"traitor", betrayed.leaderName},
+				{"reward", std::to_string(reward)},
+			};
 			ctx.logger->logEvent(e);
 		}
 		if (ctx.reactions) {
@@ -1175,6 +1239,7 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 				"Lasgun/Shield explosion in " + territoryName + ": both battle plans destroyed",
 				ctx.turnNumber, "BATTLE");
 			e.territory = territoryName;
+			e.details = {{"outcome", "lasgun_shield"}};
 			ctx.logger->logEvent(e);
 		}
 		return;
@@ -1261,12 +1326,13 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 			}
 
 			bool keep = true;
-			if (ctx.adapterFor(winner->getFactionIndex())) {
+			if (IInteractionAdapter* adapter = ctx.adapterFor(winner->getFactionIndex())) {
 				DecisionRequest req;
 				req.kind = "yn";
 				req.actor_index = winner->getFactionIndex();
+				req.topic = "battle.keep_card";
 				req.prompt = winner->getFactionName() + ", keep card \"" + cardName + "\"?";
-				auto resp = ctx.adapter->requestDecision(req);
+				auto resp = adapter->requestDecision(req);
 				keep = resp && resp->valid && resp->payload_json == "y";
 			}
 
@@ -1357,6 +1423,10 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 	outcomeInput.defUnitStrength = defUnitStrength;
 	outcomeInput.attackerEliteStrength = attackerEliteStrength;
 	outcomeInput.defenderEliteStrength = defenderEliteStrength;
+	outcomeInput.attackerValue = attackerValue;
+	outcomeInput.defenderValue = defenderValue;
+	outcomeInput.attackerLeaderKilled = attackerLeaderKilled;
+	outcomeInput.defenderLeaderKilled = defenderLeaderKilled;
 	applyBattleOutcome(ctx, outcomeInput);
 
 	Player* winner = view.players[winnerIdx];
@@ -1402,6 +1472,15 @@ void BattlePhase::applyBattleOutcome(PhaseContext& ctx, const BattleOutcomeInput
 		Event e(EventType::BATTLE_RESOLVED, msg, ctx.turnNumber, "BATTLE");
 		e.playerFaction = winner->getFactionName();
 		e.territory = input.territoryName;
+		e.details = {
+			{"outcome", input.isTie ? "tie" : "normal"},
+			{"winner", winner->getFactionName()},
+			{"loser", loser->getFactionName()},
+			{"attacker_value", std::to_string(input.attackerValue)},
+			{"defender_value", std::to_string(input.defenderValue)},
+			{"attacker_leader_killed", input.attackerLeaderKilled ? "1" : "0"},
+			{"defender_leader_killed", input.defenderLeaderKilled ? "1" : "0"},
+		};
 		ctx.logger->logEvent(e);
 	}
 }
@@ -1456,6 +1535,7 @@ int BattlePhase::getBattleWheelChoice(PhaseContext& ctx, int playerIndex, int ma
 		DecisionRequest req;
 		req.kind = "int";
 		req.actor_index = playerIndex;
+		req.topic = "battle.dial";
 		req.prompt = player->getFactionName() + ", enter battle strength (0-" + std::to_string(maxStrength) + "): ";
 		req.int_min = 0;
 		req.int_max = maxStrength;
@@ -1523,6 +1603,7 @@ std::pair<int, int> BattlePhase::askCasualtyDistribution(PhaseContext& ctx, int 
 		DecisionRequest req;
 		req.kind = "int";
 		req.actor_index = playerIndex;
+		req.topic = "battle.casualties";
 		req.prompt = player->getFactionName() + " keeps " + std::to_string(remainingStrength)
 			+ " strength. How many elite units survive? ("
 			+ std::to_string(minEliteSurvive) + "-" + std::to_string(maxEliteSurvive) + "): ";

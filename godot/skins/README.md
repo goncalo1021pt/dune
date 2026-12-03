@@ -24,7 +24,7 @@ python3 tools/skin_import.py godot/assets/skin-gf9art-zimmer.json # just one
 
 The importer downloads the board image, faction token art, treachery card art
 (the packs ship it as GIF, which Godot can't load, so it's converted to PNG)
-and leader portraits into
+leader portraits and the battle wheel into
 `godot/assets/cache/<art>/`, and writes converted skins to
 `godot/assets/skins/`. The skin picker lists those first and remembers the
 last one you chose. It also checks the board's 18 storm sectors against the
@@ -96,9 +96,13 @@ section:
   },
 
   // Engine card / leader names (includes/Docs/*.csv) -> art. Shown in the
-  // your-faction panel; without them the panel draws styled tiles.
+  // your-faction panel and the battle screen; without them both draw styled
+  // tiles.
   "treachery_cards": { "<card name>": { "image": "res://<path>" } },
   "leaders":         { "<leader name>": { "portrait": "res://<path>" } },
+
+  // Battle screen art (optional): drawn behind the battle wheel dial.
+  "battle": { "wheel_image": "res://<path>" },
 
   // Future sections — present in the template for shape, not used yet.
   "audio": {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <sstream>
 
@@ -36,7 +37,8 @@ enum class EventType {
 	BATTLE_WHEEL_SELECTED,
 	BATTLE_VALUE_CALCULATED,
 	BATTLE_WINNER_DETERMINED,
-	TRAITOR_REVEALED,           // a traitor card named the opponent's leader (#77)
+	TRAITOR_REVEALED,
+	BATTLE_PLANS_REVEALED,           // a traitor card named the opponent's leader (#77)
 	
 	// Spice events
 	SPICE_COLLECTED,
@@ -87,6 +89,11 @@ struct Event {
 	int unitCount;
 	int spiceValue;
 	int leaderPower;
+
+	// Structured extras for events a UI needs to read field by field (battle
+	// participants, plans, results). Ordered map: serialization stays
+	// deterministic. Serialized as "details" only when non-empty.
+	std::map<std::string, std::string> details;
 
 	// Multiplayer redaction. Defaults to Public; sites that emit hidden info
 	// (private card draws, blind bids, BG prediction setup) should set

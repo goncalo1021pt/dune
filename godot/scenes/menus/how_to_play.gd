@@ -42,6 +42,9 @@ At the top: the turn, the phase and where the storm is.
 [color=%s]Decisions[/color] appear below: answer yes/no, pick a number, or choose an option ([i]Skip[/i] where that's allowed). Against the AI you only answer for your own faction; the AI factions play in between, and the log shows what they did. In hot-seat, the panel says which faction is deciding.
 Then each faction's spice, and the log of everything that happened.
 
+[font_size=24]Battles[/font_size]
+When you fight, the [b]battle screen[/b] covers the board: you on the left, your opponent on the right. Pick your leader, a weapon and a defense from your hand, then dial your strength on the battle wheel (click or drag around it, or use the mouse wheel). Your opponent's plan stays hidden until both are revealed; then the result shows, and [b]Continue[/b] returns to the board.
+
 [font_size=24]The menu[/font_size]
 [b]Menu[/b] or [b]Esc[/b] pauses the game: resume, change settings or quit to the main menu."""
 

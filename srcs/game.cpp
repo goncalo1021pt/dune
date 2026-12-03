@@ -197,6 +197,7 @@ void Game::dealTraitors(PhaseContext& ctx) {
 			DecisionRequest req;
 			req.kind = "select";
 			req.actor_index = i;
+			req.topic = "setup.traitor";
 			req.prompt = player->getFactionName() +
 				", choose your traitor (a leader secretly working for you):";
 			for (const auto& c : candidates) req.options.push_back(c.name);
