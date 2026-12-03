@@ -5,7 +5,7 @@ TraitorDeck::TraitorDeck(std::mt19937& rng_)
 	: deck(), deckIndex(0), rng(rng_) {
 }
 
-void TraitorDeck::initialize() {
+void TraitorDeck::initialize(const std::vector<std::string>& factionsInPlay) {
 	deck.clear();
 	deckIndex = 0;
 
@@ -54,6 +54,10 @@ void TraitorDeck::initialize() {
 	};
 
 	for (const auto& card : baseCards) {
+		if (!factionsInPlay.empty() &&
+		    std::find(factionsInPlay.begin(), factionsInPlay.end(), card.faction) == factionsInPlay.end()) {
+			continue;
+		}
 		deck.push_back(card);
 	}
 

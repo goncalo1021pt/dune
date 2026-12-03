@@ -36,6 +36,7 @@ enum class EventType {
 	BATTLE_WHEEL_SELECTED,
 	BATTLE_VALUE_CALCULATED,
 	BATTLE_WINNER_DETERMINED,
+	TRAITOR_REVEALED,           // a traitor card named the opponent's leader (#77)
 	
 	// Spice events
 	SPICE_COLLECTED,

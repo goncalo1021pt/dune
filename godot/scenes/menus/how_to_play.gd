@@ -18,7 +18,9 @@ The game lasts [b]10 turns[/b]. If nobody has won by then, the [color=%s]Spacing
 
 At the start the [color=%s]Bene Gesserit[/color] secretly predict a winner and a turn. If that faction wins on that turn, the Bene Gesserit win instead.
 
-Six factions take part, each with its own abilities: Atreides, Harkonnen, Fremen, Emperor, Spacing Guild and Bene Gesserit."""
+Six factions take part, each with its own abilities: Atreides, Harkonnen, Fremen, Emperor, Spacing Guild and Bene Gesserit.
+
+At the start every faction secretly keeps one [b]traitor[/b]: an enemy leader who works for them (Harkonnen keep four). Your traitors are shown in your faction panel."""
 
 const PHASES := [
 	["Storm", "The storm moves around the board. Forces and spice in the desert sectors it passes are destroyed."],
@@ -27,7 +29,7 @@ const PHASES := [
 	["Bidding", "Treachery cards are auctioned: bid spice for weapons, defenses and special cards."],
 	["Revival", "Bring forces and leaders back from the Tleilaxu Tanks."],
 	["Shipment & Movement", "Ship forces onto Arrakis (paying spice), then move them across the board."],
-	["Battle", "Factions sharing a territory fight with a leader, dialled forces and treachery cards."],
+	["Battle", "Factions sharing a territory fight with a leader, dialled forces and treachery cards. If your traitor card names the opposing leader, you can reveal it and win outright."],
 	["Spice Collection", "Forces in a territory with spice collect it."],
 	["Mentat Pause", "Victory is checked; then the next turn begins."],
 ]

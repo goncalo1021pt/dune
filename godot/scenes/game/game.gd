@@ -238,8 +238,11 @@ func _drain_events() -> void:
 static func _format_event(ev: Dictionary) -> String:
 	var faction := str(ev.get("player_faction", ""))
 	var who := "" if faction.is_empty() else "[color=#d9a75b]%s[/color] " % faction
+	var msg := str(ev.get("message", ""))
+	if str(ev.get("type", "")) == "TRAITOR_REVEALED":
+		msg = "[color=#e0664a][b]%s[/b][/color]" % msg   # stands out in the log
 	return "[color=#8f8778]T%s %s[/color]  %s%s" % [
-		str(ev.get("turn", "?")), str(ev.get("phase", "")).capitalize(), who, str(ev.get("message", ""))]
+		str(ev.get("turn", "?")), str(ev.get("phase", "")).capitalize(), who, msg]
 
 func _refresh_snapshot() -> void:
 	if _session == null:
