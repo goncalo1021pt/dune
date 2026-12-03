@@ -1031,6 +1031,108 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 			(defenderDefense.empty() ? "None" : defenderDefense));
 	}
 
+	// --- Traitors (#77) ------------------------------------------------------
+	// Plans are revealed: a player holding a traitor card that names the
+	// opponent's leader may call the treachery. That settles the battle before
+	// anything else (no Lasgun/Shield, no strength comparison):
+	//   one traitor:  the caller wins and loses nothing (keeps forces and
+	//                 cards) and collects the traitor leader's value in spice;
+	//                 the betrayed player loses every force in the territory,
+	//                 the leader, and the cards they played.
+	//   both:         both players lose everything in the territory.
+	// The AI always calls; human seats are asked. Cheap Heroes can't be traitors.
+	auto callsTraitor = [&](int callerIdx, Player* caller, const BattleLeaderChoice& opponentLeader) {
+		if (opponentLeader.usedCheapHero || opponentLeader.leaderName.empty()) return false;
+		const auto& traitors = caller->getTraitorCards();
+		if (std::find(traitors.begin(), traitors.end(), opponentLeader.leaderName) == traitors.end()) {
+			return false;
+		}
+		if (IInteractionAdapter* adapter = ctx.adapterFor(callerIdx)) {
+			DecisionRequest req;
+			req.kind = "yn";
+			req.actor_index = callerIdx;
+			req.prompt = "Traitor! " + opponentLeader.leaderName + " leads the opposing forces and secretly works for " +
+				caller->getFactionName() + ". Reveal the traitor and win this battle?";
+			auto resp = adapter->requestDecision(req);
+			return resp && resp->valid && resp->payload_json == "y";
+		}
+		return true;
+	};
+	const bool attackerCallsTraitor = callsTraitor(attackerIdx, attacker, defenderChoice);
+	const bool defenderCallsTraitor = callsTraitor(defenderIdx, defender, attackerChoice);
+
+	if (attackerCallsTraitor || defenderCallsTraitor) {
+		auto revealEvent = [&](Player* caller, const std::string& leaderName) {
+			if (!ctx.logger) return;
+			Event e(EventType::TRAITOR_REVEALED,
+				leaderName + " was a traitor working for " + caller->getFactionName() + "!",
+				ctx.turnNumber, "BATTLE");
+			e.playerFaction = caller->getFactionName();
+			e.territory = territoryName;
+			ctx.logger->logEvent(e);
+		};
+		auto discardPlayed = [&](Player* p, const std::string& weapon, const std::string& defense, bool cheapHero) {
+			if (!weapon.empty()) p->removeTreacheryCard(weapon);
+			if (!defense.empty()) p->removeTreacheryCard(defense);
+			if (cheapHero) p->removeTreacheryCard("Cheap Hero");
+		};
+		auto loseEverything = [&](int idx, Player* p, const BattleLeaderChoice& leader,
+				const std::string& weapon, const std::string& defense) {
+			auto [n, e] = view.map.getCombatUnitBreakdown(territoryName, idx);
+			view.map.removeUnitsFromTerritory(territoryName, idx, n, e);
+			if (!leader.usedCheapHero) killLeaderByName(p, leader.leaderName);
+			discardPlayed(p, weapon, defense, leader.usedCheapHero);
+		};
+
+		if (attackerCallsTraitor && defenderCallsTraitor) {
+			revealEvent(attacker, defenderChoice.leaderName);
+			revealEvent(defender, attackerChoice.leaderName);
+			loseEverything(attackerIdx, attacker, attackerChoice, attackerWeapon, attackerDefense);
+			loseEverything(defenderIdx, defender, defenderChoice, defenderWeapon, defenderDefense);
+			if (ctx.logger) {
+				Event e(EventType::BATTLE_RESOLVED,
+					"Both leaders were traitors in " + territoryName + ": both sides lose everything",
+					ctx.turnNumber, "BATTLE");
+				e.territory = territoryName;
+				ctx.logger->logEvent(e);
+			}
+			return;
+		}
+
+		const bool attackerWins = attackerCallsTraitor;
+		const int winnerIdx = attackerWins ? attackerIdx : defenderIdx;
+		const int loserIdx = attackerWins ? defenderIdx : attackerIdx;
+		Player* winner = attackerWins ? attacker : defender;
+		Player* loser = attackerWins ? defender : attacker;
+		const BattleLeaderChoice& betrayed = attackerWins ? defenderChoice : attackerChoice;
+		const BattleLeaderChoice& winnerLeader = attackerWins ? attackerChoice : defenderChoice;
+
+		revealEvent(winner, betrayed.leaderName);
+		const int reward = betrayed.leaderPower;
+		loseEverything(loserIdx, loser, betrayed,
+			attackerWins ? defenderWeapon : attackerWeapon,
+			attackerWins ? defenderDefense : attackerDefense);
+		// The winner keeps its forces and the cards it played; a Cheap Hero is
+		// still spent.
+		if (winnerLeader.usedCheapHero) winner->removeTreacheryCard("Cheap Hero");
+		winner->addSpice(reward);
+		if (ctx.logger) {
+			ctx.logger->logDebug("Traitor reward: " + winner->getFactionName() + " gains " +
+				std::to_string(reward) + " spice for " + betrayed.leaderName + ".");
+			Event e(EventType::BATTLE_RESOLVED,
+				winner->getFactionName() + " defeats " + loser->getFactionName() + " in " + territoryName +
+				" (traitor " + betrayed.leaderName + ")",
+				ctx.turnNumber, "BATTLE");
+			e.playerFaction = winner->getFactionName();
+			e.territory = territoryName;
+			ctx.logger->logEvent(e);
+		}
+		if (ctx.reactions) {
+			ctx.reactions->dispatchAfterBattleResolution(ctx, winnerIdx, loserIdx);
+		}
+		return;
+	}
+
 	const bool lasgunShieldExplosion =
 		(attackerWeapon == "Lasgun" && defenderDefense == "Shield") ||
 		(defenderWeapon == "Lasgun" && attackerDefense == "Shield");

@@ -157,6 +157,69 @@ int Game::getNextStormCard() const {
 	return nextStormCard;
 }
 
+void Game::dealTraitors(PhaseContext& ctx) {
+	constexpr int DRAWN = 4;
+	// Leader power by name, across every faction in play (for the AI's pick).
+	auto leaderPower = [&](const std::string& name) {
+		for (int p = 0; p < playerCount; ++p) {
+			for (const Leader& l : players[p]->getAliveLeaders()) {
+				if (l.name == name) return l.power;
+			}
+		}
+		return 0;
+	};
+
+	for (int i = 0; i < playerCount; ++i) {
+		Player* player = players[i];
+		std::vector<traitorCard> drawn;
+		for (int d = 0; d < DRAWN; ++d) drawn.push_back(traitorDeck.drawCard());
+
+		FactionAbility* ability = player->getFactionAbility();
+		if (ability && ability->keepsAllTraitorCards()) {
+			for (const auto& c : drawn) player->addTraitorCard(c.name);
+			if (eventLogger) {
+				eventLogger->logDebug(player->getFactionName() + " keeps all " +
+					std::to_string(DRAWN) + " traitor cards.");
+			}
+			continue;
+		}
+
+		// Your own leaders make useless traitors; offer them only if that's all
+		// you drew.
+		std::vector<traitorCard> candidates;
+		for (const auto& c : drawn) {
+			if (c.faction != player->getFactionName()) candidates.push_back(c);
+		}
+		if (candidates.empty()) candidates = drawn;
+
+		size_t pick = 0;
+		if (IInteractionAdapter* adapter = ctx.adapterFor(i)) {
+			DecisionRequest req;
+			req.kind = "select";
+			req.actor_index = i;
+			req.prompt = player->getFactionName() +
+				", choose your traitor (a leader secretly working for you):";
+			for (const auto& c : candidates) req.options.push_back(c.name);
+			req.allow_none = false;
+			auto resp = adapter->requestDecision(req);
+			if (resp && resp->valid) {
+				for (size_t k = 0; k < candidates.size(); ++k) {
+					if (candidates[k].name == resp->payload_json) { pick = k; break; }
+				}
+			}
+		} else {
+			// AI: the strongest opposing leader (first on ties).
+			for (size_t k = 1; k < candidates.size(); ++k) {
+				if (leaderPower(candidates[k].name) > leaderPower(candidates[pick].name)) pick = k;
+			}
+		}
+		player->addTraitorCard(candidates[pick].name);
+		if (eventLogger) {
+			eventLogger->logDebug(player->getFactionName() + " keeps 1 traitor card.");
+		}
+	}
+}
+
 void Game::setHumanSeats(const std::vector<bool>& seats) {
 	humanSeats.assign(static_cast<size_t>(playerCount), false);
 	for (size_t i = 0; i < seats.size() && i < humanSeats.size(); ++i) {
@@ -203,7 +266,12 @@ void Game::initializeGame() {
 		eventLogger->logDebug("[Features] Advanced Double Spice Blow enabled");
 	}
 	treacheryDeck.initialize();
-	traitorDeck.initialize();
+	// Only the leaders of factions in this game can be traitors.
+	std::vector<std::string> factionsInPlay;
+	for (int i = 0; i < playerCount; ++i) {
+		factionsInPlay.push_back(players[i]->getFactionName());
+	}
+	traitorDeck.initialize(factionsInPlay);
 	if (eventLogger) {
 		eventLogger->logDebug("Treachery deck initialized with " + std::to_string(treacheryDeck.getTotalCards()) + " cards");
 	}
@@ -256,6 +324,7 @@ void Game::initializeGame() {
 		interactiveMode, eventLogger.get(), interactionAdapter.get(),
 		&reactionEngine, featureSettings);
 	tempCtx.humanSeats = humanSeatsForContext();
+	dealTraitors(tempCtx);
 	for (int i = 0; i < playerCount; ++i) {
 		if (players[i]->getFactionAbility()) {
 			players[i]->getFactionAbility()->placeStartingForces(tempCtx);

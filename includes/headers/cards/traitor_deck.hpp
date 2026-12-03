@@ -21,7 +21,10 @@ class TraitorDeck {
 	public:
 		TraitorDeck(std::mt19937& rng_);
 
-		void initialize();
+		// Builds and shuffles the deck. With factionsInPlay given, only those
+		// factions' leaders are included (a 3-player game has no Emperor
+		// traitors); empty = every faction.
+		void initialize(const std::vector<std::string>& factionsInPlay = {});
 		traitorCard drawCard();
 		int remainingCards() const;
 		int getTotalCards() const;

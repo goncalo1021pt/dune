@@ -72,6 +72,10 @@ func _test() -> Variant:
 	_check(game.faction_panel.visible and game.faction_panel.faction_name == "Harkonnen",
 		"Play as Harkonnen shows the Harkonnen panel (%s)" % game.faction_panel.faction_name)
 	_check(game.faction_panel.get_hand_names() == players[1].treachery_cards, "it shows exactly your hand")
+	# Traitors are dealt at setup (#77): Harkonnen keeps all 4, and the panel lists them.
+	var traitors: Array = players[1].get("traitor_cards", [])
+	_check(traitors.size() == 4, "Harkonnen holds 4 traitors (%d)" % traitors.size())
+	_check(traitors.all(func(t): return game.faction_panel._traitors.text.contains(t)), "the panel lists your traitors")
 	# Keep answering for a while; the panel must never switch to another faction.
 	var leaks := [0]
 	await _until(func():

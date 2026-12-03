@@ -116,6 +116,11 @@ class Game {
 		// What every PhaseContext should see for humanSeats.
 		const std::vector<bool>* humanSeatsForContext() const;
 
+		// Setup (#77): each faction draws 4 traitor cards and keeps 1 (human
+		// seats choose; the AI keeps the strongest opponent leader); Harkonnen
+		// keeps all 4.
+		void dealTraitors(PhaseContext& ctx);
+
 	public:
 		// Override the interaction adapter post-construction. Used by the FFI
 		// session to install an FFIAsyncAdapter in place of the default
