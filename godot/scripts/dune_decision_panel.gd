@@ -19,6 +19,8 @@ class_name DuneDecisionPanel
 signal submitted(value: String)
 
 const PROMPT_FONT_SIZE := 20
+## Option buttons shown before the list scrolls.
+const OPTIONS_VISIBLE := 7
 
 ## Faction name per player index (from the snapshot), so the panel can say
 ## "Decision for Atreides" instead of "player 0".
@@ -33,6 +35,9 @@ var faction_names: Array = []
 @onready var _int_submit: Button = Button.new()
 @onready var _select_row: VBoxContainer = VBoxContainer.new()
 @onready var _select_grid: VBoxContainer = VBoxContainer.new()
+# Long option lists (e.g. 24 destination territories) scroll inside a capped
+# area instead of growing the panel past the screen.
+@onready var _select_scroll: ScrollContainer = ScrollContainer.new()
 @onready var _select_skip: Button = Button.new()
 
 var _kind: String = ""
@@ -72,7 +77,10 @@ func _ready() -> void:
 
 	# select row (header + option list + skip)
 	_select_row.add_theme_constant_override("separation", 4)
-	_select_row.add_child(_select_grid)
+	_select_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_select_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_select_scroll.add_child(_select_grid)
+	_select_row.add_child(_select_scroll)
 	_select_skip.text = "Skip"
 	_select_skip.pressed.connect(func(): _emit(""))
 	_select_row.add_child(_select_skip)
@@ -115,6 +123,10 @@ func show_decision(req: Dictionary) -> void:
 			btn.pressed.connect(func(): _emit(opt))
 			_select_grid.add_child(btn)
 		_select_skip.visible = bool(req.get("allow_none", false))
+		# Height for up to OPTIONS_VISIBLE buttons; more scroll.
+		var row_h := 44.0
+		_select_scroll.custom_minimum_size.y = minf(options.size(), OPTIONS_VISIBLE) * row_h
+		_select_scroll.scroll_vertical = 0
 	visible = true
 
 func hide_decision() -> void:

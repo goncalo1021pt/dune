@@ -33,7 +33,8 @@ var decisions_made := 0
 ## The decision currently (or last) asked: tests check whose it was.
 var last_request: Dictionary = {}
 
-@onready var map_view = $Layout/Map
+@onready var map_view = $Layout/MapColumn/Map
+@onready var faction_panel = $Layout/MapColumn/Faction
 @onready var decision_panel = $Layout/Side/Box/Decision
 @onready var _turn_label: Label = $Layout/Side/Box/Header/Turn
 @onready var _detail_label: Label = $Layout/Side/Box/Detail
@@ -61,7 +62,16 @@ func _ready() -> void:
 			_apply_skin())
 	_turn_label.text = "Starting…"
 	if config.preview:
-		return   # layout checks: no engine session
+		# Layout checks: no engine session; show worst-case content (a full
+		# Harkonnen panel and a 30-option question).
+		faction_panel.show_player(faction_panel.sample_player(), map_view._skin)
+		var options := []
+		for i in 30:
+			options.append("Option %d with a longish territory name" % i)
+		decision_panel.show_decision({"kind": "select", "actor_index": 1,
+			"prompt": "Choose destination territory (a long prompt that has to wrap onto a second line):",
+			"options": options, "allow_none": true})
+		return
 	if config.mode == "watch":
 		_run_ai.call_deferred()
 	else:
@@ -167,6 +177,9 @@ func _run_interactive() -> void:
 			break
 		var req: Dictionary = parsed
 		last_request = req
+		# Hot-seat: the panel must switch to the new decider *before* they see
+		# the question, or they'd be looking at the previous player's secrets.
+		_refresh_faction_panel()
 		_status_label.text = "Your move" if str(config.mode) == "play" else "Decision"
 		decision_panel.show_decision(req)
 		var value: String = await decision_panel.submitted
@@ -248,18 +261,39 @@ func _refresh_snapshot() -> void:
 		detail = "You are %s   ·   %s" % [your_faction(), detail]
 	_detail_label.text = detail
 	_fill_spice(_snapshot.get("players", []))
+	_refresh_faction_panel()
 
-# Faction / spice rows in a two-column grid (aligned numbers).
+## Whose secrets the faction panel shows (#54): yours in Play mode, the
+## faction currently deciding in hot-seat, nobody when watching the AI.
+## Returns a player index, or -1 to hide the panel.
+func panel_seat() -> int:
+	match str(config.mode):
+		"play":
+			return int(config.faction)
+		"hotseat":
+			return int(last_request.get("actor_index", -1))
+	return -1
+
+func _refresh_faction_panel() -> void:
+	var seat := panel_seat()
+	var players: Array = _snapshot.get("players", [])
+	if seat < 0 or seat >= players.size():
+		faction_panel.visible = false
+		return
+	faction_panel.show_player(players[seat], map_view._skin)
+
+# Faction / spice / hand-size rows (hand size is public; the cards aren't).
 func _fill_spice(players: Array) -> void:
+	const COLS := 3
 	var cells := _spice_grid.get_children()
-	if cells.size() != players.size() * 2:
+	if cells.size() != players.size() * COLS:
 		for c in cells:
 			c.queue_free()
 		cells = []
-		for i in players.size() * 2:
+		for i in players.size() * COLS:
 			var l := Label.new()
 			l.add_theme_font_size_override("font_size", 18)
-			if i % 2 == 1:
+			if i % COLS > 0:
 				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 				l.custom_minimum_size.x = 60
 			_spice_grid.add_child(l)
@@ -267,9 +301,11 @@ func _fill_spice(players: Array) -> void:
 	var you := your_faction()
 	for i in players.size():
 		var name := str(players[i].get("faction_name", "?"))
-		cells[i * 2].text = name + ("  (you)" if name == you else "")
-		cells[i * 2 + 1].text = str(int(players[i].get("spice", 0)))
-		for c in [cells[i * 2], cells[i * 2 + 1]]:
+		var row := [cells[i * COLS], cells[i * COLS + 1], cells[i * COLS + 2]]
+		row[0].text = name + ("  (you)" if name == you else "")
+		row[1].text = str(int(players[i].get("spice", 0)))
+		row[2].text = str(players[i].get("treachery_cards", []).size())
+		for c in row:
 			if name == you:
 				c.add_theme_color_override("font_color", Color("#d9a75b"))
 			else:

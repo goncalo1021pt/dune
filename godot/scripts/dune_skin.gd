@@ -49,6 +49,11 @@ var spice_radius: float = 8.0
 # faction name -> { color, text_color, force_token_image, elite_force_token_image, icon_image }
 var factions: Dictionary = {}
 
+# Card name -> image path, leader name -> portrait path (engine names, as the
+# snapshot reports them). Optional; the UI draws styled tiles without them.
+var card_images: Dictionary = {}
+var leader_portraits: Dictionary = {}
+
 # Loaded textures, keyed by the original path so repeated lookups are cheap.
 var _texture_cache: Dictionary = {}
 
@@ -116,6 +121,14 @@ func _parse(d: Dictionary) -> void:
 	_parse_board(d.get("board", {}))
 	_parse_territories(d.get("territories", {}))
 	_parse_factions(d.get("factions", {}))
+	for card_name in d.get("treachery_cards", {}):
+		var c: Dictionary = d.treachery_cards[card_name]
+		if not str(c.get("image", "")).is_empty():
+			card_images[str(card_name)] = str(c.image)
+	for leader_name in d.get("leaders", {}):
+		var l: Dictionary = d.leaders[leader_name]
+		if not str(l.get("portrait", "")).is_empty():
+			leader_portraits[str(leader_name)] = str(l.portrait)
 
 func _parse_board(b: Dictionary) -> void:
 	if b.is_empty():
@@ -268,6 +281,19 @@ func faction_text_color(faction_name: String, fallback: Color) -> Color:
 # Returns the loaded force-token texture for a faction or null if the skin
 # doesn't ship one. Use `elite` to request the elite variant; if the elite
 # variant isn't specified, falls back to the normal one.
+## Treachery card art, or null if the skin has none for this card.
+func card_texture(card_name: String) -> Texture2D:
+	return _load_texture(card_images.get(card_name, ""), CARD_RASTER_PX)
+
+## Leader portrait, or null if the skin has none for this leader.
+func leader_texture(leader_name: String) -> Texture2D:
+	return _load_texture(leader_portraits.get(leader_name, ""))
+
+func faction_icon_texture(faction_name: String) -> Texture2D:
+	var f = factions.get(faction_name)
+	if f == null: return null
+	return _load_texture(f.icon_image)
+
 func faction_force_texture(faction_name: String, elite: bool = false) -> Texture2D:
 	var f = factions.get(faction_name)
 	if f == null: return null
@@ -294,6 +320,7 @@ func _load_texture(path: String, svg_raster_px: float = SVG_RASTER_PX) -> Textur
 	return tex
 
 const SVG_RASTER_PX := 128.0       # SVG tokens are rasterised to this width
+const CARD_RASTER_PX := 256.0      # card art: only used if a card is SVG
 const MAP_SVG_RASTER_PX := 3000.0  # SVG boards get enough pixels to zoom
 
 static func _load_texture_from_disk(path: String, svg_raster_px: float) -> Texture2D:
