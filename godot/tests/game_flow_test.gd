@@ -110,7 +110,12 @@ func _test() -> Variant:
 	var done := await _until(func():
 		if game.is_game_over():
 			return true
-		if game.decision_panel.visible:
+		if game.battle_view.is_open() and game.battle_view.primary != null:
+			# Battle questions and results are on the battle screen (#56).
+			if not game.battle_view.awaiting_continue() and int(game.last_request.get("actor_index", -1)) != you:
+				not_yours[0] += 1
+			game.battle_view.press_primary()
+		elif game.decision_panel.visible:
 			if int(game.last_request.get("actor_index", -1)) != you:
 				not_yours[0] += 1
 			_answer_first(game.decision_panel)

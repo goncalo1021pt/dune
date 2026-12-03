@@ -11,11 +11,11 @@ extends PanelContainer
 #
 #   panel.show_player(snapshot_player_dict, skin_or_null)
 
+const CardArt := preload("res://scripts/ui/card_art.gd")
 const GameData := preload("res://scripts/game/game_data.gd")
 
 const SAND := Color("#d9a75b")
 const MUTED := Color("#8f8778")
-const TEXT := Color("#e8dcc4")
 const CARD_SIZE := Vector2(96, 134)
 const LEADER_SIZE := Vector2(64, 80)
 const HAND_LIMIT := {"Harkonnen": 8}   # everyone else: 4
@@ -159,95 +159,11 @@ func _build() -> void:
 	leaders_col.add_child(_leaders)
 
 func _card_tile(card_name: String) -> Control:
-	var info := GameData.card(card_name)
-	var tile := PanelContainer.new()
-	tile.custom_minimum_size = CARD_SIZE
-	tile.set_meta("card", card_name)
-	tile.tooltip_text = "%s\n%s\n\n%s" % [card_name, info.type, info.description]
-	var tex: Texture2D = _skin.card_texture(card_name) if _skin != null else null
-	var style := StyleBoxFlat.new()
-	style.set_corner_radius_all(6)
-	if tex != null:
-		style.bg_color = Color(0, 0, 0, 0)
-		tile.add_theme_stylebox_override("panel", style)
-		var art := TextureRect.new()
-		art.texture = tex
-		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tile.add_child(art)
-		return tile
-	# No art: a tile coloured by card kind, with the name and type.
-	style.bg_color = GameData.kind_color(info.kind).darkened(0.35)
-	style.border_color = GameData.kind_color(info.kind)
-	style.set_border_width_all(2)
-	style.content_margin_left = 8
-	style.content_margin_right = 8
-	style.content_margin_top = 8
-	style.content_margin_bottom = 8
-	tile.add_theme_stylebox_override("panel", style)
-	var box := VBoxContainer.new()
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tile.add_child(box)
-	var n := Label.new()
-	n.text = card_name
-	n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	n.add_theme_font_size_override("font_size", 16)
-	n.add_theme_color_override("font_color", TEXT)
-	box.add_child(n)
-	var t := Label.new()
-	t.text = info.type
-	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	t.add_theme_font_size_override("font_size", 12)
-	t.add_theme_color_override("font_color", Color(TEXT, 0.7))
-	box.add_child(t)
-	return tile
+	return CardArt.card_tile(card_name, _skin, CARD_SIZE)
 
 func _leader_chip(l: Dictionary, dead: bool) -> Control:
-	var leader_name := str(l.get("name", "?"))
-	var chip := PanelContainer.new()
-	chip.custom_minimum_size = LEADER_SIZE
-	chip.set_meta("leader", leader_name)
-	chip.tooltip_text = "%s, power %d%s%s" % [leader_name, int(l.get("power", 0)),
-		" (dead)" if dead else "", " (has fought this turn)" if bool(l.get("has_battled", false)) else ""]
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.13, 0.16)
-	style.border_color = SAND if not dead else MUTED
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(4)
-	chip.add_theme_stylebox_override("panel", style)
-	var stack := Control.new()
-	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chip.add_child(stack)
-	var tex: Texture2D = _skin.leader_texture(leader_name) if _skin != null else null
-	if tex != null:
-		var art := TextureRect.new()
-		art.texture = tex
-		art.set_anchors_preset(Control.PRESET_FULL_RECT)
-		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		stack.add_child(art)
-	else:
-		var initials := Label.new()
-		initials.text = "".join(Array(leader_name.split(" ", false)).slice(0, 2).map(func(w): return w.substr(0, 1)))
-		initials.set_anchors_preset(Control.PRESET_FULL_RECT)
-		initials.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		initials.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		initials.add_theme_font_size_override("font_size", 22)
-		stack.add_child(initials)
-	var power := Label.new()
-	power.text = str(int(l.get("power", 0)))
-	power.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	power.offset_left = -24
-	power.offset_top = -24
-	power.add_theme_font_size_override("font_size", 16)
-	power.add_theme_color_override("font_outline_color", Color.BLACK)
-	power.add_theme_constant_override("outline_size", 6)
-	stack.add_child(power)
-	if dead:
-		chip.modulate = Color(1, 1, 1, 0.35)
-	return chip
+	return CardArt.leader_tile(str(l.get("name", "?")), int(l.get("power", 0)), _skin, LEADER_SIZE, dead,
+		" (has fought this turn)" if bool(l.get("has_battled", false)) else "")
 
 func _muted(text: String) -> Label:
 	var l := Label.new()

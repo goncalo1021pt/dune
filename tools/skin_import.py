@@ -547,7 +547,10 @@ def convert(pack_path, engine, offline, verbose):
                 res = fetch(u, os.path.join(cache, "leaders", url_file(u)), offline)
                 if res:
                     leaders[row["Name"]] = {"portrait": res}
-    print(f"  art: {len(cards)} treachery cards, {len(leaders)} leader portraits")
+    battle_url = pack.get("BattleScreen_URL", "")
+    battle_wheel = fetch(battle_url, os.path.join(cache, url_file(battle_url)), offline) if battle_url else ""
+    print(f"  art: {len(cards)} treachery cards, {len(leaders)} leader portraits"
+          + (", battle wheel" if battle_wheel else ""))
 
     dims = pack["MapDimensions"]
     skin = {
@@ -576,6 +579,7 @@ def convert(pack_path, engine, offline, verbose):
         "factions": factions,
         "treachery_cards": cards,
         "leaders": leaders,
+        "battle": {"wheel_image": battle_wheel},
     }
     out_dir = os.path.join(ASSETS, "skins")
     os.makedirs(out_dir, exist_ok=True)

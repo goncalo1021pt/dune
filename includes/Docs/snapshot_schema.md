@@ -124,9 +124,27 @@ to clients.
   "spice_value":    <int>,
   "leader_power":   <int>,
   "visibility":     <string>,   // "public" | "private_to_actor"
-  "actor_faction":  <int>       // -1 when not actor-private
+  "actor_faction":  <int>,      // -1 when not actor-private
+  "details":        {<string>: <string>, ...}   // optional, see below
 }
 ```
+
+`details` is present only on events that carry structured extras; every
+value is a string (numbers as decimal strings, flags as `"0"`/`"1"`).
+
+### Battle events (#56)
+
+A battle is `BATTLE_STARTED`, then (once both plans are committed)
+`BATTLE_PLANS_REVEALED`, optionally `TRAITOR_REVEALED`, then
+`BATTLE_RESOLVED`. Battles never overlap. After the result, battle
+abilities may emit more `BATTLE_RESOLVED` events without `details` (e.g.
+Harkonnen capturing a leader).
+
+| Event | `details` keys |
+|---|---|
+| `BATTLE_STARTED` | `attacker`, `defender` (faction names), `attacker_forces`, `defender_forces` (forces in the territory) |
+| `BATTLE_PLANS_REVEALED` | for `attacker_` and `defender_`: `leader` (or `"Cheap Hero"`), `leader_power`, `weapon`, `defense` (`""` = none), `dial` (strength dialled) |
+| `BATTLE_RESOLVED` | `outcome`: `normal`, `tie` (the attacker wins ties), `traitor`, `double_traitor`, `lasgun_shield`, `no_defender_leader` (no plans revealed). `winner`, `loser` except for `double_traitor` / `lasgun_shield`. `normal` / `tie` add `attacker_value`, `defender_value`, `attacker_leader_killed`, `defender_leader_killed`. `traitor` adds `traitor` (the leader) and `reward` (spice) |
 
 The visibility tag is the seam the multiplayer server uses to redact events.
 v1 sites all emit `visibility: "public"`; private events will appear in
@@ -134,7 +152,8 @@ later PRs as hidden-information sites are converted.
 
 ## Versioning
 
-Additive since v1: `players[].human` (API "1.1", #53).
+Additive since v1: `players[].human` (API "1.1", #53); event `details`,
+the `BATTLE_PLANS_REVEALED` event and the decision `topic` (#56).
 
 `schema_version: 1` is fixed for the v1 surface. The next bump (`2`)
 will land alongside any breaking change. All v1 readers should accept
@@ -158,6 +177,7 @@ response.
   "correlation_id": <uint>,
   "kind":           <string>,    // "yn" | "int" | "select"  (primitive only since PR 4c)
   "actor_index":    <int>,       // 0..5; -1 if not actor-specific
+  "topic":          <string>,    // what is asked, for a dedicated UI; "" if none (see below)
   "prompt":         <string>,
   "options":        [<string>, ...],   // populated for "select"
   "allow_none":     <bool>,            // for "select"; true means empty value is legal
@@ -171,6 +191,24 @@ Only primitive kinds since PR 4c. The engine drives multi-step flows
 host only ever has to render and answer one simple decision at a time.
 A typical deployment is select-territory → int-units → int-elite-split →
 select-sector; a typical movement adds a source-sector pick at the start.
+
+### Topics
+
+`topic` names what a request asks, so a host can show a dedicated control
+instead of a generic prompt. The `kind` and answer shape don't change.
+
+| `topic` | `kind` | Asks |
+|---|---|---|
+| `setup.traitor` | select | your traitor, from the leaders you drew |
+| `battle.choose` | select | which of your battles to fight first |
+| `battle.leader` | select | your leader; options are `"<name> (power:<n>)"`, or `"Cheap Hero (power:0)"` |
+| `battle.weapon` / `battle.defense` | select | a card for that slot; `allow_none` = you may play none |
+| `battle.dial` | int | strength to dial, `0..int_max` |
+| `battle.traitor` | yn | reveal the traitor leading the opposing forces |
+| `battle.keep_card` | yn | the winner keeps a card it played (named in the prompt in quotes) |
+| `battle.casualties` | int | how many elite forces survive |
+| `battle.voice` / `battle.voice_command` | yn / select | Bene Gesserit Voice |
+| `battle.prescience` | select | Atreides prescience: which element to see |
 
 ### Submit response (host → engine, via `dune_session_submit_decision`)
 

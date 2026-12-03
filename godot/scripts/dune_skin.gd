@@ -53,6 +53,8 @@ var factions: Dictionary = {}
 # snapshot reports them). Optional; the UI draws styled tiles without them.
 var card_images: Dictionary = {}
 var leader_portraits: Dictionary = {}
+## Battle wheel art drawn behind the battle screen's dial ("" = none).
+var battle_wheel_image := ""
 
 # Loaded textures, keyed by the original path so repeated lookups are cheap.
 var _texture_cache: Dictionary = {}
@@ -129,6 +131,7 @@ func _parse(d: Dictionary) -> void:
 		var l: Dictionary = d.leaders[leader_name]
 		if not str(l.get("portrait", "")).is_empty():
 			leader_portraits[str(leader_name)] = str(l.portrait)
+	battle_wheel_image = str(d.get("battle", {}).get("wheel_image", ""))
 
 func _parse_board(b: Dictionary) -> void:
 	if b.is_empty():
@@ -288,6 +291,10 @@ func card_texture(card_name: String) -> Texture2D:
 ## Leader portrait, or null if the skin has none for this leader.
 func leader_texture(leader_name: String) -> Texture2D:
 	return _load_texture(leader_portraits.get(leader_name, ""))
+
+## The battle wheel art, or null.
+func battle_wheel_texture() -> Texture2D:
+	return _load_texture(battle_wheel_image)
 
 func faction_icon_texture(faction_name: String) -> Texture2D:
 	var f = factions.get(faction_name)

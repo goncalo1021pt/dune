@@ -15,6 +15,11 @@ struct DecisionRequest {
 	std::string kind;          // "yn", "int", "select"
 	int actor_index = -1;      // player index; -1 if N/A
 
+	// Machine-readable tag for what is being asked, so a UI can show a
+	// dedicated control instead of a generic prompt (e.g. "battle.leader",
+	// "battle.dial"). Empty when there's no special UI. See snapshot_schema.md.
+	std::string topic;
+
 	// Human-readable prompt shown to the player.
 	std::string prompt;
 

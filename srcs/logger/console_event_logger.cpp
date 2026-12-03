@@ -27,6 +27,7 @@ std::string ConsoleEventLogger::eventTypeToString(EventType type) const {
 		case EventType::BATTLE_VALUE_CALCULATED: return "BATTLE_VALUE_CALCULATED";
 		case EventType::BATTLE_WINNER_DETERMINED: return "BATTLE_WINNER_DETERMINED";
 		case EventType::TRAITOR_REVEALED: return "TRAITOR_REVEALED";
+		case EventType::BATTLE_PLANS_REVEALED: return "BATTLE_PLANS_REVEALED";
 		case EventType::SPICE_COLLECTED: return "SPICE_COLLECTED";
 		case EventType::SPICE_BLOWN: return "SPICE_BLOWN";
 		case EventType::SPICE_SPENT: return "SPICE_SPENT";

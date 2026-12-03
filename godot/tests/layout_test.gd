@@ -14,6 +14,7 @@ const SCREENS := {
 	"settings": "res://scenes/menus/settings_screen.tscn",
 	"game_setup": "res://scenes/game/game_setup.tscn",
 	"game": "res://scenes/game/game.tscn",
+	"game_battle": "res://scenes/game/game.tscn",   # with the battle screen open
 	"results": "res://scenes/game/results.tscn",
 	"how_to_play": "res://scenes/menus/how_to_play.tscn",
 	"credits": "res://scenes/menus/credits.tscn",
@@ -22,6 +23,7 @@ const SCREENS := {
 # Params handed to on_route() like the Router would (worst-case content).
 const PARAMS := {
 	"game": {"preview": true},   # lay out the screen without an engine session
+	"game_battle": {"preview": true, "preview_battle": true},
 	"results": {
 		"winner": "Bene Gesserit",
 		"message": "Bene Gesserit reveals prediction (Spacing Guild on turn 7) and wins alone!",
