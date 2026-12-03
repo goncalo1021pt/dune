@@ -80,7 +80,7 @@ func _test() -> Variant:
 	router.go("game", {"seed": 7, "players": 3, "mode": "hotseat"}, false)
 	await _wait_for("game")
 	game = current_scene
-	_check(await _until(func(): return game.decision_panel.visible, 300), "interactive game asks a decision")
+	_check(await _until(func(): return game.asking() != null, 300), "interactive game asks a decision")
 	var pause = game.pause
 	await _press_action("ui_cancel")
 	_check(pause.is_open() and paused, "Esc opens the pause menu and pauses the game")
@@ -110,15 +110,14 @@ func _test() -> Variant:
 	var done := await _until(func():
 		if game.is_game_over():
 			return true
-		if game.battle_view.is_open() and game.battle_view.primary != null:
-			# Battle questions and results are on the battle screen (#56).
-			if not game.battle_view.awaiting_continue() and int(game.last_request.get("actor_index", -1)) != you:
+		# Questions may be on the side panel, the battle screen (#56) or the
+		# traitor choice; a battle result only needs Continue.
+		var asked = game.asking()
+		if asked != null:
+			var result_only: bool = asked == game.battle_view and game.battle_view.awaiting_continue()
+			if not result_only and int(game.last_request.get("actor_index", -1)) != you:
 				not_yours[0] += 1
-			game.battle_view.press_primary()
-		elif game.decision_panel.visible:
-			if int(game.last_request.get("actor_index", -1)) != you:
-				not_yours[0] += 1
-			_answer_first(game.decision_panel)
+			game.answer_default()
 		return false, 20000)
 	_check(done, "a you-vs-AI game reaches game over (%d decisions)" % game.decisions_made)
 	_check(game.decisions_made > 0, "you were asked decisions (%d)" % game.decisions_made)
@@ -136,20 +135,6 @@ func _test() -> Variant:
 	await _press_action("ui_cancel")
 	_check(await _wait_for("main_menu"), "Esc on results goes to the main menu")
 	return true
-
-func _answer_first(panel: Control) -> void:
-	var buttons: Array = []
-	_find_buttons(panel, buttons)
-	for b in buttons:
-		if b.is_visible_in_tree() and not b.disabled:
-			b.pressed.emit()
-			return
-
-func _find_buttons(n: Node, out: Array) -> void:
-	for c in n.get_children():
-		if c is Button:
-			out.append(c)
-		_find_buttons(c, out)
 
 func _check(cond: bool, what: String) -> void:
 	_checks += 1

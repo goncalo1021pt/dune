@@ -20,7 +20,7 @@ At the start the [color=%s]Bene Gesserit[/color] secretly predict a winner and a
 
 Six factions take part, each with its own abilities: Atreides, Harkonnen, Fremen, Emperor, Spacing Guild and Bene Gesserit.
 
-At the start every faction secretly keeps one [b]traitor[/b]: an enemy leader who works for them (Harkonnen keep four). Your traitors are shown in your faction panel."""
+At the start every faction draws four [b]traitor[/b] cards and secretly keeps one: an enemy leader who works for them (Harkonnen keep all four). The other three leave the game, so those leaders are safe. Your faction panel shows your traitor and the leaders you know are not traitors. You may keep one of your own leaders, but it never helps."""
 
 const PHASES := [
 	["Storm", "The storm moves around the board. Forces and spice in the desert sectors it passes are destroyed."],

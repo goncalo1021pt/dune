@@ -53,7 +53,9 @@ func _test() -> Variant:
 	_check(panel.visible, "the panel shows once filled")
 	_check(panel.get_hand_names() == sample.treachery_cards, "the hand lists every card in order")
 	_check(panel.get_leader_names().size() == 5, "alive and dead leaders are shown (5)")
-	_check(panel._traitors.text.contains("Duncan Idaho (Atreides)"), "traitors name the leader's faction")
+	_check(panel.get_traitor_names() == sample.traitor_cards, "traitors are shown as leader tiles")
+	var tip: String = panel._traitors.get_child(0).tooltip_text
+	_check(tip.contains("Atreides") and tip.contains("power 2"), "a traitor tile names the faction and power (%s)" % tip)
 	_check(panel._extra.text.contains("Captured: Lady Jessica, Stilgar"), "Harkonnen captures are shown")
 	_check(panel._hand_title.text == "Hand  8/8", "Harkonnen's hand limit is 8 (%s)" % panel._hand_title.text)
 	panel.show_player({"faction_name": "Bene Gesserit", "spice": 5, "treachery_cards": [],
@@ -63,11 +65,33 @@ func _test() -> Variant:
 	_check(panel._hand_title.text == "Hand  0/4", "the default hand limit is 4")
 	panel.queue_free()
 
+	# The traitor choice: all 4 drawn cards, own leaders flagged; the 3 not
+	# kept show in the panel as "Not traitors".
+	router.go("game", {"seed": 42, "players": 6, "mode": "play", "faction": 0}, false)
+	await _wait_for("game")
+	var g = current_scene
+	_check(await _until(func(): return g.asking() == g.traitor_pick, 400), "Atreides is first asked for a traitor, on the traitor screen")
+	var options: Array = g.last_request.get("options", [])
+	_check(options.size() == 4, "all 4 drawn traitor cards are offered (%s)" % [options])
+	var buttons: Array = g.traitor_pick.find_children("*", "Button", true, false)
+	_check(buttons.size() == 4, "one button per card")
+	for b in buttons:
+		var own: bool = GameData.leader_faction(str(b.get_meta("option"))) == "Atreides"
+		_check(b.get_meta("own") == own, "%s is %s" % [b.get_meta("option"), "flagged as your own" if own else "an opponent's"])
+	var picked := str(g.traitor_pick.primary.get_meta("option"))
+	g.answer_default()
+	_check(await _until(func(): return g.asking() != g.traitor_pick and g.asking() != null, 400), "the game moves on after the pick")
+	var me: Dictionary = g._snapshot.players[0]
+	_check(me.traitor_cards == [picked], "you keep the card you picked (%s)" % [me.traitor_cards])
+	_check(me.traitors_discarded.size() == 3 and not me.traitors_discarded.has(picked), "the other 3 are discarded")
+	_check(g.faction_panel.get_safe_names() == me.traitors_discarded, "the panel shows them as not traitors")
+	_check(g.faction_panel.get_traitor_names() == [picked], "and your traitor")
+
 	# In a real game: Play mode shows only YOUR faction's secrets.
 	router.go("game", {"seed": 42, "players": 6, "mode": "play", "faction": 1}, false)
 	await _wait_for("game")
 	var game = current_scene
-	_check(await _until(func(): return game.decision_panel.visible, 400), "the game asks a decision")
+	_check(await _until(func(): return game.asking() != null, 400), "the game asks a decision")
 	var players: Array = game._snapshot.get("players", [])
 	_check(game.faction_panel.visible and game.faction_panel.faction_name == "Harkonnen",
 		"Play as Harkonnen shows the Harkonnen panel (%s)" % game.faction_panel.faction_name)
@@ -75,7 +99,7 @@ func _test() -> Variant:
 	# Traitors are dealt at setup (#77): Harkonnen keeps all 4, and the panel lists them.
 	var traitors: Array = players[1].get("traitor_cards", [])
 	_check(traitors.size() == 4, "Harkonnen holds 4 traitors (%d)" % traitors.size())
-	_check(traitors.all(func(t): return game.faction_panel._traitors.text.contains(t)), "the panel lists your traitors")
+	_check(game.faction_panel.get_traitor_names() == traitors, "the panel lists your traitors")
 	# Keep answering for a while; the panel must never switch to another faction.
 	var leaks := [0]
 	await _until(func():
@@ -83,8 +107,8 @@ func _test() -> Variant:
 			return true
 		if game.faction_panel.faction_name != "Harkonnen":
 			leaks[0] += 1
-		if game.decision_panel.visible:
-			_answer_first(game.decision_panel)
+		if game.asking() != null:
+			game.answer_default()
 		return game.decisions_made >= 30, 6000)
 	_check(leaks[0] == 0, "the panel never shows another faction (%d frames did)" % leaks[0])
 	# Opponents' hand sizes are public: the side table shows counts only.
@@ -110,31 +134,18 @@ func _test() -> Variant:
 	await _until(func():
 		if game.is_game_over():
 			return true
-		if game.decision_panel.visible:
+		if game.asking() != null and not (game.asking() == game.battle_view and game.battle_view.awaiting_continue()):
 			var actor := int(game.last_request.get("actor_index", -1))
 			var expect: String = game._snapshot.players[actor].faction_name if actor >= 0 else ""
 			if game.faction_panel.faction_name != expect:
 				mismatches[0] += 1
-			_answer_first(game.decision_panel)
+		if game.asking() != null:
+			game.answer_default()
 		return game.decisions_made >= 25, 6000)
 	_check(mismatches[0] == 0, "in hot-seat the panel shows the deciding faction (%d mismatches)" % mismatches[0])
 	router.go("main_menu", {}, false)
 	await _wait_for("main_menu")
 	return true
-
-func _answer_first(panel: Control) -> void:
-	var buttons: Array = []
-	_find_buttons(panel, buttons)
-	for b in buttons:
-		if b.is_visible_in_tree() and not b.disabled:
-			b.pressed.emit()
-			return
-
-func _find_buttons(n: Node, out: Array) -> void:
-	for c in n.get_children():
-		if c is Button:
-			out.append(c)
-		_find_buttons(c, out)
 
 func _check(cond: bool, what: String) -> void:
 	_checks += 1

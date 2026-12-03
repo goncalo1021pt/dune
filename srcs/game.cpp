@@ -184,13 +184,9 @@ void Game::dealTraitors(PhaseContext& ctx) {
 			continue;
 		}
 
-		// Your own leaders make useless traitors; offer them only if that's all
-		// you drew.
-		std::vector<traitorCard> candidates;
-		for (const auto& c : drawn) {
-			if (c.faction != player->getFactionName()) candidates.push_back(c);
-		}
-		if (candidates.empty()) candidates = drawn;
+		// You may keep any of the 4, even one of your own leaders (it has no
+		// effect: you never fight yourself). The AI prefers an opposing leader.
+		const std::vector<traitorCard>& candidates = drawn;
 
 		size_t pick = 0;
 		if (IInteractionAdapter* adapter = ctx.adapterFor(i)) {
@@ -209,12 +205,19 @@ void Game::dealTraitors(PhaseContext& ctx) {
 				}
 			}
 		} else {
-			// AI: the strongest opposing leader (first on ties).
+			// AI: the strongest opposing leader (first on ties); its own only
+			// if it drew nothing else.
+			auto score = [&](const traitorCard& c) {
+				return (c.faction == player->getFactionName() ? -100 : 0) + leaderPower(c.name);
+			};
 			for (size_t k = 1; k < candidates.size(); ++k) {
-				if (leaderPower(candidates[k].name) > leaderPower(candidates[pick].name)) pick = k;
+				if (score(candidates[k]) > score(candidates[pick])) pick = k;
 			}
 		}
 		player->addTraitorCard(candidates[pick].name);
+		for (size_t k = 0; k < candidates.size(); ++k) {
+			if (k != pick) player->addDiscardedTraitor(candidates[k].name);
+		}
 		if (eventLogger) {
 			eventLogger->logDebug(player->getFactionName() + " keeps 1 traitor card.");
 		}

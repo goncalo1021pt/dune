@@ -223,6 +223,14 @@ const std::vector<std::string>& Player::getTreacheryCards() const {
 	return treacheryCards; 
 }
 
+void Player::addDiscardedTraitor(const std::string& card) {
+	traitorsDiscarded.push_back(card);
+}
+
+const std::vector<std::string>& Player::getDiscardedTraitors() const {
+	return traitorsDiscarded;
+}
+
 const std::vector<std::string>& Player::getTraitorCards() const { 
 	return traitorCards; 
 }

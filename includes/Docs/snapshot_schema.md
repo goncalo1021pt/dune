@@ -60,6 +60,7 @@ to clients.
       "free_revives":     <int>,
       "treachery_cards":  [<string>, ...], // by name; PR 4 follow-up may switch to IDs
       "traitor_cards":    [<string>, ...],
+      "traitors_discarded": [<string>, ...], // drawn at setup, not kept: no one's traitor (secret, like the hand)
       "leaders_alive":    [{ "name": <string>, "power": <int>, "has_battled": <bool> }, ...],
       "leaders_dead":     [{ "name": <string>, "power": <int>, "has_battled": <bool> }, ...],
 
@@ -152,7 +153,7 @@ later PRs as hidden-information sites are converted.
 
 ## Versioning
 
-Additive since v1: `players[].human` (API "1.1", #53); event `details`,
+Additive since v1: `players[].human` (API "1.1", #53); `players[].traitors_discarded`; event `details`,
 the `BATTLE_PLANS_REVEALED` event and the decision `topic` (#56).
 
 `schema_version: 1` is fixed for the v1 surface. The next bump (`2`)

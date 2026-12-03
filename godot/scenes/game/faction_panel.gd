@@ -18,6 +18,7 @@ const SAND := Color("#d9a75b")
 const MUTED := Color("#8f8778")
 const CARD_SIZE := Vector2(96, 134)
 const LEADER_SIZE := Vector2(64, 80)
+const TRAITOR_SIZE := Vector2(46, 58)
 const HAND_LIMIT := {"Harkonnen": 8}   # everyone else: 4
 const DEFAULT_HAND_LIMIT := 4
 
@@ -32,7 +33,9 @@ var _extra: Label
 var _hand_title: Label
 var _hand: HBoxContainer
 var _leaders: GridContainer
-var _traitors: Label
+var _traitors: HBoxContainer
+var _safe: HBoxContainer
+var _safe_title: Label
 
 func _ready() -> void:
 	_build()
@@ -70,12 +73,18 @@ func show_player(player: Dictionary, skin = null) -> void:
 	for l in player.get("leaders_dead", []):
 		_leaders.add_child(_leader_chip(l, true))
 
+	_clear(_traitors)
 	var traitors: Array = player.get("traitor_cards", [])
-	var parts: Array[String] = []
 	for t in traitors:
-		var owner := GameData.leader_faction(str(t))
-		parts.append(str(t) + ("" if owner.is_empty() else " (%s)" % owner))
-	_traitors.text = "Traitors: " + (", ".join(parts) if not parts.is_empty() else "none")
+		_traitors.add_child(_traitor_tile(str(t), false))
+	if traitors.is_empty():
+		_traitors.add_child(_muted("none"))
+	_clear(_safe)
+	var safe: Array = player.get("traitors_discarded", [])
+	for t in safe:
+		_safe.add_child(_traitor_tile(str(t), true))
+	_safe.visible = not safe.is_empty()
+	_safe_title.visible = not safe.is_empty()
 
 	var extras: Array[String] = []
 	var captured: Array = player.get("captured_leaders", [])
@@ -87,6 +96,23 @@ func show_player(player: Dictionary, skin = null) -> void:
 	_extra.text = "\n".join(extras)
 	_extra.visible = not extras.is_empty()
 	visible = true
+
+func _traitor_tile(leader: String, discarded: bool) -> Control:
+	var owner := GameData.leader_faction(leader)
+	var tile := CardArt.leader_tile(leader, GameData.leader_power(leader), _skin, TRAITOR_SIZE)
+	tile.tooltip_text = "%s (%s, power %d)\n%s" % [leader, owner if not owner.is_empty() else "?",
+		GameData.leader_power(leader),
+		"Not a traitor: you discarded this card." if discarded
+		else ("Your own leader: no effect." if owner == faction_name else "Secretly works for you.")]
+	if discarded:
+		tile.modulate = Color(1, 1, 1, 0.45)
+	return tile
+
+func get_traitor_names() -> Array:
+	return _traitors.get_children().filter(func(n): return n.has_meta("leader")).map(func(n): return n.get_meta("leader"))
+
+func get_safe_names() -> Array:
+	return _safe.get_children().map(func(n): return n.get_meta("leader"))
 
 func get_hand_names() -> Array:
 	return _hand.get_children().filter(func(n): return n.has_meta("card")).map(func(n): return n.get_meta("card"))
@@ -126,9 +152,6 @@ func _build() -> void:
 	who.add_child(_spice)
 	_forces = _muted("")
 	who.add_child(_forces)
-	_traitors = _muted("")
-	_traitors.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	who.add_child(_traitors)
 	_extra = _muted("")
 	_extra.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	who.add_child(_extra)
@@ -140,13 +163,30 @@ func _build() -> void:
 	_hand_title = _muted("Hand")
 	hand_col.add_child(_hand_title)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(220, CARD_SIZE.y + 14)
+	scroll.custom_minimum_size = Vector2(140, CARD_SIZE.y + 14)
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hand_col.add_child(scroll)
 	_hand = HBoxContainer.new()
 	_hand.add_theme_constant_override("separation", 8)
 	scroll.add_child(_hand)
+
+	# Traitors: the ones you hold, and the ones you drew and discarded (no
+	# one's traitor: those leaders are safe to fight).
+	var traitor_col := VBoxContainer.new()
+	traitor_col.add_theme_constant_override("separation", 4)
+	row.add_child(traitor_col)
+	traitor_col.add_child(_muted("Traitors"))
+	_traitors = HBoxContainer.new()
+	_traitors.add_theme_constant_override("separation", 6)
+	traitor_col.add_child(_traitors)
+	_safe_title = _muted("Not traitors")
+	_safe_title.mouse_filter = Control.MOUSE_FILTER_PASS
+	_safe_title.tooltip_text = "Traitor cards you drew and didn't keep. They left the game, so these leaders are no one's traitor."
+	traitor_col.add_child(_safe_title)
+	_safe = HBoxContainer.new()
+	_safe.add_theme_constant_override("separation", 6)
+	traitor_col.add_child(_safe)
 
 	# Leaders: alive first, dead dimmed.
 	var leaders_col := VBoxContainer.new()
@@ -183,7 +223,9 @@ static func sample_player() -> Dictionary:
 		"faction_name": "Harkonnen", "spice": 120,
 		"reserve": {"normal": 20, "elite": 0},
 		"treachery_cards": ["Lasgun", "Chaumas", "Shield", "Snooper", "Karama", "Hajr", "Weather Control", "Tleilaxu Ghola"],
-		"traitor_cards": ["Duncan Idaho", "Bashar", "Wanna Yueh"],
+		"traitor_cards": ["Duncan Idaho", "Bashar", "Wanna Yueh", "Stilgar"],
+		# Harkonnen never discards; here only to lay out the widest panel.
+		"traitors_discarded": ["Otheym", "Count Hasimir Fenring", "Master Bewt"],
 		"leaders_alive": [{"name": "Feyd-Rautha", "power": 6}, {"name": "Beast Rabban", "power": 4},
 			{"name": "Piter de Vries", "power": 3}, {"name": "Captain Iakin Nefud", "power": 2}],
 		"leaders_dead": [{"name": "Umman Kudu", "power": 1}],

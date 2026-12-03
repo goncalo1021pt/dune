@@ -67,6 +67,7 @@ json buildPlayerJson(const Player& p) {
 		{"free_revives",      p.getFreeRevivesPerTurn()},
 		{"treachery_cards",   p.getTreacheryCards()},
 		{"traitor_cards",     p.getTraitorCards()},
+		{"traitors_discarded", p.getDiscardedTraitors()},
 		{"leaders_alive",     leadersAlive},
 		{"leaders_dead",      leadersDead},
 	};

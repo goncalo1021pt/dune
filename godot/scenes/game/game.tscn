@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scenes/game/game.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/dune_map_view.gd" id="2"]
@@ -6,6 +6,7 @@
 [ext_resource type="PackedScene" path="res://scenes/overlays/pause_menu.tscn" id="4"]
 [ext_resource type="Script" path="res://scenes/game/faction_panel.gd" id="5"]
 [ext_resource type="Script" path="res://scenes/game/battle_view.gd" id="6"]
+[ext_resource type="Script" path="res://scenes/game/traitor_pick.gd" id="7"]
 
 [node name="Game" type="Control"]
 layout_mode = 3
@@ -60,6 +61,11 @@ script = ExtResource("5")
 visible = false
 layout_mode = 2
 script = ExtResource("6")
+
+[node name="TraitorPick" type="PanelContainer" parent="Layout/MapArea"]
+visible = false
+layout_mode = 2
+script = ExtResource("7")
 
 [node name="Side" type="PanelContainer" parent="Layout"]
 custom_minimum_size = Vector2(560, 0)
