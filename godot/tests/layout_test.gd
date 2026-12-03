@@ -15,6 +15,7 @@ const SCREENS := {
 	"game_setup": "res://scenes/game/game_setup.tscn",
 	"game": "res://scenes/game/game.tscn",
 	"game_battle": "res://scenes/game/game.tscn",   # with the battle screen open
+	"game_traitor": "res://scenes/game/game.tscn",  # with the traitor choice open
 	"results": "res://scenes/game/results.tscn",
 	"how_to_play": "res://scenes/menus/how_to_play.tscn",
 	"credits": "res://scenes/menus/credits.tscn",
@@ -24,6 +25,7 @@ const SCREENS := {
 const PARAMS := {
 	"game": {"preview": true},   # lay out the screen without an engine session
 	"game_battle": {"preview": true, "preview_battle": true},
+	"game_traitor": {"preview": true, "preview_traitor": true},
 	"results": {
 		"winner": "Bene Gesserit",
 		"message": "Bene Gesserit reveals prediction (Spacing Guild on turn 7) and wins alone!",

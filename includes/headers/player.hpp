@@ -86,6 +86,10 @@ class Player {
 		void addTraitorCard(const std::string& card);
 		void removeTraitorCard(const std::string& card);
 		const std::vector<std::string>& getTraitorCards() const;
+		// Traitor cards drawn at setup but not kept: those leaders are no
+		// one's traitor (the cards leave the game). Known only to this player.
+		void addDiscardedTraitor(const std::string& card);
+		const std::vector<std::string>& getDiscardedTraitors() const;
 
 		// Leader management
 		void addLeader(const Leader& leader);

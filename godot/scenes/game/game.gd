@@ -43,6 +43,7 @@ var last_request: Dictionary = {}
 @onready var map_view = $Layout/MapArea/MapColumn/Map
 @onready var faction_panel = $Layout/MapArea/MapColumn/Faction
 @onready var battle_view = $Layout/MapArea/Battle
+@onready var traitor_pick = $Layout/MapArea/TraitorPick
 @onready var decision_panel = $Layout/Side/Box/Decision
 @onready var _turn_label: Label = $Layout/Side/Box/Header/Turn
 @onready var _detail_label: Label = $Layout/Side/Box/Detail
@@ -74,6 +75,10 @@ func _ready() -> void:
 		# Layout checks: no engine session; show worst-case content (a full
 		# Harkonnen panel and a 30-option question).
 		faction_panel.show_player(faction_panel.sample_player(), map_view._skin)
+		if config.get("preview_traitor", false):
+			traitor_pick.faction_names = FACTIONS
+			traitor_pick.show_decision({"topic": "setup.traitor", "kind": "select", "actor_index": 0,
+				"options": ["Captain Iakin Nefud", "Wellington Yueh", "Count Hasimir Fenring", "Master Bewt"]})
 		if config.get("preview_battle", false):
 			battle_view.faction_names = FACTIONS
 			battle_view.show_sample()
@@ -102,6 +107,32 @@ func _exit_tree() -> void:
 
 func is_running() -> bool:
 	return _running
+
+## What is waiting for the player right now: the battle screen (a question
+## or a result to Continue from), the traitor choice, or the side panel's
+## decision. null while the engine or the AI is busy.
+func asking() -> Control:
+	if battle_view.is_open() and battle_view.primary != null:
+		return battle_view
+	if traitor_pick.visible:
+		return traitor_pick
+	if decision_panel.visible:
+		return decision_panel
+	return null
+
+## Answers what asking() shows with its first / main choice (used by tests).
+func answer_default() -> void:
+	var c := asking()
+	if c == null:
+		return
+	if c.has_method("press_primary"):
+		c.press_primary()
+		return
+	var buttons := c.find_children("*", "Button", true, false)
+	for b in buttons:
+		if b.is_visible_in_tree() and not b.disabled:
+			b.pressed.emit()
+			return
 
 func is_game_over() -> bool:
 	return _game_over.visible
@@ -206,7 +237,7 @@ func _run_interactive() -> void:
 		# the question, or they'd be looking at the previous player's secrets.
 		_refresh_faction_panel()
 		_status_label.text = ("Battle!" if in_battle else "Your move") if str(config.mode) == "play" else "Decision"
-		var panel = battle_view if in_battle else decision_panel
+		var panel = battle_view if in_battle else (traitor_pick if traitor_pick.handles(req) else decision_panel)
 		panel.show_decision(req)
 		var value: String = await panel.submitted
 		if _stop_requested or _session == null:
@@ -311,6 +342,7 @@ func _refresh_snapshot() -> void:
 		names.append(str(p.get("faction_name", "")))
 	decision_panel.faction_names = names
 	battle_view.faction_names = names
+	traitor_pick.faction_names = names
 	_turn_label.text = "Turn %d · %s" % [int(game.get("turn", 0)), str(game.get("phase", "")).capitalize()]
 	var detail := "Storm in sector %d   ·   Seed %d" % [
 		int(_snapshot.get("storm", {}).get("sector", 0)), int(config.seed)]
@@ -379,3 +411,4 @@ func _apply_skin() -> void:
 			skin = DuneSkin.load_from_file(path)
 	map_view.set_skin(skin)
 	battle_view.set_skin(skin)
+	traitor_pick.set_skin(skin)

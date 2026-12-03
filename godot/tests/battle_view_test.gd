@@ -143,10 +143,10 @@ func _test() -> Variant:
 			else:
 				stats.battle_questions += 1
 			bv.press_primary()
-		elif game.decision_panel.visible:
-			if str(game.last_request.get("topic", "")) in BattleView.TOPICS:
+		elif game.asking() != null:
+			if game.asking() == game.decision_panel and str(game.last_request.get("topic", "")) in BattleView.TOPICS:
 				stats.side_battle += 1
-			_answer_first(game.decision_panel)
+			game.answer_default()
 		return false, 20000)
 	_check(done, "the game reaches game over")
 	_check(stats.battle_questions > 0, "you fought on the battle screen (%d questions)" % stats.battle_questions)
@@ -191,12 +191,6 @@ func _all(n: Node) -> Array:
 		out.append(c)
 		out.append_array(_all(c))
 	return out
-
-func _answer_first(panel: Control) -> void:
-	for b in _all(panel):
-		if b is Button and b.is_visible_in_tree() and not b.disabled:
-			b.pressed.emit()
-			return
 
 func _check(cond: bool, what: String) -> void:
 	_checks += 1

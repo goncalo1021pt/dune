@@ -43,6 +43,12 @@ static func leader_faction(leader_name: String) -> String:
 	_load()
 	return str(_leaders.get(leader_name, {}).get("faction", ""))
 
+## A leader's power (0 if unknown or not a number, e.g. Paul Muad'Dib).
+static func leader_power(leader_name: String) -> int:
+	_load()
+	var p := str(_leaders.get(leader_name, {}).get("power", ""))
+	return int(p) if p.is_valid_int() else 0
+
 static func kind_color(kind: String) -> Color:
 	return KIND_COLORS.get(kind, KIND_COLORS.other)
 
