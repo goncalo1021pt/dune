@@ -314,19 +314,41 @@ func _drain_events() -> void:
 				"message": str(ev.get("message", "")),
 				"turn": int(ev.get("turn", 0)),
 			}
-		var line := _format_event(ev)
+		var line := _format_event(ev, log_viewer())
 		if not line.is_empty():
 			_log_lines.append(line)
 	while _log_lines.size() > LOG_LINES:
 		_log_lines.pop_front()
 	_log.text = "\n".join(_log_lines)
 
+## Log viewer: everything (watch mode) or only public lines (hot-seat, where
+## everyone shares the screen); otherwise a seat index (play mode).
+const SEES_ALL := -2
+const SEES_PUBLIC := -1
+
+## Whose knowledge the log shows (#87): your seat in Play mode, only public
+## lines in hot-seat, everything when watching the AI.
+func log_viewer() -> int:
+	match str(config.mode):
+		"play":
+			return int(config.faction)
+		"watch":
+			return SEES_ALL
+	return SEES_PUBLIC
+
 ## One log line per event, or "" to leave it out. Engine messages are full
 ## sentences (tests/action_log_test.cpp); the acting faction's name is
-## highlighted where the sentence starts with it.
-static func _format_event(ev: Dictionary) -> String:
+## highlighted where the sentence starts with it. A viewer who knows an
+## event's secret (known_by) reads its private_message, in italics.
+static func _format_event(ev: Dictionary, viewer: int = SEES_PUBLIC) -> String:
 	var type := str(ev.get("type", ""))
 	var msg := str(ev.get("message", ""))
+	var known_by: Array = ev.get("known_by", [])
+	var secret := not known_by.is_empty() and (viewer == SEES_ALL or known_by.has(float(viewer)) or known_by.has(viewer))
+	if secret:
+		msg = str(ev.get("private_message", ""))
+	if msg.is_empty():
+		return ""   # a secret this viewer doesn't know
 	if type == "TURN_STARTED":
 		return "\n[color=#d9a75b][b]— %s —[/b][/color]" % msg
 	# Battle cards are already in the BATTLE_PLANS_REVEALED line.
@@ -336,6 +358,8 @@ static func _format_event(ev: Dictionary) -> String:
 	var faction := str(ev.get("player_faction", ""))
 	if not faction.is_empty() and msg.begins_with(faction):
 		msg = "[color=#d9a75b]%s[/color]%s" % [faction, msg.substr(faction.length())]
+	if secret:
+		msg = "[i]%s[/i]" % msg
 	if type == "TRAITOR_REVEALED":
 		msg = "[color=#e0664a][b]%s[/b][/color]" % msg   # stands out in the log
 	var phase := str(ev.get("phase", "")).capitalize()

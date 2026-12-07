@@ -315,7 +315,7 @@ void BeneGesseritAbility::choosePrediction(PhaseContext& ctx, int beneIndex) {
 	predictedTurn = turnPick;
 	predictionSet = true;
 
-	if (ctx.logger) {
-		ctx.logger->logDebug("[Bene Gesserit] A secret prediction has been set.");
-	}
+	ctx.announceSecret(EventType::FACTION_ABILITY_USED, "Bene Gesserit make a secret prediction",
+		"Bene Gesserit predict " + predictedFaction + " wins on turn " + std::to_string(predictedTurn),
+		{ctx.playerOf("Bene Gesserit")}, "Bene Gesserit");
 }

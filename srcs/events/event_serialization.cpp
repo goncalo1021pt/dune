@@ -73,6 +73,10 @@ std::string toJson(const Event& event) {
 		{"actor_faction", event.actorFactionIndex},
 	};
 	if (!event.details.empty()) out["details"] = event.details;
+	if (!event.knownBy.empty()) {
+		out["private_message"] = event.privateMessage;
+		out["known_by"] = event.knownBy;
+	}
 	return out.dump();
 }
 

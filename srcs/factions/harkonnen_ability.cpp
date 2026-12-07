@@ -45,10 +45,10 @@ void HarkonnenAbility::onCardWonAtAuction(PhaseContext& ctx) {
 		treacheryCard bonusCard = ctx.treacheryDeck.drawCard();
 		harkonnen->addTreacheryCard(bonusCard.name);
 		
-		// The card is drawn face down: only the count is public.
-		ctx.announce(EventType::CARD_WON,
-			"Harkonnen draws a bonus card (now " + std::to_string(harkonnen->getTreacheryCards().size()) + " cards)",
-			"Harkonnen");
+		// The card is drawn face down: only Harkonnen knows it.
+		const std::string count = " (now " + std::to_string(harkonnen->getTreacheryCards().size()) + " cards)";
+		ctx.announceSecret(EventType::CARD_WON, "Harkonnen draws a bonus card" + count,
+			"Harkonnen draws " + bonusCard.name + " as a bonus card" + count, {harkonnenIndex}, "Harkonnen");
 	} else {
 		ctx.announce(EventType::CARD_WON, "Harkonnen holds 8 cards: no bonus card", "Harkonnen");
 	}

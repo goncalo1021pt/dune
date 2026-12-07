@@ -597,10 +597,10 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 			if (!choice.usedCheapHero && choice.aliveLeaderIndex >= 0) {
 				opponent->markLeaderBattled(static_cast<size_t>(choice.aliveLeaderIndex));
 			}
-			if (ctx.logger) {
-				ctx.logger->logDebug("[Atreides Prescience] Locked leader: " + choice.leaderName +
-					" (power: " + std::to_string(choice.leaderPower) + ")");
-			}
+			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
+				"Atreides foresee " + opponent->getFactionName() + "'s leader: " + choice.leaderName +
+					" (" + std::to_string(choice.leaderPower) + ")",
+				{peek.atreidesIdx}, "Atreides");
 			break;
 		}
 		case BattleElementToPeek::WEAPON: {
@@ -615,10 +615,10 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 				peek.opponentIdx == voice.targetIdx && isWorthlessCard(locked.weapon)) {
 				voice.worthlessSatisfied = true;
 			}
-			if (ctx.logger) {
-				ctx.logger->logDebug("[Atreides Prescience] Locked weapon: " +
-					(locked.weapon.empty() ? "None" : locked.weapon));
-			}
+			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
+				"Atreides foresee " + opponent->getFactionName() + "'s weapon: " +
+					(locked.weapon.empty() ? std::string("none") : locked.weapon),
+				{peek.atreidesIdx}, "Atreides");
 			break;
 		}
 		case BattleElementToPeek::DEFENSE: {
@@ -633,10 +633,10 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 				peek.opponentIdx == voice.targetIdx && isWorthlessCard(locked.defense)) {
 				voice.worthlessSatisfied = true;
 			}
-			if (ctx.logger) {
-				ctx.logger->logDebug("[Atreides Prescience] Locked defense: " +
-					(locked.defense.empty() ? "None" : locked.defense));
-			}
+			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
+				"Atreides foresee " + opponent->getFactionName() + "'s defense: " +
+					(locked.defense.empty() ? std::string("none") : locked.defense),
+				{peek.atreidesIdx}, "Atreides");
 			break;
 		}
 		case BattleElementToPeek::DIAL: {
@@ -826,9 +826,10 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 			lockedElement.dialValue = getBattleWheelChoice(ctx, atreidesPeek.opponentIdx, units,
 				territoryName, opponentEliteStrength);
 			lockedElement.hasDial = true;
-			if (ctx.logger) {
-				ctx.logger->logDebug("[Atreides Prescience] Locked dial: " + std::to_string(lockedElement.dialValue));
-			}
+			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
+				"Atreides foresee " + view.players[atreidesPeek.opponentIdx]->getFactionName() + " committing " +
+					countOf(lockedElement.dialValue, "force", "forces"),
+				{atreidesPeek.atreidesIdx}, "Atreides");
 		}
 	}
 

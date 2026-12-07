@@ -42,8 +42,3 @@ int AtreidesAbility::getFreeRevivalsPerTurn() const {
 	return 2;
 }
 
-void AtreidesAbility::onCardDealtForBidding(const treacheryCard& card, PhaseContext& ctx) {
-	if (ctx.logger) {
-		ctx.logger->logDebug("[Atreides Prescience] Upcoming Treachery card: " + card.name);
-	}
-}

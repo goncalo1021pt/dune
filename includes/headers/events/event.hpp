@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <vector>
 #include <string>
 #include <sstream>
 
@@ -101,6 +102,14 @@ struct Event {
 	// participants, plans, results). Ordered map: serialization stays
 	// deterministic. Serialized as "details" only when non-empty.
 	std::map<std::string, std::string> details;
+
+	// Per-player knowledge (#87). Players listed in knownBy (player indices)
+	// see privateMessage instead of message; everyone else sees message. An
+	// empty message means the event is private: only knownBy see it at all.
+	// Example: "Harkonnen wins card 2 for 5 spice" for the table, "Harkonnen
+	// wins Lasgun for 5 spice" for Harkonnen and Atreides (prescience).
+	std::string privateMessage;
+	std::vector<int> knownBy;
 
 	// Multiplayer redaction. Defaults to Public; sites that emit hidden info
 	// (private card draws, blind bids, BG prediction setup) should set

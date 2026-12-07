@@ -86,7 +86,7 @@ Same `(seed, decision trace)` → byte-identical event stream. Tested in [tests/
 
 ### Game log (#85)
 
-Anything a player at the table would see goes out as an event through **`ctx.announce(type, message, faction, territory, details)`**: bids, passes, shipments, card plays, worms. The message is a full sentence naming the acting faction ("Emperor bids 7"); the UI shows it as is. **`logDebug` is engine tracing only**: it never reaches the players and may hold secrets (AI reasoning, plans before the reveal, cards dealt face down), so never use it for something players should see, and never put a secret in an event (auction wins don't name the card). `tests/action_log_test.cpp` checks this.
+Anything a player at the table would see goes out as an event through **`ctx.announce(type, message, faction, territory, details)`**: bids, passes, shipments, card plays, worms. The message is a full sentence naming the acting faction ("Emperor bids 7"); the UI shows it as is. **`logDebug` is engine tracing only**: it never reaches the players and may hold secrets (AI reasoning, plans before the reveal, cards dealt face down), so never use it for something players should see, and never put a secret in an event's public message or details. Something only some players know goes through **`ctx.announceSecret(type, publicMessage, privateMessage, knownBy, ...)`**: the players in `knownBy` read `privateMessage` in their log, the rest read `publicMessage` (or nothing, if it's empty). The game screen's log shows your seat's secrets in Play mode, only public lines in hot-seat, everything in Watch mode (`game.gd` `log_viewer()`). `tests/action_log_test.cpp` checks who knows what.
 
 ### Faction abilities
 
