@@ -39,7 +39,7 @@ Coloured circles are [b]forces[/b]: the faction's colour and how many are there.
 
 [font_size=24]The side panel[/font_size]
 At the top: the turn, the phase and where the storm is.
-[color=%s]Decisions[/color] appear below: answer yes/no, pick a number, or choose an option ([i]Skip[/i] where that's allowed). Against the AI you only answer for your own faction; the AI factions play in between, and the log shows what they did. In hot-seat, the panel says which faction is deciding.
+[color=%s]Decisions[/color] appear below: answer yes/no, pick a number, or choose an option ([i]Skip[/i] where that's allowed). When the question is about a place (where to ship, where to move, which sector), the answers light up on the board: click one, or pick it from the list. Against the AI you only answer for your own faction; the AI factions play in between, and the log shows what they did. In hot-seat, the panel says which faction is deciding.
 Then each faction's spice, and the log of everything that happened.
 
 [font_size=24]Battles[/font_size]

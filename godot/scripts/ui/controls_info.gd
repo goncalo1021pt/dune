@@ -10,5 +10,7 @@ const BINDINGS := [
 	["Pause the game", "Esc, or the Menu button"],
 	["Toggle fullscreen", "F11 or Alt+Enter"],
 	["See a territory's name", "Hover over the board"],
+	["Answer with a place", "Click a highlighted territory or sector on the board"],
+	["Choose a number", "Drag the slider, −/+, Min/Max, then Enter"],
 	["Switch tabs", "Ctrl+Tab, or click the tab"],
 ]

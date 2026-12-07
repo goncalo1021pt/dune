@@ -271,6 +271,18 @@ func territory_at(p: Vector2) -> String:
 func sector_center_angle(s: int) -> float:
 	return deg_to_rad(sector_center_base_deg + sector_step_deg * float(s))
 
+## Of `candidates` (sector numbers), the one whose wedge contains the point
+## `p` (skin pixel space), or -1: outside the board, or in another sector.
+func sector_at(p: Vector2, candidates: Array) -> int:
+	if not has_board or p.distance_to(board_center) > board_radius:
+		return -1
+	var a := (p - board_center).angle()
+	var half := deg_to_rad(absf(sector_step_deg)) * 0.5
+	for s in candidates:
+		if absf(angle_difference(a, sector_center_angle(int(s)))) <= half:
+			return int(s)
+	return -1
+
 func faction_color(faction_name: String, fallback: Color) -> Color:
 	var f = factions.get(faction_name)
 	if f == null: return fallback
