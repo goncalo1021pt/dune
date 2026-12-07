@@ -151,16 +151,11 @@ void StormPhase::execute(PhaseContext& ctx) {
 		if (!ctx.logger || !view.hasNextStormCard) {
 			return;
 		}
-		bool hasFremen = false;
-		for (int i = 0; i < ctx.playerCount; ++i) {
-			FactionAbility* ability = ctx.players[i]->getFactionAbility();
-			if (ability && ability->getFactionName() == "Fremen") {
-				hasFremen = true;
-				break;
-			}
-		}
-		if (hasFremen) {
-			ctx.logger->logDebug("[Fremen Prescience] Next turn storm move card: " + std::to_string(view.nextStormCard));
+		const int fremen = ctx.playerOf("Fremen");
+		if (fremen >= 0) {
+			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
+				"Fremen foresee the storm moving " + std::to_string(view.nextStormCard) + " sectors next turn",
+				{fremen}, "Fremen");
 		}
 	};
 

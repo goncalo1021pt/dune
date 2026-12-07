@@ -133,6 +133,23 @@ func _test() -> Variant:
 		"a log line: turn, phase, highlighted faction")
 	_check(Game._format_event({"type": "TREACHERY_CARD_PLAYED", "details": {"window": "BattlePlan"}}) == "",
 		"battle cards aren't repeated after the plans line")
+	# Secrets (#87): only the players in known_by read the private line.
+	var won := {"type": "CARD_WON", "turn": 1.0, "phase": "BIDDING", "player_faction": "Harkonnen",
+		"message": "Harkonnen wins card 2 for 5 spice", "private_message": "Harkonnen wins Lasgun for 5 spice",
+		"known_by": [0.0, 1.0]}
+	_check(Game._format_event(won, 2).contains("card 2") and not Game._format_event(won, 2).contains("Lasgun"),
+		"Fremen see only that a card was won")
+	_check(Game._format_event(won, 0).contains("Lasgun"), "Atreides (prescience) see which card")
+	_check(Game._format_event(won, 1).contains("Lasgun"), "the winner sees which card")
+	_check(not Game._format_event(won, Game.SEES_PUBLIC).contains("Lasgun"), "hot-seat shows only the public line")
+	_check(Game._format_event(won, Game.SEES_ALL).contains("Lasgun"), "watching the AI shows everything")
+	var vision := {"type": "FACTION_ABILITY_USED", "turn": 1.0, "phase": "STORM", "player_faction": "Fremen",
+		"message": "", "private_message": "Fremen foresee the storm moving 5 sectors next turn", "known_by": [2.0]}
+	_check(Game._format_event(vision, 0) == "", "a private vision is hidden from everyone else")
+	_check(Game._format_event(vision, 2).contains("foresee"), "and shown to the Fremen")
+	# In this real game you are Fremen: you read your own secrets, never Atreides' visions.
+	_check(log_text.contains("Fremen receive "), "you see your starting card")
+	_check(not log_text.contains("Atreides foresee"), "you never see another faction's prescience")
 	var seats: Array = game._snapshot.get("players", []).map(func(p): return bool(p.get("human", false)))
 	_check(seats == [false, false, true, false, false, false], "the snapshot marks only your seat human (%s)" % [seats])
 	var rp: Dictionary = game.results_params()

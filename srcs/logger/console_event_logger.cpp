@@ -72,6 +72,12 @@ void ConsoleEventLogger::displayEvent(const Event& event) {
 		}
 		std::cout << ")";
 	}
+	// The CLI sees everything: show what only some players know, too.
+	if (!event.knownBy.empty()) {
+		std::cout << "  [secret to";
+		for (int k : event.knownBy) std::cout << " " << k;
+		std::cout << ": " << event.privateMessage << "]";
+	}
 	std::cout << std::endl;
 }
 

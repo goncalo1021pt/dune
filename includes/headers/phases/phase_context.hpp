@@ -108,6 +108,18 @@ struct PhaseContext {
 	void announce(EventType type, const std::string& message, const std::string& faction = "",
 		const std::string& territory = "", const std::map<std::string, std::string>& details = {}) const;
 
+	// Like announce(), for something only some players know: the players in
+	// knownBy (player indices) see privateMessage, everyone else sees
+	// publicMessage. Pass an empty publicMessage when the others see nothing
+	// at all (e.g. a prescience vision). Secrets go only in privateMessage,
+	// never in publicMessage or details.
+	void announceSecret(EventType type, const std::string& publicMessage, const std::string& privateMessage,
+		const std::vector<int>& knownBy, const std::string& faction = "", const std::string& territory = "",
+		const std::map<std::string, std::string>& details = {}) const;
+
+	// Index of the player of this faction, or -1 if it isn't in the game.
+	int playerOf(const std::string& factionName) const;
+
 	// Game state
 	bool gameEnded;
 

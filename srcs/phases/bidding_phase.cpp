@@ -88,8 +88,13 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 			}
 		}
 
-		ctx.announce(EventType::BIDDING_STARTED,
-			"Card " + std::to_string(cardIdx + 1) + " of " + std::to_string(auctionCards.size()) + " up for auction");
+		// Cards are auctioned face down; Atreides prescience sees each one.
+		const int atreides = ctx.playerOf("Atreides");
+		const std::string upMsg = "Card " + std::to_string(cardIdx + 1) + " of " +
+			std::to_string(auctionCards.size()) + " up for auction";
+		ctx.announceSecret(EventType::BIDDING_STARTED, upMsg,
+			upMsg + " (Atreides foresee: " + auctionCards[cardIdx].name + ")",
+			atreides >= 0 ? std::vector<int>{atreides} : std::vector<int>{});
 
 		// Build bidders for this card (skip players who became full during earlier auctions).
 		std::vector<int> eligibleThisCard;
@@ -138,10 +143,12 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 
 		// Award card to winner (face down: the log doesn't name it).
 		view.players[winner]->addTreacheryCard(auctionCards[cardIdx].name);
-		ctx.announce(EventType::CARD_WON,
-			view.players[winner]->getFactionName() + " wins card " + std::to_string(cardIdx + 1) +
-				" for " + std::to_string(lastWinningBid) + " spice",
-			view.players[winner]->getFactionName(), "",
+		// The winner and Atreides (who saw it come up) know the card.
+		const std::string winnerName = view.players[winner]->getFactionName();
+		ctx.announceSecret(EventType::CARD_WON,
+			winnerName + " wins card " + std::to_string(cardIdx + 1) + " for " + std::to_string(lastWinningBid) + " spice",
+			winnerName + " wins " + auctionCards[cardIdx].name + " for " + std::to_string(lastWinningBid) + " spice",
+			{winner, atreides}, winnerName, "",
 			{{"card_number", std::to_string(cardIdx + 1)}, {"price", std::to_string(lastWinningBid)}});
 		
 		// Notify faction about winning a card (Harkonnen draws bonus card here)

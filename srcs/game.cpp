@@ -176,11 +176,15 @@ void Game::dealTraitors(PhaseContext& ctx) {
 
 		FactionAbility* ability = player->getFactionAbility();
 		if (ability && ability->keepsAllTraitorCards()) {
-			for (const auto& c : drawn) player->addTraitorCard(c.name);
-			if (eventLogger) {
-				eventLogger->logDebug(player->getFactionName() + " keeps all " +
-					std::to_string(DRAWN) + " traitor cards.");
+			std::string names;
+			for (const auto& c : drawn) {
+				player->addTraitorCard(c.name);
+				names += (names.empty() ? "" : ", ") + c.name;
 			}
+			ctx.announceSecret(EventType::FACTION_ABILITY_USED,
+				player->getFactionName() + " keep all " + std::to_string(DRAWN) + " traitor cards",
+				player->getFactionName() + " keep all " + std::to_string(DRAWN) + " traitor cards: " + names,
+				{i}, player->getFactionName());
 			continue;
 		}
 
@@ -218,9 +222,14 @@ void Game::dealTraitors(PhaseContext& ctx) {
 		for (size_t k = 0; k < candidates.size(); ++k) {
 			if (k != pick) player->addDiscardedTraitor(candidates[k].name);
 		}
-		if (eventLogger) {
-			eventLogger->logDebug(player->getFactionName() + " keeps 1 traitor card.");
+		std::string discarded;
+		for (size_t k = 0; k < candidates.size(); ++k) {
+			if (k != pick) discarded += (discarded.empty() ? "" : ", ") + candidates[k].name;
 		}
+		ctx.announceSecret(EventType::FACTION_ABILITY_USED,
+			player->getFactionName() + " keep 1 traitor card",
+			player->getFactionName() + " keep " + candidates[pick].name + " as traitor (not traitors: " + discarded + ")",
+			{i}, player->getFactionName());
 	}
 }
 
@@ -328,6 +337,16 @@ void Game::initializeGame() {
 		interactiveMode, eventLogger.get(), interactionAdapter.get(),
 		&reactionEngine, featureSettings);
 	tempCtx.humanSeats = humanSeatsForContext();
+	// Starting treachery cards (dealt above, face down): each player knows its own.
+	for (int i = 0; i < playerCount; ++i) {
+		const auto& hand = players[i]->getTreacheryCards();
+		std::string names;
+		for (size_t k = 0; k < hand.size(); ++k) names += (k ? ", " : "") + hand[k];
+		const std::string f = players[i]->getFactionName();
+		tempCtx.announceSecret(EventType::CARD_WON,
+			f + " receive " + countOf(static_cast<int>(hand.size()), "treachery card", "treachery cards"),
+			f + " receive " + names, {i}, f);
+	}
 	dealTraitors(tempCtx);
 	for (int i = 0; i < playerCount; ++i) {
 		if (players[i]->getFactionAbility()) {

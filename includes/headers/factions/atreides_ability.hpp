@@ -13,5 +13,4 @@ public:
 	int getFreeRevivalsPerTurn() const override;
 
 	// --- Bidding / Movement prescience hooks ---
-	void onCardDealtForBidding(const treacheryCard& card, PhaseContext& ctx) override;
 };

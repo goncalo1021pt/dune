@@ -250,12 +250,11 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 			auto upcoming = ctx.spiceDeck.peekNextCards(blowCount);
 			for (size_t cardIdx = 0; cardIdx < upcoming.size(); ++cardIdx) {
 				const spiceCard& c = upcoming[cardIdx];
-				if (c.type == spiceCardType::WORM) {
-					ctx.logger->logDebug("[Atreides Prescience] Next Spice Blow card " + std::to_string(cardIdx + 1) + ": WORM");
-				} else {
-					ctx.logger->logDebug("[Atreides Prescience] Next Spice Blow card " + std::to_string(cardIdx + 1) + ": " +
-						c.territoryName + " (" + std::to_string(c.spiceAmount) + " spice)");
-				}
+				ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
+					"Atreides foresee the next spice blow: " +
+						(c.type == spiceCardType::WORM ? std::string("Shai-Hulud")
+							: std::to_string(c.spiceAmount) + " spice in " + c.territoryName),
+					{static_cast<int>(i)}, "Atreides");
 			}
 			break;
 		}

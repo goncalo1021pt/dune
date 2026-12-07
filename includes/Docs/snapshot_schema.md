@@ -126,7 +126,9 @@ to clients.
   "leader_power":   <int>,
   "visibility":     <string>,   // "public" | "private_to_actor"
   "actor_faction":  <int>,      // -1 when not actor-private
-  "details":        {<string>: <string>, ...}   // optional, see below
+  "details":        {<string>: <string>, ...},  // optional, see below
+  "private_message": <string>,  // optional: what the players in known_by see instead
+  "known_by":       [<int>, ...] // optional: player indices who know the secret
 }
 ```
 
@@ -138,6 +140,16 @@ value is a string (numbers as decimal strings, flags as `"0"`/`"1"`).
 `player_faction` is set, the message names that faction, so a host shows it
 as is. Events carry only public information (cards won at auction are not
 named). `phase` is `"SETUP"` for setup events on turn 0.
+
+**Secrets (#87).** Some events say more to some players: "Harkonnen wins
+card 2 for 5 spice" for the table, "Harkonnen wins Lasgun for 5 spice"
+(`private_message`) for the players in `known_by` (the winner, and Atreides
+through prescience). A host shows each viewer `private_message` when the
+viewer's seat is in `known_by`, `message` otherwise. An empty `message`
+means only `known_by` see the event at all (e.g. "Fremen foresee the storm
+moving 5 sectors next turn"). Secrets: starting treachery cards, auction
+cards (Atreides sees each one come up), the Harkonnen bonus card, traitor
+picks, the Bene Gesserit prediction, Fremen and Atreides prescience.
 
 ### Game log events (#85)
 
