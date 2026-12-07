@@ -400,9 +400,11 @@ TEST_CASE("applyHarkonnenKaramaHandSwap performs a 1-for-1 blind swap and discar
 	t.addTreacheryCard("Snooper");
 
 	// Take target index 0 ("Lasgun"), give "Crysknife".
+	std::vector<std::string> taken;
 	int swapped = ReactionEngine::applyHarkonnenKaramaHandSwap(h, t, deck,
-		{0}, {"Crysknife"});
+		{0}, {"Crysknife"}, &taken);
 	CHECK(swapped == 1);
+	CHECK(taken == std::vector<std::string>{"Lasgun"});   // named in Harkonnen's and Atreides' log (#89)
 
 	// Harkonnen lost Karama + Crysknife, gained Lasgun. Has Shield + Lasgun.
 	REQUIRE(h.getTreacheryCards().size() == 2);

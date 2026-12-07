@@ -110,10 +110,16 @@ bool ReactionEngine::isReactionLegalNow(const std::string& cardName) const {
 }
 
 void ReactionEngine::logCardPlayed(PhaseContext& ctx, ReactionWindow w, const std::string& faction,
-	const std::string& card, const std::string& effect) const {
-	ctx.announce(EventType::TREACHERY_CARD_PLAYED,
-		faction + " plays " + card + (effect.empty() ? "" : ": " + effect), faction, "",
-		{{"card", card}, {"window", reactionWindowName(w)}});
+	const std::string& card, const std::string& effect,
+	const std::string& privateEffect, const std::vector<int>& knownBy) const {
+	const std::string head = faction + " plays " + card;
+	const std::map<std::string, std::string> details{{"card", card}, {"window", reactionWindowName(w)}};
+	if (knownBy.empty()) {
+		ctx.announce(EventType::TREACHERY_CARD_PLAYED, head + (effect.empty() ? "" : ": " + effect), faction, "", details);
+	} else {
+		ctx.announceSecret(EventType::TREACHERY_CARD_PLAYED, head + (effect.empty() ? "" : ": " + effect),
+			head + ": " + privateEffect, knownBy, faction, "", details);
+	}
 }
 
 // --- Storm: BeforeStormMove (Weather Control) ----------------------------
@@ -578,12 +584,22 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 		std::uniform_int_distribution<int> dist(0, targetSize - 1);
 		for (int i = 0; i < count; ++i) takeIndices.push_back(dist(ctx.rng));
 
+		std::vector<std::string> taken;
 		int swapped = applyHarkonnenKaramaHandSwap(*harkonnen, *target,
-			ctx.treacheryDeck, takeIndices, giveBack);
+			ctx.treacheryDeck, takeIndices, giveBack, &taken);
 		if (swapped <= 0) continue;
 
+		// The table sees how many; the two factions see which cards.
+		auto joined = [](const std::vector<std::string>& v, size_t n) {
+			std::string s;
+			for (size_t k = 0; k < n && k < v.size(); ++k) s += (k ? ", " : "") + v[k];
+			return s;
+		};
 		logCardPlayed(ctx, ReactionWindow::AnytimeSafe, harkonnen->getFactionName(), "Karama",
-			"swaps " + std::to_string(swapped) + " cards blind with " + target->getFactionName());
+			"swaps " + countOf(swapped, "card", "cards") + " blind with " + target->getFactionName(),
+			"takes " + joined(taken, taken.size()) + " from " + target->getFactionName() + " and gives back " +
+				joined(giveBack, static_cast<size_t>(swapped)),
+			{idx, targetIdx});
 		break;  // Only one Harkonnen in a game.
 	}
 }
@@ -666,7 +682,8 @@ bool ReactionEngine::applyFremenKaramaSandworm(PhaseContext& ctx, Player& fremen
 int ReactionEngine::applyHarkonnenKaramaHandSwap(Player& harkonnen, Player& target,
 	TreacheryDeck& deck,
 	const std::vector<int>& takeIndices,
-	const std::vector<std::string>& giveBack) {
+	const std::vector<std::string>& giveBack,
+	std::vector<std::string>* takenOut) {
 
 	const auto& hCards = harkonnen.getTreacheryCards();
 	if (std::find(hCards.begin(), hCards.end(), "Karama") == hCards.end()) {
@@ -690,6 +707,7 @@ int ReactionEngine::applyHarkonnenKaramaHandSwap(Player& harkonnen, Player& targ
 		std::string takenName = tCards[idx];
 		target.removeTreacheryCard(takenName);
 		harkonnen.addTreacheryCard(takenName);
+		if (takenOut) takenOut->push_back(takenName);
 
 		// Give giveBack[i] -> target.
 		harkonnen.removeTreacheryCard(giveBack[i]);
