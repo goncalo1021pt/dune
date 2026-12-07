@@ -9,6 +9,13 @@ permissions:
   contents: read
   pull-requests: read
 
+# A PR usually gets its assignee and labels a few seconds after it is
+# opened, which fires more events. Only the newest run per PR matters:
+# older ones are cancelled (no "failed" email for a run that was superseded).
+concurrency:
+  group: pr-rules-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   pr-rules:
     name: pr-rules
@@ -22,19 +29,37 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
 
+      # The event payload is a snapshot from when the event fired: on
+      # "opened" it has no assignee or labels yet if they're added right
+      # after. Read the PR as it is now, waiting up to a minute for them.
+      - name: Read the PR's current state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          for i in 1 2 3 4 5 6 7; do
+            gh api "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+            if [ "$(jq '.assignees | length' "$RUNNER_TEMP/pr.json")" -gt 0 ] &&
+               [ "$(jq '.labels | length' "$RUNNER_TEMP/pr.json")" -gt 0 ]; then
+              break
+            fi
+            [ "$i" -lt 7 ] && { echo "No assignee or labels yet, waiting ($i/6)..."; sleep 10; }
+          done
+
       - name: Check assignee
         run: |
-          count=$(jq '.pull_request.assignees | length' "$GITHUB_EVENT_PATH")
+          count=$(jq '.assignees | length' "$RUNNER_TEMP/pr.json")
           if [ "$count" -eq 0 ]; then
             echo "::error::This PR has no assignee. Assign it to someone (usually yourself)."
             exit 1
           fi
-          echo "Assignees: $(jq -r '[.pull_request.assignees[].login] | join(", ")' "$GITHUB_EVENT_PATH")"
+          echo "Assignees: $(jq -r '[.assignees[].login] | join(", ")' "$RUNNER_TEMP/pr.json")"
 
       - name: Check PR title (Conventional Commits)
         run: |
           # The title becomes the squash commit message on main.
-          title=$(jq -r '.pull_request.title' "$GITHUB_EVENT_PATH")
+          title=$(jq -r '.title' "$RUNNER_TEMP/pr.json")
           pattern='^(feat|fix|docs|ci|build|refactor|perf|test|style|chore|revert)(\([a-z0-9._/-]+\))?!?: [^ ].*'
           if ! printf '%s' "$title" | grep -qE "$pattern"; then
             echo "::error::PR title '$title' doesn't follow Conventional Commits: <type>(<optional scope>): <description>"
@@ -46,7 +71,7 @@ jobs:
 
       - name: Check type label
         run: |
-          labels=$(jq -r '.pull_request.labels[].name' "$GITHUB_EVENT_PATH")
+          labels=$(jq -r '.labels[].name' "$RUNNER_TEMP/pr.json")
           for t in $TYPE_LABELS; do
             if printf '%s\n' "$labels" | grep -qxF "$t"; then
               echo "Type label found: $t"
