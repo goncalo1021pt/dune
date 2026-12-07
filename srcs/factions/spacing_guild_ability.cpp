@@ -69,9 +69,9 @@ void SpacingGuildAbility::onOtherFactionShipped(PhaseContext& ctx, int shippingF
 	ctx.players[guildIndex]->addSpice(amount);
 
 	if (ctx.logger) {
-		Event e(EventType::UNITS_SHIPPED,
-			"[Spacing Guild] Collects " + std::to_string(amount) + " spice from " +
-			ctx.players[shippingFactionIndex]->getFactionName() + " shipment",
+		Event e(EventType::SPICE_COLLECTED,
+			"Spacing Guild collects " + std::to_string(amount) + " spice for " +
+			ctx.players[shippingFactionIndex]->getFactionName() + "'s shipment",
 			ctx.turnNumber, "SHIP_AND_MOVE");
 		e.playerFaction = "Spacing Guild";
 		e.spiceValue = amount;

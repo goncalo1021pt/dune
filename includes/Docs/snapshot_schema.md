@@ -133,6 +133,27 @@ to clients.
 `details` is present only on events that carry structured extras; every
 value is a string (numbers as decimal strings, flags as `"0"`/`"1"`).
 
+`message` is a full sentence meant for the players' game log ("Emperor bids
+7", "Atreides ship 5 forces to Arrakeen for 10 spice"): when
+`player_faction` is set, the message names that faction, so a host shows it
+as is. Events carry only public information (cards won at auction are not
+named). `phase` is `"SETUP"` for setup events on turn 0.
+
+### Game log events (#85)
+
+| Event | When |
+|---|---|
+| `FORCES_PLACED` | setup: a faction's starting forces in a territory |
+| `TURN_STARTED` | a new turn (message `"Turn <n>"`) |
+| `BIDDING_STARTED` / `BIDDING_ENDED` | a card goes up for auction / bidding is over |
+| `BID_PLACED` | a bid; `details.bid` |
+| `PLAYER_PASSED` | passes a bid, or neither ships nor moves |
+| `CARD_WON` | wins an auction (`details.card_number`, `details.price`) or draws a bonus card; the card is never named |
+| `TREACHERY_CARD_PLAYED` | a card is played; `details.card`, `details.window` (`BattlePlan` for battle cards, already in the plans line) |
+| `FORCES_REVIVED` | forces back from the tanks |
+| `WORM_APPEARED` | Shai-Hulud on the spice blow |
+| `FACTION_ABILITY_USED` | a public faction power: Voice, the prescience question (not its answer), advisor flips |
+
 ### Battle events (#56)
 
 A battle is `BATTLE_STARTED`, then (once both plans are committed)
@@ -154,7 +175,8 @@ later PRs as hidden-information sites are converted.
 ## Versioning
 
 Additive since v1: `players[].human` (API "1.1", #53); `players[].traitors_discarded`; event `details`,
-the `BATTLE_PLANS_REVEALED` event and the decision `topic` (#56).
+the `BATTLE_PLANS_REVEALED` event and the decision `topic` (#56); the game
+log events (#85).
 
 `schema_version: 1` is fixed for the v1 surface. The next bump (`2`)
 will land alongside any breaking change. All v1 readers should accept

@@ -109,18 +109,11 @@ bool ReactionEngine::isReactionLegalNow(const std::string& cardName) const {
 	return currentWindow_ == needed;
 }
 
-void ReactionEngine::logWindowOpen(PhaseContext& ctx, ReactionWindow w,
-	const std::string& detail) const {
-	if (!ctx.logger) return;
-	std::string msg = "[Reaction] window opened: ";
-	msg += reactionWindowName(w);
-	if (!detail.empty()) {
-		msg += " (";
-		msg += detail;
-		msg += ")";
-	}
-	Event e(EventType::REACTION_WINDOW_OPENED, msg, ctx.turnNumber, "");
-	ctx.logger->logEvent(e);
+void ReactionEngine::logCardPlayed(PhaseContext& ctx, ReactionWindow w, const std::string& faction,
+	const std::string& card, const std::string& effect) const {
+	ctx.announce(EventType::TREACHERY_CARD_PLAYED,
+		faction + " plays " + card + (effect.empty() ? "" : ": " + effect), faction, "",
+		{{"card", card}, {"window", reactionWindowName(w)}});
 }
 
 // --- Storm: BeforeStormMove (Weather Control) ----------------------------
@@ -163,8 +156,8 @@ int ReactionEngine::dispatchBeforeStormMove(PhaseContext& ctx, int defaultMove,
 
 		ctx.players[idx]->removeTreacheryCard("Weather Control");
 		weatherControllerOut = idx;
-		logWindowOpen(ctx, ReactionWindow::BeforeStormMove,
-			ctx.players[idx]->getFactionName() + " played Weather Control");
+		logCardPlayed(ctx, ReactionWindow::BeforeStormMove, ctx.players[idx]->getFactionName(),
+			"Weather Control", "the storm moves " + std::to_string(chosenMove) + " sectors");
 		break;
 	}
 
@@ -196,12 +189,7 @@ bool ReactionEngine::dispatchAfterMovementHajr(PhaseContext& ctx,
 	if (!playHajr) return false;
 
 	player->removeTreacheryCard("Hajr");
-	logWindowOpen(ctx, ReactionWindow::AfterMovement,
-		player->getFactionName() + " played Hajr");
-	if (ctx.logger) {
-		ctx.logger->logDebug("[Hajr] " + player->getFactionName() +
-			" gains one extra movement action.");
-	}
+	logCardPlayed(ctx, ReactionWindow::AfterMovement, player->getFactionName(), "Hajr", "a second movement");
 	return true;
 }
 
@@ -388,12 +376,8 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 
 		if (!applied) continue;
 
-		logWindowOpen(ctx, ReactionWindow::AnytimeSafe,
-			player->getFactionName() + " played Tleilaxu Ghola (" + detail + ")");
-		if (ctx.logger) {
-			ctx.logger->logDebug("[Ghola] " + player->getFactionName() +
-				" revives " + detail);
-		}
+		logCardPlayed(ctx, ReactionWindow::AnytimeSafe, player->getFactionName(), "Tleilaxu Ghola",
+			"revives " + detail);
 	}
 
 	// --- Emperor advanced Karama: free 1-leader OR 1-3 force revival ---
@@ -453,12 +437,8 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 
 		if (!applied) continue;
 
-		logWindowOpen(ctx, ReactionWindow::AnytimeSafe,
-			player->getFactionName() + " played Karama for Imperial revival (" + detail + ")");
-		if (ctx.logger) {
-			ctx.logger->logDebug("[Karama:Imperial Revival] " + player->getFactionName() +
-				" revives " + detail);
-		}
+		logCardPlayed(ctx, ReactionWindow::AnytimeSafe, player->getFactionName(), "Karama",
+			"Imperial revival of " + detail);
 		break;  // Only one Emperor in a game; no need to keep iterating.
 	}
 
@@ -493,12 +473,8 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 
 		if (!applyFremenKaramaSandworm(ctx, *player, ctx.treacheryDeck, target)) continue;
 
-		logWindowOpen(ctx, ReactionWindow::AnytimeSafe,
-			player->getFactionName() + " played Karama to summon a worm at " + target);
-		if (ctx.logger) {
-			ctx.logger->logDebug("[Karama:Sandworm] " + player->getFactionName() +
-				" sends a worm to " + target);
-		}
+		logCardPlayed(ctx, ReactionWindow::AnytimeSafe, player->getFactionName(), "Karama",
+			"summons Shai-Hulud to " + target);
 		break;  // Only one Fremen in a game.
 	}
 
@@ -606,14 +582,8 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 			ctx.treacheryDeck, takeIndices, giveBack);
 		if (swapped <= 0) continue;
 
-		logWindowOpen(ctx, ReactionWindow::AnytimeSafe,
-			harkonnen->getFactionName() + " played Karama to blind-swap " +
-			std::to_string(swapped) + " cards with " + target->getFactionName());
-		if (ctx.logger) {
-			ctx.logger->logDebug("[Karama:Hand Swap] " + harkonnen->getFactionName() +
-				" blind-swaps " + std::to_string(swapped) + " cards with " +
-				target->getFactionName());
-		}
+		logCardPlayed(ctx, ReactionWindow::AnytimeSafe, harkonnen->getFactionName(), "Karama",
+			"swaps " + std::to_string(swapped) + " cards blind with " + target->getFactionName());
 		break;  // Only one Harkonnen in a game.
 	}
 }
@@ -766,15 +736,9 @@ bool ReactionEngine::dispatchKaramaBlock(PhaseContext& ctx, int ownerIdx,
 
 		if (!applyKaramaPlay(*opp, ctx.treacheryDeck, karamaCard)) continue;
 
-		logWindowOpen(ctx, ReactionWindow::BeforeFactionAdvantage,
-			opp->getFactionName() + " played " + karamaCard +
-			" as Karama vs " + ctx.players[ownerIdx]->getFactionName() +
-			"'s " + advantageLabel);
-		if (ctx.logger) {
-			ctx.logger->logDebug("[Karama] " + opp->getFactionName() +
-				" blocks " + ctx.players[ownerIdx]->getFactionName() +
-				"'s " + advantageLabel + " (discard " + karamaCard + ")");
-		}
+		logCardPlayed(ctx, ReactionWindow::BeforeFactionAdvantage, opp->getFactionName(), karamaCard,
+			std::string(karamaCard == "Karama" ? "" : "as a Karama, ") + "blocks " +
+				ctx.players[ownerIdx]->getFactionName() + "'s " + advantageLabel);
 		return true;
 	}
 	return false;
@@ -817,12 +781,7 @@ bool ReactionEngine::dispatchBeforeShipment(PhaseContext& ctx, int shipperIdx) {
 		return false;
 	}
 
-	logWindowOpen(ctx, ReactionWindow::BeforeShipment,
-		"Spacing Guild played Karama to stop " +
-		ctx.players[shipperIdx]->getFactionName() + "'s shipment");
-	if (ctx.logger) {
-		ctx.logger->logDebug("[Karama:Stop Shipment] Spacing Guild stops " +
-			ctx.players[shipperIdx]->getFactionName() + "'s shipment (discard Karama)");
-	}
+	logCardPlayed(ctx, ReactionWindow::BeforeShipment, "Spacing Guild", "Karama",
+		"stops " + ctx.players[shipperIdx]->getFactionName() + "'s shipment");
 	return true;
 }

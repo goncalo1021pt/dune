@@ -112,7 +112,8 @@ void SpiceBlowPhase::resolveWormOnTerritory(const std::string& territoryName, Ga
 	if (ctxPtr && ctxPtr->logger) {
 		if (anyoneRode) {
 			Event e(EventType::UNITS_KILLED,
-				"Worm at " + territoryName + ": Fremen rode away (no casualties)",
+				"Shai-Hulud devours " + std::to_string(spiceDestroyed) + " spice in " + territoryName +
+					"; the Fremen ride it away",
 				ctxPtr->turnNumber, "SPICE_BLOW");
 			e.territory = territoryName;
 			e.unitCount = 0;
@@ -120,8 +121,13 @@ void SpiceBlowPhase::resolveWormOnTerritory(const std::string& territoryName, Ga
 			ctxPtr->logger->logEvent(e);
 		} else {
 			Event e(EventType::UNITS_KILLED,
-				"Worm at " + territoryName + ": devours " + std::to_string(totalUnitsKilled) + " units, " + 
-				std::to_string(spiceDestroyed) + " spice destroyed",
+				totalUnitsKilled == 0 && spiceDestroyed == 0
+					? "Shai-Hulud finds nothing to devour in " + territoryName
+					: "Shai-Hulud devours " +
+						(totalUnitsKilled > 0 ? countOf(totalUnitsKilled, "force", "forces") : std::string("")) +
+						(totalUnitsKilled > 0 && spiceDestroyed > 0 ? " and " : "") +
+						(spiceDestroyed > 0 ? std::to_string(spiceDestroyed) + " spice" : std::string("")) +
+						" in " + territoryName,
 				ctxPtr->turnNumber, "SPICE_BLOW");
 			e.territory = territoryName;
 			e.unitCount = totalUnitsKilled;
@@ -159,9 +165,7 @@ void SpiceBlowPhase::execute(PhaseContext& ctx) {
 			}
 
 			if (targetDiscardPile.empty()) {
-				if (ctx.logger) {
-					ctx.logger->logDebug("Worm discarded (no prior discarded card)");
-				}
+				ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud appears, but there is nothing to devour yet");
 			} else {
 				const spiceCard& topDiscardCard = targetDiscardPile.back();
 				if (topDiscardCard.type != spiceCardType::LOCATION) {
@@ -172,19 +176,17 @@ void SpiceBlowPhase::execute(PhaseContext& ctx) {
 							std::string chosenTerritory = chooseFremenWormDestination(ctx);
 							if (!chosenTerritory.empty()) {
 								handledAdvancedDoubleWorm = true;
-								if (ctx.logger) {
-									ctx.logger->logDebug("[Advanced Worm] Consecutive worms in discard pile " +
-										std::string(discardPileIndex == 1 ? "B" : "A") +
-										": Fremen sends worm to " + chosenTerritory);
-								}
+								ctx.announce(EventType::WORM_APPEARED,
+									"Shai-Hulud appears again: Fremen send it to " + chosenTerritory,
+									"Fremen", chosenTerritory);
 								resolveWormOnTerritory(chosenTerritory, view.map, &ctx);
 								resolveAfterWormCardDraw(ctx, view.spiceDeck, view.map, discardPileIndex);
 							}
 						}
 					}
 
-					if (!handledAdvancedDoubleWorm && ctx.logger) {
-						ctx.logger->logDebug("Worm with no effect (top card is WORM)");
+					if (!handledAdvancedDoubleWorm) {
+						ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud appears again, with no effect");
 					}
 				} else {
 					territory* targetTerritory = view.map.getTerritory(topDiscardCard.territoryName);
@@ -194,9 +196,8 @@ void SpiceBlowPhase::execute(PhaseContext& ctx) {
 						}
 					} else {
 						// Worm resolves REGARDLESS of spice - it kills units even on barren territories
-						if (ctx.logger) {
-							ctx.logger->logDebug("Worm strikes: " + topDiscardCard.territoryName);
-						}
+						ctx.announce(EventType::WORM_APPEARED,
+							"Shai-Hulud strikes " + topDiscardCard.territoryName, "", topDiscardCard.territoryName);
 						resolveWormOnTerritory(topDiscardCard.territoryName, view.map, &ctx);
 
 						resolveAfterWormCardDraw(ctx, view.spiceDeck, view.map, discardPileIndex);
@@ -222,8 +223,7 @@ void SpiceBlowPhase::execute(PhaseContext& ctx) {
 
 		if (ctx.logger) {
 			Event e(EventType::SPICE_BLOWN,
-				"Draw " + std::to_string(blowIndex + 1) + ": " + 
-				std::to_string(card.spiceAmount) + " spice placed at " + card.territoryName,
+				"Spice blow: " + std::to_string(card.spiceAmount) + " spice in " + card.territoryName,
 				ctx.turnNumber, "SPICE_BLOW");
 			e.territory = card.territoryName;
 			e.spiceValue = card.spiceAmount;

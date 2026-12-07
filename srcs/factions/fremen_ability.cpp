@@ -1,6 +1,7 @@
 #include "factions/fremen_ability.hpp"
 #include "player.hpp"
 #include "phases/phase_context.hpp"
+#include "events/event.hpp"
 #include "logger/event_logger.hpp"
 #include "map.hpp"
 #include "interaction/interaction_adapter.hpp"
@@ -133,9 +134,10 @@ bool FremenAbility::onWormHitsTerritory(PhaseContext& ctx, const std::string& te
 		}
 
 		ctx.map.addUnitsToTerritory(destinationTerritory, fremenIndex, fremenUnitsHere, 0, safeSector);
-		if (ctx.logger) {
-			ctx.logger->logDebug("Fremen units deployed to " + destinationTerritory + " via worm");
-		}
+		ctx.announce(EventType::UNITS_MOVED,
+			"Fremen ride the worm from " + territoryName + " to " + destinationTerritory + " with " +
+				countOf(fremenUnitsHere, "force", "forces"),
+			"Fremen", destinationTerritory);
 	}
 
 	return true;  // Fremen units were evacuated

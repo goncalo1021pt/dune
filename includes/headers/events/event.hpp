@@ -37,8 +37,15 @@ enum class EventType {
 	BATTLE_WHEEL_SELECTED,
 	BATTLE_VALUE_CALCULATED,
 	BATTLE_WINNER_DETERMINED,
-	TRAITOR_REVEALED,
-	BATTLE_PLANS_REVEALED,           // a traitor card named the opponent's leader (#77)
+	TRAITOR_REVEALED,               // a traitor card named the opponent's leader (#77)
+	BATTLE_PLANS_REVEALED,          // both battle plans, once committed (#56)
+	PLAYER_PASSED,                  // passes a bid, or neither ships nor moves
+	CARD_WON,                       // wins an auction or draws a bonus card (face down: no name)
+	TREACHERY_CARD_PLAYED,          // details: card, window (#58)
+	FORCES_PLACED,                  // starting forces put on the board at setup
+	FORCES_REVIVED,                 // forces back from the tanks
+	WORM_APPEARED,                  // Shai-Hulud on the spice blow
+	FACTION_ABILITY_USED,           // a public faction power (Voice, prescience question, ...)
 	
 	// Spice events
 	SPICE_COLLECTED,

@@ -158,9 +158,10 @@ int BeneGesseritAbility::flipAdvisorsToFighters(PhaseContext& ctx, const std::st
 	if (beneIndex < 0) return 0;
 
 	int flipped = ctx.map.flipAdvisorsToFighters(territoryName, beneIndex);
-	if (flipped > 0 && ctx.logger) {
-		ctx.logger->logDebug("[Bene Gesserit] " + std::to_string(flipped) +
-			" advisor(s) flip to fighters in " + territoryName);
+	if (flipped > 0) {
+		ctx.announce(EventType::FACTION_ABILITY_USED,
+			"Bene Gesserit flip " + std::to_string(flipped) + " advisors to fighters in " + territoryName,
+			"Bene Gesserit", territoryName);
 	}
 	return flipped;
 }
@@ -177,9 +178,10 @@ int BeneGesseritAbility::flipFightersToAdvisors(PhaseContext& ctx, const std::st
 	if (beneIndex < 0) return 0;
 
 	int flipped = ctx.map.flipFightersToAdvisors(territoryName, beneIndex);
-	if (flipped > 0 && ctx.logger) {
-		ctx.logger->logDebug("[Bene Gesserit] " + std::to_string(flipped) +
-			" fighter(s) flip to advisors in " + territoryName);
+	if (flipped > 0) {
+		ctx.announce(EventType::FACTION_ABILITY_USED,
+			"Bene Gesserit flip " + std::to_string(flipped) + " fighters to advisors in " + territoryName,
+			"Bene Gesserit", territoryName);
 	}
 	return flipped;
 }
@@ -238,7 +240,7 @@ void BeneGesseritAbility::onOtherFactionShipped(PhaseContext& ctx, int shippingF
 
 	if (ctx.logger) {
 		Event e(EventType::UNITS_SHIPPED,
-			"[Bene Gesserit] Spiritual Advisors ships 1 advisor to " + destinationTerritory,
+			"Bene Gesserit send 1 advisor to " + destinationTerritory + " (Spiritual Advisors)",
 			ctx.turnNumber, "SHIP_AND_MOVE");
 		e.playerFaction = "Bene Gesserit";
 		e.territory = destinationTerritory;

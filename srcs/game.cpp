@@ -334,6 +334,24 @@ void Game::initializeGame() {
 			players[i]->getFactionAbility()->placeStartingForces(tempCtx);
 		}
 	}
+	// Tell the players where everyone starts (board order, then seat).
+	for (const auto& terr : _map.getTerritories()) {
+		for (int i = 0; i < playerCount; ++i) {
+			int forces = 0;
+			bool advisors = false;
+			for (const auto& stack : terr.unitsPresent) {
+				if (stack.factionOwner != i) continue;
+				forces += stack.normal_units + stack.elite_units;
+				advisors = advisors || stack.advisor;
+			}
+			if (forces <= 0) continue;
+			const std::string f = players[i]->getFactionName();
+			tempCtx.announce(EventType::FORCES_PLACED,
+				f + " start with " + (advisors ? countOf(forces, "advisor", "advisors") : countOf(forces, "force", "forces")) +
+					" in " + terr.name,
+				f, terr.name);
+		}
+	}
 	
 	if (eventLogger) {
 		eventLogger->logDebug("=== Players Initialized ===");
@@ -482,7 +500,7 @@ void Game::processPhase() {
 void Game::processTurn() {
 	turnNumber++;
 	if (eventLogger) {
-		eventLogger->logDebug("--- Turn " + std::to_string(turnNumber) + " ---");
+		eventLogger->logEvent(Event(EventType::TURN_STARTED, "Turn " + std::to_string(turnNumber), turnNumber, "STORM"));
 	}
 	
 	// Reset leader battle status at start of turn

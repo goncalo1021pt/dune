@@ -10,6 +10,17 @@
 #include "interaction/interaction_adapter.hpp"
 #include <iostream>
 
+namespace {
+void announcePass(PhaseContext& ctx, Player* player) {
+	ctx.announce(EventType::PLAYER_PASSED, player->getFactionName() + " passes", player->getFactionName());
+}
+
+void announceBid(PhaseContext& ctx, Player* player, int bid) {
+	ctx.announce(EventType::BID_PLACED, player->getFactionName() + " bids " + std::to_string(bid),
+		player->getFactionName(), "", {{"bid", std::to_string(bid)}});
+}
+} // namespace
+
 void BiddingPhase::execute(PhaseContext& ctx) {
 	if (ctx.logger) {
 		ctx.logger->logDebug("BIDDING Phase");
@@ -77,10 +88,8 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 			}
 		}
 
-		if (ctx.logger) {
-			ctx.logger->logDebug("Card " + std::to_string(cardIdx + 1) + " up for auction");
-
-		}
+		ctx.announce(EventType::BIDDING_STARTED,
+			"Card " + std::to_string(cardIdx + 1) + " of " + std::to_string(auctionCards.size()) + " up for auction");
 
 		// Build bidders for this card (skip players who became full during earlier auctions).
 		std::vector<int> eligibleThisCard;
@@ -122,15 +131,18 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 
 		if (winner == -1) {
 			// Everyone passed on this card - return all remaining cards to deck and END bidding
-			if (ctx.logger) {
-				ctx.logger->logDebug("No one bid on this card. Returning remaining cards to deck.");
-				ctx.logger->logDebug("=== Bidding Phase Ended ===");
-			}
+			ctx.announce(EventType::BIDDING_ENDED,
+				"Everyone passed: bidding ends, the remaining cards go back to the deck");
 			return;
 		}
 
-		// Award card to winner
+		// Award card to winner (face down: the log doesn't name it).
 		view.players[winner]->addTreacheryCard(auctionCards[cardIdx].name);
+		ctx.announce(EventType::CARD_WON,
+			view.players[winner]->getFactionName() + " wins card " + std::to_string(cardIdx + 1) +
+				" for " + std::to_string(lastWinningBid) + " spice",
+			view.players[winner]->getFactionName(), "",
+			{{"card_number", std::to_string(cardIdx + 1)}, {"price", std::to_string(lastWinningBid)}});
 		
 		// Notify faction about winning a card (Harkonnen draws bonus card here)
 		FactionAbility* winnerAbility = ctx.getAbility(winner);
@@ -138,21 +150,11 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 			winnerAbility->onCardWonAtAuction(ctx);
 		}
 		
-		if (ctx.logger) {
-			Event e(EventType::BID_PLACED,
-				view.players[winner]->getFactionName() + " wins \"" + auctionCards[cardIdx].name + "\"",
-				ctx.turnNumber, "BIDDING");
-			e.playerFaction = view.players[winner]->getFactionName();
-			ctx.logger->logEvent(e);
-		}
-
 		// Rotate starting seat for next card regardless of who won.
 		startingBidderIndex = (startingBidderIndex + 1) % static_cast<int>(eligiblePlayers.size());
 	}
 
-	if (ctx.logger) {
-		ctx.logger->logDebug("=== All cards auctioned ===");
-	}
+	ctx.announce(EventType::BIDDING_ENDED, "All cards auctioned");
 }
 
 int BiddingPhase::biddingRoundForCard(PhaseContext& ctx, int startingPlayerIndex, 
@@ -220,6 +222,7 @@ int BiddingPhase::biddingRoundForCard(PhaseContext& ctx, int startingPlayerIndex
 				}
 			}
 			int spiceAfter = view.players[highestBidder]->getSpice();
+			lastWinningBid = currentBid;
 			
 			if (ctx.logger) {
 				std::string winMsg = "Winner: " + view.players[highestBidder]->getFactionName() + 
@@ -274,17 +277,16 @@ bool BiddingPhase::askPlayerToBid(PhaseContext& ctx, int playerIndex, int curren
 		try { bid = std::stoi(resp->payload_json); } catch (...) {}
 
 		if (bid == 0) {
-			if (ctx.logger) ctx.logger->logDebug(player->getFactionName() + " passes.");
+			announcePass(ctx, player);
 			return false;
 		}
 		if (bid <= currentBid || bid > player->getSpice()) {
 			// adapter validated range 0..spice; re-request would loop — treat as pass
-			if (ctx.logger) ctx.logger->logDebug(player->getFactionName() + " passes (invalid bid).");
+			if (ctx.logger) ctx.logger->logDebug(player->getFactionName() + " bid " + std::to_string(bid) + " is not a raise.");
+			announcePass(ctx, player);
 			return false;
 		}
-		if (ctx.logger) {
-			ctx.logger->logDebug(player->getFactionName() + " bids " + std::to_string(bid) + " spice.");
-		}
+		announceBid(ctx, player, bid);
 		newBid = bid;
 		return true;
 	} else {
@@ -299,9 +301,7 @@ bool BiddingPhase::aiDecideToBid(PhaseContext& ctx, int playerIndex, int current
 
 	// If player doesn't have spice to bid higher, must pass
 	if (player->getSpice() <= currentBid) {
-		if (ctx.logger) {
-			ctx.logger->logDebug(player->getFactionName() + " passes (insufficient spice)");
-		}
+		announcePass(ctx, player);
 		return false;
 	}
 
@@ -310,9 +310,7 @@ bool BiddingPhase::aiDecideToBid(PhaseContext& ctx, int playerIndex, int current
 	int roll = dist(view.rng);
 
 	if (roll <= 40) {
-		if (ctx.logger) {
-			ctx.logger->logDebug(player->getFactionName() + " passes");
-		}
+		announcePass(ctx, player);
 		return false; // Pass
 	}
 
@@ -326,9 +324,7 @@ bool BiddingPhase::aiDecideToBid(PhaseContext& ctx, int playerIndex, int current
 		bid = player->getSpice();
 	}
 	
-	if (ctx.logger) {
-		ctx.logger->logDebug(player->getFactionName() + " bids " + std::to_string(bid) + " spice");
-	}
+	announceBid(ctx, player, bid);
 	newBid = bid;
 	return true; // Raise
 }

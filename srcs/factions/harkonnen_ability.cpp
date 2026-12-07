@@ -45,19 +45,12 @@ void HarkonnenAbility::onCardWonAtAuction(PhaseContext& ctx) {
 		treacheryCard bonusCard = ctx.treacheryDeck.drawCard();
 		harkonnen->addTreacheryCard(bonusCard.name);
 		
-		if (ctx.logger) {
-			Event e(EventType::BID_PLACED,
-				"[Harkonnen bonus] " + bonusCard.name + " drawn (now " + std::to_string(harkonnen->getTreacheryCards().size()) + "/8 cards)",
-				ctx.turnNumber, "BIDDING");
-			e.playerFaction = "Harkonnen";
-			ctx.logger->logEvent(e);
-		}
-	} else if (ctx.logger) {
-		Event e(EventType::BID_PLACED,
-			"[Harkonnen] Already at max 8 cards, no bonus",
-			ctx.turnNumber, "BIDDING");
-		e.playerFaction = "Harkonnen";
-		ctx.logger->logEvent(e);
+		// The card is drawn face down: only the count is public.
+		ctx.announce(EventType::CARD_WON,
+			"Harkonnen draws a bonus card (now " + std::to_string(harkonnen->getTreacheryCards().size()) + " cards)",
+			"Harkonnen");
+	} else {
+		ctx.announce(EventType::CARD_WON, "Harkonnen holds 8 cards: no bonus card", "Harkonnen");
 	}
 }
 
@@ -109,7 +102,7 @@ void HarkonnenAbility::onBattleWon(PhaseContext& ctx, int opponentIndex) {
 	if (opponentLeaders.empty()) {
 		if (ctx.logger) {
 			Event e(EventType::BATTLE_RESOLVED,
-				"[Harkonnen] Opponent has no leaders to capture",
+				"Harkonnen find no leader to capture",
 				ctx.turnNumber, "BATTLE");
 			e.playerFaction = "Harkonnen";
 			ctx.logger->logEvent(e);
@@ -161,7 +154,7 @@ void HarkonnenAbility::onBattleWon(PhaseContext& ctx, int opponentIndex) {
 
 	if (ctx.logger) {
 		Event e(EventType::BATTLE_RESOLVED,
-			"[Harkonnen] Captures leader " + captured.name + " from " + opponent->getFactionName(),
+			"Harkonnen capture " + captured.name + " from " + opponent->getFactionName(),
 			ctx.turnNumber, "BATTLE");
 		e.playerFaction = "Harkonnen";
 		ctx.logger->logEvent(e);
@@ -184,7 +177,7 @@ void HarkonnenAbility::onBattleWon(PhaseContext& ctx, int opponentIndex) {
 
 		if (ctx.logger) {
 			Event e(EventType::BATTLE_RESOLVED,
-				"[Harkonnen] Executes captured leader " + captured.name + " for 2 spice",
+				"Harkonnen kill the captured " + captured.name + " for 2 spice",
 				ctx.turnNumber, "BATTLE");
 			e.playerFaction = "Harkonnen";
 			e.spiceValue = 2;

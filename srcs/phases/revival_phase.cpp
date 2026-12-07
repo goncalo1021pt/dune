@@ -60,16 +60,14 @@ void RevivalPhase::execute(PhaseContext& ctx) {
 		}
 
 		if (ctx.logger) {
-			std::string msg = "revives " + std::to_string(totalRevived) + " units ("
-				+ std::to_string(revivedNormalTotal) + " normal, "
-				+ std::to_string(revivedEliteTotal) + " elite; "
-				+ std::to_string(revivedForFree) + " free";
+			std::string msg = view.players[i]->getFactionName() + " revives " +
+				countOf(totalRevived, "force", "forces") + " (" + std::to_string(revivedForFree) + " free";
 			if (revivedPaid > 0) {
-				msg += ", " + std::to_string(revivedPaid) + " paid for " + std::to_string(spicePaid) + " spice";
+				msg += ", " + std::to_string(revivedPaid) + " for " + std::to_string(spicePaid) + " spice";
 			}
 			msg += ")";
 			
-			Event e(EventType::LEADER_REVIVED,
+			Event e(EventType::FORCES_REVIVED,
 				msg,
 				ctx.turnNumber, "REVIVAL");
 			e.playerFaction = view.players[i]->getFactionName();

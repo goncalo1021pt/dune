@@ -122,7 +122,7 @@ void StormPhase::applyStormDamage(PhaseContext& ctx, int prevSector, int move) {
 
 			if (ctx.logger) {
 				Event e(EventType::SPICE_BLOWN,
-					"Storm destroys " + std::to_string(spiceLost) + " spice in " + terr->name,
+					"The storm destroys " + std::to_string(spiceLost) + " spice in " + terr->name,
 					ctx.turnNumber, "STORM");
 				e.territory  = terr->name;
 				e.spiceValue = spiceLost;
@@ -132,7 +132,7 @@ void StormPhase::applyStormDamage(PhaseContext& ctx, int prevSector, int move) {
 
 		if (ctx.logger && totalKilled > 0) {
 			Event e(EventType::UNITS_KILLED,
-				"Storm kills " + std::to_string(totalKilled) + " units in " + terr->name,
+				"The storm kills " + countOf(totalKilled, "force", "forces") + " in " + terr->name,
 				ctx.turnNumber, "STORM");
 			e.territory  = terr->name;
 			e.unitCount  = totalKilled;
