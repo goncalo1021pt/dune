@@ -61,6 +61,7 @@ to clients.
       "treachery_cards":  [<string>, ...], // by name; PR 4 follow-up may switch to IDs
       "traitor_cards":    [<string>, ...],
       "traitors_discarded": [<string>, ...], // drawn at setup, not kept: no one's traitor (secret, like the hand)
+      "ally":             <string>,          // the allied faction's name, "" if none (#73; alliances are public)
       "leaders_alive":    [{ "name": <string>, "power": <int>, "has_battled": <bool> }, ...],
       "leaders_dead":     [{ "name": <string>, "power": <int>, "has_battled": <bool> }, ...],
 
@@ -165,6 +166,9 @@ picks, the Bene Gesserit prediction, Fremen and Atreides prescience.
 | `FORCES_REVIVED` | forces back from the tanks |
 | `WORM_APPEARED` | Shai-Hulud on the spice blow |
 | `FACTION_ABILITY_USED` | a public faction power: Voice, the prescience question (not its answer), advisor flips |
+| `NEXUS` | a Nexus starts (no faction), or a faction declines a proposed alliance |
+| `ALLIANCE_FORMED` / `ALLIANCE_BROKEN` | `details.a`, `details.b`: the two factions |
+| `GAME_ENDED` | `details.winners`: comma-separated factions (two when allies win together) |
 
 ### Battle events (#56)
 
@@ -247,6 +251,9 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `battle.voice` / `battle.voice_command` | yn / select | Bene Gesserit Voice |
 | `battle.prescience` | select | Atreides prescience: which element to see |
 | `bidding.bid` | int | your bid; `0` passes, anything else must beat `current_bid` (`int_max` = your spice; you're only asked when you can raise). Context: `card_number`, `card_count`, `current_bid`, `high_bidder` (`""` = none yet), `still_in` (comma-separated factions), `spice`, `hand`, `hand_limit`, and `card` (the card's name) only when Atreides is asked (prescience) |
+| `nexus.break` | yn | break your alliance (context `ally`) |
+| `nexus.propose` | select | propose an alliance: options are the factions without an ally; `allow_none` = don't |
+| `nexus.accept` | yn | accept a proposed alliance (context `from`) |
 | `ship.type` | select | Spacing Guild: normal shipment, cross-ship or back to reserves |
 | `ship.from` / `ship.to` | select | territory to ship from (Guild) / to. Options are territory names. `ship.to` context: `forces` (in reserve), `spice`. Only territories where one force is affordable are offered |
 | `ship.count` | int | forces to ship; `int_max` is capped by your spice. Context: `territory`, `spice` |

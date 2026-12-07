@@ -48,6 +48,10 @@ struct territory
 class GameMap {
 	private:
 		std::vector<territory> territories;
+		// Alliances (#73): allyOf_[i] = the player index of player i's ally, or
+		// -1. Kept here because it's a board rule: allies may not enter a
+		// territory where their ally has forces (except the Polar Sink).
+		std::vector<int> allyOf_;
 		
 		void addTerritory(const std::string& name, terrainType terrain, int spiceAmount, const std::vector<int>& sectors);
 		void addTerritory(const std::string& name, terrainType terrain, int spiceAmount, const std::vector<int>& sectors, const int spiceSector);
@@ -168,6 +172,15 @@ class GameMap {
 		int countFactionsInTerritory(const std::string& territoryName) const;
 		int countCombatFactionsInTerritory(const std::string& territoryName) const;
 		bool canAddFactionToTerritory(const std::string& territoryName, int factionIndex) const;
+
+		// Alliances (#73). setAlliance(a, b) allies a and b (each leaves any
+		// other alliance); breakAlliance(a) ends a's alliance. allyOf() is -1
+		// for a faction without an ally.
+		void setAlliance(int a, int b);
+		void breakAlliance(int a);
+		int allyOf(int factionIndex) const;
+		// Whether factionIndex's ally has any forces (advisors too) in the territory.
+		bool allyHasForcesIn(const std::string& territoryName, int factionIndex) const;
 		bool canAddAdvisorToTerritory(const std::string& territoryName, int factionIndex) const;
 		
 		// Utility methods

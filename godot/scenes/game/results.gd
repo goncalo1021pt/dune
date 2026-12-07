@@ -24,21 +24,31 @@ func on_route(p: Dictionary) -> void:
 
 func _ready() -> void:
 	var winner := str(params.get("winner", ""))
+	var winners: Array = params.get("winners", [winner] if not winner.is_empty() else [])
 	var you := str(params.get("you", ""))
-	if not you.is_empty():
-		_winner.text = ("You won" if winner == you else ("%s wins" % winner if not winner.is_empty() else "No winner"))
-	else:
-		_winner.text = ("%s wins" % winner) if not winner.is_empty() else "No winner"
+	_winner.text = headline(winners, you)
 	_how.text = victory_type(str(params.get("message", "")), winner)
 	_message.text = str(params.get("message", ""))
 	_message.visible = not _message.text.is_empty()
 	_facts.text = "%d turns   ·   %d players   ·   seed %d   ·   %s" % [
 		int(params.get("turns", 0)), int(params.get("players", 0)), int(params.get("seed", 0)),
 		_mode_text(str(params.get("mode", "play")), you)]
-	_fill_spice(params.get("spice", []), winner)
+	_fill_spice(params.get("spice", []), winners)
 	_again.pressed.connect(play_again)
 	_menu.pressed.connect(func(): Router.go("main_menu", {}, false))
 	_again.grab_focus.call_deferred()
+
+## "You won", "You won with Fremen", "Emperor wins", "Harkonnen and Spacing
+## Guild win" (allies win together, #73), or "No winner".
+static func headline(winners: Array, you: String) -> String:
+	if winners.is_empty():
+		return "No winner"
+	if not you.is_empty() and winners.has(you):
+		var others := winners.filter(func(w): return w != you)
+		return "You won" + (" with " + " and ".join(others) if not others.is_empty() else "")
+	if winners.size() == 1:
+		return "%s wins" % winners[0]
+	return "%s win" % " and ".join(winners)
 
 ## Human-readable victory type from the engine's GAME_ENDED message.
 static func victory_type(message: String, winner: String) -> String:
@@ -47,6 +57,8 @@ static func victory_type(message: String, winner: String) -> String:
 	var m := message.to_lower()
 	if m.contains("prediction"):
 		return "Bene Gesserit prediction came true"
+	if m.contains("win together"):
+		return "Alliance victory: 4 strongholds between them"
 	if m.contains("special victory"):
 		return "Special victory: no one controlled enough strongholds"
 	if m.contains("controls") or m.contains("cities"):
@@ -72,7 +84,7 @@ func on_back_requested() -> bool:
 	Router.go("main_menu", {}, false)
 	return true
 
-func _fill_spice(rows: Array, winner: String) -> void:
+func _fill_spice(rows: Array, winners: Array) -> void:
 	var sorted := rows.duplicate()
 	sorted.sort_custom(func(a, b): return int(a.spice) > int(b.spice))
 	var you := str(params.get("you", ""))
@@ -83,7 +95,7 @@ func _fill_spice(rows: Array, winner: String) -> void:
 		amount.text = str(int(r.spice))
 		amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		amount.custom_minimum_size.x = 80
-		if str(r.faction) == winner:
+		if winners.has(str(r.faction)):
 			name.add_theme_color_override("font_color", SAND)
 			amount.add_theme_color_override("font_color", SAND)
 		_spice.add_child(name)

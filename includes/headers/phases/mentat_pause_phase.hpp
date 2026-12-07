@@ -2,6 +2,10 @@
 
 #include "phase.hpp"
 
+#include <vector>
+
+class GameMap;
+
 /**
  * MentatPausePhase: End-of-turn reflection and victory check
  * 
@@ -10,13 +14,10 @@
  * - Allow players to review game state
  * - Prepare for next turn
  * 
- * Victory Condition (Phase 1):
- * - Any player who controls 3 or more cities wins the game
- * 
- * Future Enhancements:
- * - Alliance victory conditions
- * - Faction-specific win conditions
- * - Prestige/influence scoring
+ * Victory: a faction without an ally wins with 3 strongholds; two allies
+ * pool their strongholds and win together with 4 (#73). The Bene Gesserit
+ * win alone instead if they predicted a winner (alone or as an ally) on
+ * this turn.
  */
 class MentatPausePhase : public Phase {
 private:
@@ -25,4 +26,9 @@ private:
 
 public:
 	void execute(PhaseContext& ctx) override;
+
+	// The winners this Mentat Pause, by player index, ignoring the Bene
+	// Gesserit prediction: a faction without an ally holding 3 strongholds,
+	// or an alliance holding 4 between them. Empty when nobody wins.
+	static std::vector<int> winningSide(const GameMap& map, int playerCount);
 };

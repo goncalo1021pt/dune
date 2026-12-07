@@ -1,3 +1,4 @@
+#include "phases/nexus.hpp"
 #include "phases/ship_and_move_phase.hpp"
 #include "game.hpp"
 #include "map.hpp"
@@ -383,6 +384,8 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 		offerGuildInterrupt("end of phase");
 	}
 	logPasses();
+	// New allies may still share a territory: one of them loses its forces there.
+	resolveAlliesSharingTerritories(ctx);
 }
 
 // ============================================================================

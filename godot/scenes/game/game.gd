@@ -170,6 +170,7 @@ func results_params() -> Dictionary:
 		spice.append({"faction": str(p.get("faction_name", "?")), "spice": int(p.get("spice", 0))})
 	return {
 		"winner": str(_game_end.get("winner", "")),
+		"winners": _game_end.get("winners", []),
 		"message": str(_game_end.get("message", "")),
 		"turns": int(game.get("turn", 0)),
 		"spice": spice,
@@ -345,14 +346,9 @@ func _on_board_sector(sector: int) -> void:
 
 func _on_game_over() -> void:
 	decision_panel.hide_decision()
-	var winner := str(_game_end.get("winner", ""))
-	var you := your_faction()
-	if not you.is_empty() and winner == you:
-		_game_over_label.text = "You won!"
-	elif not winner.is_empty():
-		_game_over_label.text = "%s wins!" % winner
-	else:
-		_game_over_label.text = "No one won before the last turn."
+	var Results := load("res://scenes/game/results.gd")
+	var headline: String = Results.headline(_game_end.get("winners", []), your_faction())
+	_game_over_label.text = headline + "!" if headline != "No winner" else "No one won before the last turn."
 	_status_label.text = "Game over"
 	_game_over.visible = true
 	_results_button.grab_focus()
@@ -380,8 +376,10 @@ func _drain_events() -> void:
 		if str(config.mode) != "watch" and str(ev.get("type", "")) in BATTLE_EVENTS:
 			_battle_events.append(ev)
 		if str(ev.get("type", "")) == "GAME_ENDED":
+			var winners := Array(str(ev.get("details", {}).get("winners", ev.get("player_faction", ""))).split(",", false))
 			_game_end = {
 				"winner": str(ev.get("player_faction", "")),
+				"winners": winners,   # two factions when allies win together (#73)
 				"message": str(ev.get("message", "")),
 				"turn": int(ev.get("turn", 0)),
 			}
@@ -500,7 +498,10 @@ func _fill_spice(players: Array) -> void:
 	for i in players.size():
 		var name := str(players[i].get("faction_name", "?"))
 		var row := [cells[i * COLS], cells[i * COLS + 1], cells[i * COLS + 2]]
-		row[0].text = name + ("  (you)" if name == you else "")
+		var ally := str(players[i].get("ally", ""))
+		row[0].text = name + ("  (you)" if name == you else "") + ("  + " + ally if not ally.is_empty() else "")
+		row[0].tooltip_text = ("Allied with " + ally) if not ally.is_empty() else ""
+		row[0].mouse_filter = Control.MOUSE_FILTER_PASS
 		row[1].text = str(int(players[i].get("spice", 0)))
 		row[2].text = str(players[i].get("treachery_cards", []).size())
 		for c in row:

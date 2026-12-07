@@ -6,6 +6,10 @@
 #include "logger/event_logger.hpp"
 #include "events/event.hpp"
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 int MentatPausePhase::countCitiesControlled(PhaseContext& ctx, int factionIndex) {
 	auto view = ctx.getMentatPauseView();
 	int citiesControlled = 0;
@@ -23,66 +27,61 @@ int MentatPausePhase::countCitiesControlled(PhaseContext& ctx, int factionIndex)
 bool MentatPausePhase::checkVictory(PhaseContext& ctx) {
 	auto view = ctx.getMentatPauseView();
 
-	// Check each player for victory condition
-	for (size_t i = 0; i < view.players.size(); ++i) {
-		int citiesControlled = countCitiesControlled(ctx, i);
+	const std::vector<int> side = winningSide(view.map, static_cast<int>(view.players.size()));
+	if (side.empty()) return false;
+	int held = 0;
+	for (int p : side) held += countCitiesControlled(ctx, p);
 
-		if (citiesControlled >= 3) {
-			int beneIndex = -1;
-			BeneGesseritAbility* beneAbility = nullptr;
-			for (size_t j = 0; j < view.players.size(); ++j) {
-				FactionAbility* ability = view.players[j]->getFactionAbility();
-				auto* bg = dynamic_cast<BeneGesseritAbility*>(ability);
-				if (bg) {
-					beneIndex = static_cast<int>(j);
-					beneAbility = bg;
-					break;
-				}
-			}
+	BeneGesseritAbility* beneAbility = nullptr;
+	int beneIndex = -1;
+	for (size_t j = 0; j < view.players.size(); ++j) {
+		if (auto* bg = dynamic_cast<BeneGesseritAbility*>(view.players[j]->getFactionAbility())) {
+			beneAbility = bg;
+			beneIndex = static_cast<int>(j);
+		}
+	}
 
-			if (beneAbility && beneAbility->predictionMatches(view.players[i]->getFactionName(), ctx.turnNumber)) {
-				if (ctx.logger) {
-					ctx.logger->logDebug("");
-					ctx.logger->logDebug("╔════════════════════════════════════════╗");
-					ctx.logger->logDebug("║      BENE GESSERIT PREDICTION HIT!     ║");
-					ctx.logger->logDebug("╚════════════════════════════════════════╝");
-
-					std::string victoryMsg = "Bene Gesserit reveals prediction (" +
-						beneAbility->getPredictedFaction() + " on turn " +
-						std::to_string(beneAbility->getPredictedTurn()) +
-						") and wins alone!";
-					ctx.logger->logDebug(victoryMsg);
-
-					Event e(EventType::GAME_ENDED,
-						victoryMsg,
-						ctx.turnNumber, "MENTAT_PAUSE");
-					e.playerFaction = (beneIndex >= 0) ? view.players[beneIndex]->getFactionName() : "Bene Gesserit";
-					ctx.logger->logEvent(e);
-				}
-				return true;
-			}
-
-			if (ctx.logger) {
-				ctx.logger->logDebug("");
-				ctx.logger->logDebug("╔════════════════════════════════════════╗");
-				ctx.logger->logDebug("║              GAME VICTORY!             ║");
-				ctx.logger->logDebug("╚════════════════════════════════════════╝");
-
-				std::string victoryMsg = view.players[i]->getFactionName() + " controls " + 
-					std::to_string(citiesControlled) + " cities and wins!";
-				ctx.logger->logDebug(victoryMsg);
-
-				Event e(EventType::GAME_ENDED,
-					victoryMsg,
-					ctx.turnNumber, "MENTAT_PAUSE");
-				e.playerFaction = view.players[i]->getFactionName();
-				ctx.logger->logEvent(e);
-			}
+	// The Bene Gesserit win alone if they predicted this winner (alone or
+	// as an ally) on this turn.
+	for (int p : side) {
+		if (beneAbility && beneAbility->predictionMatches(view.players[p]->getFactionName(), ctx.turnNumber)) {
+			const std::string msg = "Bene Gesserit reveal their prediction (" + beneAbility->getPredictedFaction() +
+				" on turn " + std::to_string(beneAbility->getPredictedTurn()) + ") and win alone!";
+			ctx.announce(EventType::GAME_ENDED, msg, view.players[beneIndex]->getFactionName(), "",
+				{{"winners", view.players[beneIndex]->getFactionName()}});
 			return true;
 		}
 	}
 
-	return false;
+	std::string names;
+	for (size_t k = 0; k < side.size(); ++k) {
+		names += (k ? "," : "") + view.players[side[k]]->getFactionName();
+	}
+	const std::string msg = side.size() == 2
+		? view.players[side[0]]->getFactionName() + " and " + view.players[side[1]]->getFactionName() +
+			" hold " + std::to_string(held) + " strongholds and win together!"
+		: view.players[side[0]]->getFactionName() + " controls " + std::to_string(held) + " cities and wins!";
+	ctx.announce(EventType::GAME_ENDED, msg, view.players[side[0]]->getFactionName(), "", {{"winners", names}});
+	return true;
+}
+
+std::vector<int> MentatPausePhase::winningSide(const GameMap& map, int playerCount) {
+	auto held = [&](int p) {
+		int n = 0;
+		for (const auto& t : map.getTerritories()) {
+			if (t.terrain == terrainType::city && map.isControlled(t.name, p)) ++n;
+		}
+		return n;
+	};
+	for (int p = 0; p < playerCount; ++p) {
+		const int ally = map.allyOf(p);
+		if (ally < 0) {
+			if (held(p) >= 3) return {p};
+		} else if (ally > p) {
+			if (held(p) + held(ally) >= 4) return {p, ally};
+		}
+	}
+	return {};
 }
 
 void MentatPausePhase::execute(PhaseContext& ctx) {
