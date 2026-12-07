@@ -45,6 +45,7 @@ var last_request: Dictionary = {}
 @onready var faction_panel = $Layout/MapArea/MapColumn/Faction
 @onready var battle_view = $Layout/MapArea/Battle
 @onready var traitor_pick = $Layout/MapArea/TraitorPick
+@onready var bidding_view = $Layout/MapArea/Bidding
 @onready var decision_panel = $Layout/Side/Box/Decision
 @onready var _turn_label: Label = $Layout/Side/Box/Header/Turn
 @onready var _detail_label: Label = $Layout/Side/Box/Detail
@@ -82,6 +83,8 @@ func _ready() -> void:
 			traitor_pick.faction_names = FACTIONS
 			traitor_pick.show_decision({"topic": "setup.traitor", "kind": "select", "actor_index": 0,
 				"options": ["Captain Iakin Nefud", "Wellington Yueh", "Count Hasimir Fenring", "Master Bewt"]})
+		if config.get("preview_bidding", false):
+			bidding_view.show_sample()
 		if config.get("preview_battle", false):
 			battle_view.faction_names = FACTIONS
 			battle_view.show_sample()
@@ -119,6 +122,8 @@ func asking() -> Control:
 		return battle_view
 	if traitor_pick.visible:
 		return traitor_pick
+	if bidding_view.visible:
+		return bidding_view
 	if decision_panel.visible:
 		return decision_panel
 	return null
@@ -240,7 +245,13 @@ func _run_interactive() -> void:
 		# the question, or they'd be looking at the previous player's secrets.
 		_refresh_faction_panel()
 		_status_label.text = ("Battle!" if in_battle else "Your move") if str(config.mode) == "play" else "Decision"
-		var panel = battle_view if in_battle else (traitor_pick if traitor_pick.handles(req) else decision_panel)
+		var panel = decision_panel
+		if in_battle:
+			panel = battle_view
+		elif traitor_pick.handles(req):
+			panel = traitor_pick
+		elif bidding_view.handles(req):
+			panel = bidding_view
 		panel.show_decision(req)
 		if panel == decision_panel:
 			offer_on_board(req)
@@ -362,6 +373,7 @@ func _drain_events() -> void:
 		if typeof(parsed) != TYPE_DICTIONARY:
 			continue
 		var ev: Dictionary = parsed
+		bidding_view.handle_event(ev)   # this card's bid history
 		if str(config.mode) != "watch" and str(ev.get("type", "")) in BATTLE_EVENTS:
 			_battle_events.append(ev)
 		if str(ev.get("type", "")) == "GAME_ENDED":
@@ -506,3 +518,4 @@ func _apply_skin() -> void:
 	map_view.set_skin(skin)
 	battle_view.set_skin(skin)
 	traitor_pick.set_skin(skin)
+	bidding_view.set_skin(skin)

@@ -113,4 +113,35 @@ TEST_CASE("ship and move questions carry topics and context for the board (#55)"
 	}
 }
 
+TEST_CASE("the bid question describes the auction; only Atreides sees the card (#93)") {
+	for (int seat : {0, 2}) {   // Atreides, Fremen
+		CAPTURE(seat);
+		Game g(6, 42, true);
+		auto adapter = std::make_unique<VariedAnswers>();
+		VariedAnswers* a = adapter.get();
+		g.setInteractionAdapter(std::move(adapter));
+		std::vector<bool> seats(6, false);
+		seats[static_cast<size_t>(seat)] = true;
+		g.setHumanSeats(seats);
+		g.runGame();
+		int bids = 0;
+		for (const DecisionRequest& req : a->asked) {
+			if (req.topic != "bidding.bid") continue;
+			++bids;
+			CAPTURE(req.prompt);
+			for (const char* k : {"card_number", "card_count", "current_bid", "high_bidder", "still_in",
+					"spice", "hand", "hand_limit"}) {
+				CAPTURE(k);
+				CHECK(req.context.count(k) == 1);
+			}
+			const int n = std::stoi(req.context.at("card_number"));
+			CHECK((n >= 1 && n <= std::stoi(req.context.at("card_count"))));
+			CHECK(std::stoi(req.context.at("current_bid")) < req.int_max);   // only asked when you can raise
+			CHECK(req.context.at("still_in").find(g.getPlayer(seat)->getFactionName()) != std::string::npos);
+			CHECK(req.context.count("card") == (seat == 0 ? 1u : 0u));
+		}
+		CHECK(bids > 0);
+	}
+}
+
 } // TEST_SUITE

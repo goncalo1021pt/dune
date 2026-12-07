@@ -88,6 +88,9 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 			}
 		}
 
+		auctionCardNumber = static_cast<int>(cardIdx) + 1;
+		auctionCardCount = static_cast<int>(auctionCards.size());
+		auctionCardName = auctionCards[cardIdx].name;
 		// Cards are auctioned face down; Atreides prescience sees each one.
 		const int atreides = ctx.playerOf("Atreides");
 		const std::string upMsg = "Card " + std::to_string(cardIdx + 1) + " of " +
@@ -196,6 +199,8 @@ int BiddingPhase::biddingRoundForCard(PhaseContext& ctx, int startingPlayerIndex
 
 		// Player decides: bid or pass
 		int newBid = currentBid;
+		auctionHighBidder = highestBidder;
+		auctionStillIn = activeBidders;
 		bool raises = askPlayerToBid(ctx, currentPlayerIndex, currentBid, newBid);
 
 		if (raises) {
@@ -268,16 +273,40 @@ bool BiddingPhase::askPlayerToBid(PhaseContext& ctx, int playerIndex, int curren
 	auto view = ctx.getBiddingView();
 	Player* player = view.players[playerIndex];
 
-	if (ctx.adapterFor(playerIndex)) {
+	if (IInteractionAdapter* adapter = ctx.adapterFor(playerIndex)) {
+		// Can't outbid: passing is the only answer, so don't ask.
+		if (player->getSpice() <= currentBid) {
+			announcePass(ctx, player);
+			return false;
+		}
 		DecisionRequest req;
 		req.kind = "int";
 		req.actor_index = playerIndex;
+		req.topic = "bidding.bid";
 		req.prompt = player->getFactionName() + "'s bid (current: " +
 			std::to_string(currentBid) + ", your spice: " +
 			std::to_string(player->getSpice()) + "). Enter amount (0 to pass): ";
 		req.int_min = 0;
 		req.int_max = player->getSpice();
-		auto resp = ctx.adapter->requestDecision(req);
+		// Everything a bidding screen shows, so it never parses the prompt.
+		FactionAbility* ability = ctx.getAbility(playerIndex);
+		std::string stillIn;
+		for (int p : auctionStillIn) {
+			stillIn += (stillIn.empty() ? "" : ",") + view.players[p]->getFactionName();
+		}
+		req.context = {
+			{"card_number", std::to_string(auctionCardNumber)},
+			{"card_count", std::to_string(auctionCardCount)},
+			{"current_bid", std::to_string(currentBid)},
+			{"high_bidder", auctionHighBidder >= 0 ? view.players[auctionHighBidder]->getFactionName() : ""},
+			{"still_in", stillIn},
+			{"spice", std::to_string(player->getSpice())},
+			{"hand", std::to_string(player->getTreacheryCards().size())},
+			{"hand_limit", std::to_string(ability ? ability->getMaxTreacheryCards() : 4)},
+		};
+		// Atreides prescience: they see the card being auctioned.
+		if (player->getFactionName() == "Atreides") req.context["card"] = auctionCardName;
+		auto resp = adapter->requestDecision(req);
 		if (!resp || !resp->valid) return false;
 
 		int bid = 0;
