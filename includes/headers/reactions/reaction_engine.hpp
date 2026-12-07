@@ -146,7 +146,8 @@ public:
 	static int applyHarkonnenKaramaHandSwap(Player& harkonnen, Player& target,
 		TreacheryDeck& deck,
 		const std::vector<int>& takeIndices,
-		const std::vector<std::string>& giveBack);
+		const std::vector<std::string>& giveBack,
+		std::vector<std::string>* takenOut = nullptr);   // the cards taken, in order
 
 	// RAII helper: enters a window for the duration of a scope. Restores
 	// the previous window state on exit so nested dispatches behave
@@ -171,6 +172,8 @@ private:
 
 	// Announces a treachery card play (TREACHERY_CARD_PLAYED): "<faction>
 	// plays <card>: <effect>". details: card, window.
+	// With privateEffect, the players in knownBy read that instead of effect.
 	void logCardPlayed(PhaseContext& ctx, ReactionWindow w, const std::string& faction,
-		const std::string& card, const std::string& effect) const;
+		const std::string& card, const std::string& effect,
+		const std::string& privateEffect = "", const std::vector<int>& knownBy = {}) const;
 };
