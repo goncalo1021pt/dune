@@ -23,18 +23,23 @@ struct GuildSourceSelection {
 	int eliteAvailable;
 };
 
-bool readIntInRange(PhaseContext& ctx, int actor, int minValue, int maxValue, int& outValue) {
+// Asks a number. `prompt` is the whole question ("How many forces to ship
+// from Arrakeen?"): the host shows nothing else, so it must say what it asks.
+bool readIntInRange(PhaseContext& ctx, int actor, int minValue, int maxValue, int& outValue,
+	const std::string& prompt, const std::string& topic = "") {
 	if (ctx.adapterFor(actor)) {
 		DecisionRequest req;
 		req.kind = "int";
 		req.actor_index = actor;
+		req.topic = topic;
 		req.int_min = minValue;
 		req.int_max = maxValue;
-		req.prompt = "Enter value (" + std::to_string(minValue) + "-" + std::to_string(maxValue) + "): ";
+		req.prompt = prompt + " (" + std::to_string(minValue) + "-" + std::to_string(maxValue) + ")";
 		auto resp = ctx.adapter->requestDecision(req);
 		if (!resp || !resp->valid) return false;
 		try { outValue = std::stoi(resp->payload_json); return true; } catch (...) { return false; }
 	}
+	if (ctx.logger) ctx.logger->logDebug(prompt + " (" + std::to_string(minValue) + "-" + std::to_string(maxValue) + "): ");
 	while (true) {
 		std::string input;
 		std::getline(std::cin >> std::ws, input);
@@ -74,7 +79,7 @@ int promptMenuChoice(PhaseContext& ctx, int actor, const std::string& title, con
 		}
 	}
 	int choice = -1;
-	if (!readIntInRange(ctx, actor, 0, static_cast<int>(options.size()), choice)) {
+	if (!readIntInRange(ctx, actor, 0, static_cast<int>(options.size()), choice, "Choose (0 to cancel)")) {
 		return -1;
 	}
 	if (choice == 0) {
@@ -106,7 +111,7 @@ bool selectGuildSource(PhaseContext& ctx, int factionIndex, const std::string& f
 		return false;
 	}
 
-	int sourceIdx = promptMenuChoice(ctx, factionIndex, failPrefix + ": choose source territory (0 to cancel)", sourceTerritories);
+	int sourceIdx = promptMenuChoice(ctx, factionIndex, failPrefix + ": choose the territory to ship from", sourceTerritories);
 	if (sourceIdx < 0) return false;
 	std::string fromTerritory = sourceTerritories[sourceIdx];
 
@@ -132,7 +137,7 @@ bool selectGuildSource(PhaseContext& ctx, int factionIndex, const std::string& f
 			int units = view.map.getUnitsInTerritorySector(fromTerritory, factionIndex, s);
 			sectorOptions.push_back("Sector " + std::to_string(s) + " (" + std::to_string(units) + " units)");
 		}
-		int sectorIdx = promptMenuChoice(ctx, factionIndex, "Choose source sector (0 to cancel):", sectorOptions);
+		int sectorIdx = promptMenuChoice(ctx, factionIndex, "Choose the sector to ship from:", sectorOptions);
 		if (sectorIdx < 0) return false;
 		fromSector = sourceSectors[sectorIdx];
 	}
@@ -154,14 +159,8 @@ bool selectUnitSplitFromSource(PhaseContext& ctx,
 	int& normalUnits,
 	int& eliteUnits) {
 	const int totalAvailable = normalAvailable + eliteAvailable;
-	if (ctx.logger) {
-		ctx.logger->logDebug("Units in source: " + std::to_string(normalAvailable) + " normal, " +
-			std::to_string(eliteAvailable) + " elite");
-		ctx.logger->logDebug(totalPrompt + " (0-" + std::to_string(totalAvailable) + "): ");
-	}
-
 	int totalUnits = 0;
-	if (!readIntInRange(ctx, actor, 0, totalAvailable, totalUnits)) {
+	if (!readIntInRange(ctx, actor, 0, totalAvailable, totalUnits, totalPrompt, "ship.count")) {
 		return false;
 	}
 	if (totalUnits == 0) {
@@ -172,11 +171,8 @@ bool selectUnitSplitFromSource(PhaseContext& ctx,
 	if (eliteAvailable > 0) {
 		int maxElite = std::min(totalUnits, eliteAvailable);
 		int minElite = std::max(0, totalUnits - normalAvailable);
-		if (ctx.logger) {
-			ctx.logger->logDebug("How many elite among these " + std::to_string(totalUnits) + "? (" +
-				std::to_string(minElite) + "-" + std::to_string(maxElite) + "): ");
-		}
-		if (!readIntInRange(ctx, actor, minElite, maxElite, eliteUnits)) {
+		if (!readIntInRange(ctx, actor, minElite, maxElite, eliteUnits,
+				"How many of these " + std::to_string(totalUnits) + " forces are elite?", "ship.elite")) {
 			return false;
 		}
 	}
@@ -394,26 +390,29 @@ bool ShipAndMovePhase::executePlayerShipment(PhaseContext& ctx, Player* player) 
 	bool isGuild = ability && ability->canCrossShip() && ability->canShipToReserves();
 
 	if (isGuild && ctx.adapterFor(player->getFactionIndex())) {
-		if (ctx.logger) {
-			ctx.logger->logDebug("Shipment type:");
-			ctx.logger->logDebug("  0. Skip");
-			ctx.logger->logDebug("  1. Normal shipment (reserve -> Dune)");
-			ctx.logger->logDebug("  2. Guild cross-shipment (territory -> territory)");
-			ctx.logger->logDebug("  3. Guild return shipment (territory -> reserves)");
-			ctx.logger->logDebug("Choose shipment type (0-3): ");
-		}
-
-		int shipmentType = -1;
-		readIntInRange(ctx, player->getFactionIndex(), 0, 3, shipmentType);
-
-		if (shipmentType == 0) {
+		// The Guild ships three ways; skipping is "none".
+		static const std::vector<std::string> kShipmentTypes = {
+			"Normal shipment (from reserves to Dune)",
+			"Cross-ship (from one territory to another)",
+			"Ship back to reserves (from a territory)",
+		};
+		DecisionRequest req;
+		req.kind = "select";
+		req.actor_index = player->getFactionIndex();
+		req.topic = "ship.type";
+		req.prompt = "Spacing Guild, how do you want to ship this turn?";
+		req.options = kShipmentTypes;
+		req.allow_none = true;
+		auto resp = ctx.adapterFor(player->getFactionIndex())->requestDecision(req);
+		const std::string pick = (resp && resp->valid) ? resp->payload_json : "";
+		if (pick.empty()) {
 			if (ctx.logger) ctx.logger->logDebug("Shipment: Skipped");
 			return false;
 		}
-		if (shipmentType == 2) {
+		if (pick == kShipmentTypes[1]) {
 			return executeGuildCrossShipment(ctx, player);
 		}
-		if (shipmentType == 3) {
+		if (pick == kShipmentTypes[2]) {
 			return executeGuildReturnToReserveShipment(ctx, player);
 		}
 	}
@@ -472,7 +471,7 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 	int normalUnits = 0;
 	int eliteUnits = 0;
 	if (!selectUnitSplitFromSource(ctx, factionIndex, source.normalAvailable, source.eliteAvailable,
-		"How many units to ship?", normalUnits, eliteUnits)) {
+		"How many forces to ship from " + source.territory + "?", normalUnits, eliteUnits)) {
 		return false;
 	}
 	int totalUnits = normalUnits + eliteUnits;
@@ -489,7 +488,7 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 		return false;
 	}
 
-	int destIdx = promptMenuChoice(ctx, factionIndex, "Choose destination territory (0 to cancel):", destinationTerritories);
+	int destIdx = promptMenuChoice(ctx, factionIndex, "Cross-ship: choose the territory to ship to", destinationTerritories);
 	if (destIdx < 0) return false;
 	std::string toTerritory = destinationTerritories[destIdx];
 
@@ -513,7 +512,7 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 		for (int s : safeDestSectors) {
 			sectorOptions.push_back("Sector " + std::to_string(s));
 		}
-		int sectorIdx = promptMenuChoice(ctx, factionIndex, "Choose destination sector (0 to cancel):", sectorOptions);
+		int sectorIdx = promptMenuChoice(ctx, factionIndex, "Cross-ship: choose the sector to ship to", sectorOptions);
 		if (sectorIdx < 0) return false;
 		toSector = safeDestSectors[sectorIdx];
 	}
@@ -545,7 +544,7 @@ bool ShipAndMovePhase::executeGuildReturnToReserveShipment(PhaseContext& ctx, Pl
 	int normalUnits = 0;
 	int eliteUnits = 0;
 	if (!selectUnitSplitFromSource(ctx, factionIndex, source.normalAvailable, source.eliteAvailable,
-		"How many units to ship to reserves?", normalUnits, eliteUnits)) {
+		"How many forces to ship from " + source.territory + " back to reserves?", normalUnits, eliteUnits)) {
 		return false;
 	}
 	int totalUnits = normalUnits + eliteUnits;
