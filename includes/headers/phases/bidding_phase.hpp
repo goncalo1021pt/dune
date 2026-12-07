@@ -22,6 +22,9 @@
  */
 class BiddingPhase : public Phase {
 private:
+	// The price of the card biddingRoundForCard() last awarded.
+	int lastWinningBid = 0;
+
 	/**
 	 * Run one card's auction from start to finish
 	 * Returns the player index of the winner, or -1 if all players passed

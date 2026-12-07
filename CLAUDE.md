@@ -84,6 +84,10 @@ Same `(seed, decision trace)` → byte-identical event stream. Tested in [tests/
 - **No `std::random_device`, no `chrono::now()`, no `getpid()`** in the engine path.
 - **No reliance on `unordered_map` iteration order** crossing into observable behavior. If you need stable order, mirror what `GameEventBus` does (parallel `vector` of keys).
 
+### Game log (#85)
+
+Anything a player at the table would see goes out as an event through **`ctx.announce(type, message, faction, territory, details)`**: bids, passes, shipments, card plays, worms. The message is a full sentence naming the acting faction ("Emperor bids 7"); the UI shows it as is. **`logDebug` is engine tracing only**: it never reaches the players and may hold secrets (AI reasoning, plans before the reveal, cards dealt face down), so never use it for something players should see, and never put a secret in an event (auction wins don't name the card). `tests/action_log_test.cpp` checks this.
+
 ### Faction abilities
 
 Each of the 6 factions has its own `FactionAbility` subclass (`srcs/factions/`). Ability hooks fire from phase code (e.g. `getShipmentCost`, `onBattleWon`, `onWormHitsTerritory`, `onOtherFactionPaidForCard`). Discrete-trigger abilities are wrapped by `ReactionEngine::dispatchKaramaBlock` so opponents can spend Karama to cancel them. **Faction comparison in the codebase uses `getFactionName() == "Atreides"` strings** in ~22 places — flagged as tech debt; a `faction` enum would be safer but the refactor isn't done yet.

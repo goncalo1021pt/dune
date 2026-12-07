@@ -40,7 +40,8 @@ void SpiceCollectionPhase::addCitySpiceProduction(PhaseContext::SpiceCollectionV
 				
 				if (ctx.logger) {
 					Event e(EventType::SPICE_COLLECTED,
-						"collects " + std::to_string(tax) + " spice tax from " + cities[i],
+						view.players[unitStack.factionOwner]->getFactionName() + " collects " + std::to_string(tax) +
+							" spice in taxes from " + cities[i],
 						ctx.turnNumber, "SPICE_COLLECTION");
 					e.playerFaction = view.players[unitStack.factionOwner]->getFactionName();
 					e.territory = cities[i];
@@ -87,10 +88,8 @@ void SpiceCollectionPhase::collectSpiceFromTerritories(PhaseContext::SpiceCollec
 				view.players[unitStack.factionOwner]->addSpice(spiceCollected);
 
 				if (ctx.logger) {
-					std::string unitDesc = "(" + std::to_string(unitStack.normal_units) + " normal + " 
-						+ std::to_string(unitStack.elite_units) + " elite)";
-					std::string fullMessage = unitDesc + " collects " + std::to_string(spiceCollected)
-						+ " spice from " + territory.name
+					std::string fullMessage = view.players[unitStack.factionOwner]->getFactionName() +
+						" collects " + std::to_string(spiceCollected) + " spice from " + territory.name
 						+ (spiceCollected < requestedSpice
 							? " [only " + std::to_string(availableBeforeCollection) + " available]"
 							: "");

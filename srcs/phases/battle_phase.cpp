@@ -477,19 +477,18 @@ BeneVoiceState prepareBeneVoiceForBattle(PhaseContext& ctx, int attackerIdx, int
 		case 13: case 14: voice.target = BeneVoiceTarget::CHEAP_HERO; break;
 	}
 
+	const std::string command = std::string(voice.demandPlay ? "play a " : "not play a ") +
+		beneVoiceTargetToString(voice.target);
 	if (!canComplyWithBeneVoice(targetPlayer, voice) && voice.demandPlay) {
-		if (ctx.logger) {
-			ctx.logger->logDebug("[Bene Voice] Opponent cannot comply with command \"PLAY " +
-				beneVoiceTargetToString(voice.target) + "\" and may play freely.");
-		}
+		ctx.announce(EventType::FACTION_ABILITY_USED,
+			"Bene Gesserit use the Voice: " + targetPlayer->getFactionName() + " must " + command +
+				", but can't, so may play freely",
+			"Bene Gesserit");
 		voice.active = false;
 		return voice;
 	}
-
-	if (ctx.logger) {
-		ctx.logger->logDebug("[Bene Voice] Command issued: " + std::string(voice.demandPlay ? "PLAY " : "DON'T PLAY ") +
-			beneVoiceTargetToString(voice.target));
-	}
+	ctx.announce(EventType::FACTION_ABILITY_USED,
+		"Bene Gesserit use the Voice: " + targetPlayer->getFactionName() + " must " + command, "Bene Gesserit");
 
 	(void)benePlayer;
 	return voice;
@@ -559,9 +558,10 @@ AtreidesPeekState prepareAtreidesPeekForBattle(PhaseContext& ctx, int attackerId
 	state.opponentIdx = oppIdx;
 	state.element = askAtreidesWhichElementToPeek(ctx, atrPlayer, oppPlayer);
 
-	if (ctx.logger) {
-		ctx.logger->logDebug("[Atreides Prescience] Locked question: " + battleElementToString(state.element));
-	}
+	// The question is public; the answer only Atreides sees.
+	ctx.announce(EventType::FACTION_ABILITY_USED,
+		"Atreides use prescience to see " + oppPlayer->getFactionName() + "'s " + battleElementToString(state.element),
+		"Atreides");
 
 	return state;
 }
@@ -1065,8 +1065,19 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 			auto [n, el] = view.map.getCombatUnitBreakdown(territoryName, idx);
 			return calculateUnitStrength(units, n, el, eliteStrength);
 		};
+		auto planText = [&](const std::string& faction, const BattleLeaderChoice& leader,
+				const std::string& weapon, const std::string& defense, int dial) {
+			std::string t = faction + ": " + leader.leaderName;
+			if (!leader.usedCheapHero) t += " (" + std::to_string(leader.leaderPower) + ")";
+			t += ", " + (weapon.empty() ? std::string("no weapon") : weapon);
+			t += ", " + (defense.empty() ? std::string("no defense") : defense);
+			return t + ", dial " + std::to_string(dial);
+		};
+		const int aDial = dialStrength(attackerIdx, wheelValue, attackerEliteStrength);
+		const int dDial = dialStrength(defenderIdx, defWheelValue, defenderEliteStrength);
 		Event e(EventType::BATTLE_PLANS_REVEALED,
-			"Battle plans revealed in " + territoryName,
+			planText(attackerFaction, attackerChoice, attackerWeapon, attackerDefense, aDial) + "  vs  " +
+				planText(defenderFaction, defenderChoice, defenderWeapon, defenderDefense, dDial),
 			ctx.turnNumber, "BATTLE");
 		e.territory = territoryName;
 		e.details = {
@@ -1076,14 +1087,25 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 			{"attacker_leader_power", std::to_string(attackerChoice.leaderPower)},
 			{"attacker_weapon", attackerWeapon},
 			{"attacker_defense", attackerDefense},
-			{"attacker_dial", std::to_string(dialStrength(attackerIdx, wheelValue, attackerEliteStrength))},
+			{"attacker_dial", std::to_string(aDial)},
 			{"defender_leader", defenderChoice.leaderName},
 			{"defender_leader_power", std::to_string(defenderChoice.leaderPower)},
 			{"defender_weapon", defenderWeapon},
 			{"defender_defense", defenderDefense},
-			{"defender_dial", std::to_string(dialStrength(defenderIdx, defWheelValue, defenderEliteStrength))},
+			{"defender_dial", std::to_string(dDial)},
 		};
 		ctx.logger->logEvent(e);
+	}
+	// Every treachery card in the plans counts as played (#58). The log
+	// already shows them in the plans line; these are for stats.
+	for (const auto& [faction, card] : std::vector<std::pair<std::string, std::string>>{
+			{attackerFaction, attackerChoice.usedCheapHero ? "Cheap Hero" : ""},
+			{attackerFaction, attackerWeapon}, {attackerFaction, attackerDefense},
+			{defenderFaction, defenderChoice.usedCheapHero ? "Cheap Hero" : ""},
+			{defenderFaction, defenderWeapon}, {defenderFaction, defenderDefense}}) {
+		if (card.empty()) continue;
+		ctx.announce(EventType::TREACHERY_CARD_PLAYED, faction + " plays " + card + " in battle", faction,
+			territoryName, {{"card", card}, {"window", "BattlePlan"}});
 	}
 
 	// --- Traitors (#77) ------------------------------------------------------
@@ -1338,12 +1360,10 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 
 			if (!keep) {
 				winner->removeTreacheryCard(cardName);
-				if (ctx.logger) {
-					ctx.logger->logDebug(winner->getFactionName() + " discards \"" + cardName + "\".");
-				}
-			} else if (ctx.logger) {
-				ctx.logger->logDebug(winner->getFactionName() + " keeps \"" + cardName + "\".");
 			}
+			ctx.announce(EventType::BATTLE_RESOLVED,
+				winner->getFactionName() + (keep ? " keeps " : " discards ") + cardName,
+				winner->getFactionName(), territoryName);
 		};
 
 		if (winnerIdx == attackerIdx) {
@@ -1375,10 +1395,9 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 		if (spiceAward <= 0) return;
 
 		winner->addSpice(spiceAward);
-		if (ctx.logger) {
-			ctx.logger->logDebug("Battle reward: " + winner->getFactionName() +
-				" gains " + std::to_string(spiceAward) + " spice for dead leader(s) in this battle.");
-		}
+		ctx.announce(EventType::SPICE_COLLECTED,
+			winner->getFactionName() + " collects " + std::to_string(spiceAward) + " spice for the dead leaders",
+			winner->getFactionName(), territoryName);
 	};
 
 	int winnerIdx = attackerIdx;
@@ -1466,9 +1485,11 @@ void BattlePhase::applyBattleOutcome(PhaseContext& ctx, const BattleOutcomeInput
 		Player* winner = view.players[input.winnerIdx];
 		Player* loser = view.players[input.loserIdx];
 		Player* attacker = view.players[input.attackerIdx];
+		const std::string score = " (" + std::to_string(input.attackerValue) + " to " +
+			std::to_string(input.defenderValue) + ")";
 		std::string msg = input.isTie
-			? ("Tie in " + input.territoryName + ": " + attacker->getFactionName() + " wins")
-			: (winner->getFactionName() + " defeats " + loser->getFactionName() + " in " + input.territoryName);
+			? ("Tie in " + input.territoryName + score + ": " + attacker->getFactionName() + " wins as the attacker")
+			: (winner->getFactionName() + " defeats " + loser->getFactionName() + " in " + input.territoryName + score);
 		Event e(EventType::BATTLE_RESOLVED, msg, ctx.turnNumber, "BATTLE");
 		e.playerFaction = winner->getFactionName();
 		e.territory = input.territoryName;

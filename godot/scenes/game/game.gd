@@ -23,7 +23,7 @@ const DuneSkin := preload("res://scripts/dune_skin.gd")
 
 const DEFAULT_CONFIG := {"seed": 42, "players": 6, "mode": "play", "faction": 0, "preview": false}
 const FACTIONS := ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"]
-const LOG_LINES := 200
+const LOG_LINES := 600
 ## Events the battle screen follows.
 const BATTLE_EVENTS := ["BATTLE_STARTED", "BATTLE_PLANS_REVEALED", "TRAITOR_REVEALED", "BATTLE_RESOLVED"]
 
@@ -314,19 +314,32 @@ func _drain_events() -> void:
 				"message": str(ev.get("message", "")),
 				"turn": int(ev.get("turn", 0)),
 			}
-		_log_lines.append(_format_event(ev))
+		var line := _format_event(ev)
+		if not line.is_empty():
+			_log_lines.append(line)
 	while _log_lines.size() > LOG_LINES:
 		_log_lines.pop_front()
 	_log.text = "\n".join(_log_lines)
 
+## One log line per event, or "" to leave it out. Engine messages are full
+## sentences (tests/action_log_test.cpp); the acting faction's name is
+## highlighted where the sentence starts with it.
 static func _format_event(ev: Dictionary) -> String:
-	var faction := str(ev.get("player_faction", ""))
-	var who := "" if faction.is_empty() else "[color=#d9a75b]%s[/color] " % faction
+	var type := str(ev.get("type", ""))
 	var msg := str(ev.get("message", ""))
-	if str(ev.get("type", "")) == "TRAITOR_REVEALED":
+	if type == "TURN_STARTED":
+		return "\n[color=#d9a75b][b]— %s —[/b][/color]" % msg
+	# Battle cards are already in the BATTLE_PLANS_REVEALED line.
+	if type == "TREACHERY_CARD_PLAYED" and str(ev.get("details", {}).get("window", "")) == "BattlePlan":
+		return ""
+	msg = msg.replace("[", "[lb]")   # engine text is plain, not BBCode
+	var faction := str(ev.get("player_faction", ""))
+	if not faction.is_empty() and msg.begins_with(faction):
+		msg = "[color=#d9a75b]%s[/color]%s" % [faction, msg.substr(faction.length())]
+	if type == "TRAITOR_REVEALED":
 		msg = "[color=#e0664a][b]%s[/b][/color]" % msg   # stands out in the log
-	return "[color=#8f8778]T%s %s[/color]  %s%s" % [
-		str(ev.get("turn", "?")), str(ev.get("phase", "")).capitalize(), who, msg]
+	var phase := str(ev.get("phase", "")).capitalize()
+	return "[color=#8f8778]T%d %s[/color]  %s" % [int(ev.get("turn", 0)), phase, msg]
 
 func _refresh_snapshot() -> void:
 	if _session == null:

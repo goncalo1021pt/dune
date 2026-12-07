@@ -31,6 +31,13 @@ const char* eventTypeName(int ordinal) {
 		case EventType::BATTLE_WINNER_DETERMINED:       return "BATTLE_WINNER_DETERMINED";
 		case EventType::TRAITOR_REVEALED:               return "TRAITOR_REVEALED";
 		case EventType::BATTLE_PLANS_REVEALED:          return "BATTLE_PLANS_REVEALED";
+		case EventType::PLAYER_PASSED:                 return "PLAYER_PASSED";
+		case EventType::CARD_WON:                      return "CARD_WON";
+		case EventType::TREACHERY_CARD_PLAYED:         return "TREACHERY_CARD_PLAYED";
+		case EventType::FORCES_PLACED:                 return "FORCES_PLACED";
+		case EventType::FORCES_REVIVED:                return "FORCES_REVIVED";
+		case EventType::WORM_APPEARED:                 return "WORM_APPEARED";
+		case EventType::FACTION_ABILITY_USED:          return "FACTION_ABILITY_USED";
 		case EventType::SPICE_COLLECTED:                return "SPICE_COLLECTED";
 		case EventType::SPICE_BLOWN:                    return "SPICE_BLOWN";
 		case EventType::SPICE_SPENT:                    return "SPICE_SPENT";

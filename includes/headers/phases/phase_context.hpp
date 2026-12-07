@@ -1,8 +1,10 @@
 #pragma once
 
+#include <map>
 #include <vector>
 #include <memory>
 #include <random>
+#include <string>
 #include "settings.hpp"
 
 // Forward declarations
@@ -16,11 +18,17 @@ class FactionAbility;
 class IInteractionAdapter;
 class ReactionEngine;
 enum class gamePhase : int;
+enum class EventType;
 
 /**
  * PhaseContext: Dependency injection container for all game state
  * that phases need to execute. Reduces coupling and clarifies phase contracts.
  */
+// "1 force", "3 forces": counts in player-facing messages.
+inline std::string countOf(int n, const std::string& singular, const std::string& plural) {
+	return std::to_string(n) + " " + (n == 1 ? singular : plural);
+}
+
 struct PhaseContext {
 	// Turn and phase state
 	int& turnNumber;
@@ -91,6 +99,14 @@ struct PhaseContext {
 
 	// Event logging
 	EventLogger* logger;
+
+	// Tells the players about something that happened: an event in the
+	// game log, tagged with the current turn and phase. Use it for anything
+	// a player at the table would see (bids, passes, shipments, card plays).
+	// logDebug is engine tracing only: it never reaches the players and may
+	// contain secrets (AI reasoning, hidden plans, cards dealt face down).
+	void announce(EventType type, const std::string& message, const std::string& faction = "",
+		const std::string& territory = "", const std::map<std::string, std::string>& details = {}) const;
 
 	// Game state
 	bool gameEnded;

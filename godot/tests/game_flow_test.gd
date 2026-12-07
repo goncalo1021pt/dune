@@ -122,6 +122,17 @@ func _test() -> Variant:
 	_check(done, "a you-vs-AI game reaches game over (%d decisions)" % game.decisions_made)
 	_check(game.decisions_made > 0, "you were asked decisions (%d)" % game.decisions_made)
 	_check(not_yours[0] == 0, "every decision was yours (%d were not)" % not_yours[0])
+	# The log shows everyone's actions (#85), not just yours.
+	var log_text: String = game._log.get_parsed_text()
+	_check(log_text.contains(" bids ") and log_text.contains(" passes"), "the log shows every bid and pass")
+	_check(log_text.contains("— Turn 2 —"), "turns are marked in the log")
+	_check(not log_text.contains("Fremen Fremen"), "faction names aren't doubled")
+	var Game := load("res://scenes/game/game.gd")
+	_check(Game._format_event({"type": "BID_PLACED", "turn": 3.0, "phase": "BIDDING", "player_faction": "Emperor",
+		"message": "Emperor bids 4"}) == "[color=#8f8778]T3 Bidding[/color]  [color=#d9a75b]Emperor[/color] bids 4",
+		"a log line: turn, phase, highlighted faction")
+	_check(Game._format_event({"type": "TREACHERY_CARD_PLAYED", "details": {"window": "BattlePlan"}}) == "",
+		"battle cards aren't repeated after the plans line")
 	var seats: Array = game._snapshot.get("players", []).map(func(p): return bool(p.get("human", false)))
 	_check(seats == [false, false, true, false, false, false], "the snapshot marks only your seat human (%s)" % [seats])
 	var rp: Dictionary = game.results_params()

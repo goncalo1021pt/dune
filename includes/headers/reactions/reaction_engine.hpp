@@ -169,7 +169,8 @@ public:
 private:
 	ReactionWindow currentWindow_ = ReactionWindow::None;
 
-	// Logs REACTION_WINDOW_OPENED through ctx.logger when set.
-	void logWindowOpen(PhaseContext& ctx, ReactionWindow w,
-		const std::string& detail) const;
+	// Announces a treachery card play (TREACHERY_CARD_PLAYED): "<faction>
+	// plays <card>: <effect>". details: card, window.
+	void logCardPlayed(PhaseContext& ctx, ReactionWindow w, const std::string& faction,
+		const std::string& card, const std::string& effect) const;
 };

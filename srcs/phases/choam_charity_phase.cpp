@@ -26,7 +26,7 @@ void ChoamCharityPhase::execute(PhaseContext& ctx) {
 			
 			if (ctx.logger) {
 				Event e(EventType::SPICE_CHARITY, 
-					std::string("receives ") + std::to_string(charityAmount) + " spice from CHOAM",
+					view.players[i]->getFactionName() + " receives " + std::to_string(charityAmount) + " spice in CHOAM Charity",
 					ctx.turnNumber, "CHOAM_CHARITY");
 				e.playerFaction = view.players[i]->getFactionName();
 				e.spiceValue = charityAmount;

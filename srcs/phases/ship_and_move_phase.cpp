@@ -293,8 +293,9 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 
 	auto logPasses = [&]() {
 		for (int playerIndex : view.turnOrder) {
-			if (!didAny[playerIndex] && ctx.logger) {
-				ctx.logger->logDebug(view.players[playerIndex]->getFactionName() + " passes (no actions taken)");
+			if (!didAny[playerIndex]) {
+				const std::string f = view.players[playerIndex]->getFactionName();
+				ctx.announce(EventType::PLAYER_PASSED, f + " neither ships nor moves", f);
 			}
 		}
 	};
@@ -521,11 +522,10 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 	view.map.removeUnitsFromTerritorySector(source.territory, factionIndex, normalUnits, eliteUnits, source.sector);
 	view.map.addUnitsToTerritory(toTerritory, factionIndex, normalUnits, eliteUnits, toSector);
 
-	if (ctx.logger) {
-		ctx.logger->logDebug("Guild cross-shipment: " + std::to_string(totalUnits) + " units " +
-			source.territory + "(s" + std::to_string(source.sector) + ") -> " +
-			toTerritory + "(s" + std::to_string(toSector) + ")");
-	}
+	ctx.announce(EventType::UNITS_SHIPPED,
+		player->getFactionName() + " ships " + countOf(totalUnits, "force", "forces") + " from " + source.territory +
+			" to " + toTerritory,
+		player->getFactionName(), toTerritory);
 
 	return true;
 }
@@ -556,10 +556,10 @@ bool ShipAndMovePhase::executeGuildReturnToReserveShipment(PhaseContext& ctx, Pl
 	player->recallUnits(normalUnits);
 	player->recallEliteUnits(eliteUnits);
 
-	if (ctx.logger) {
-		ctx.logger->logDebug("Guild return shipment: " + std::to_string(totalUnits) + " units from " +
-			source.territory + "(s" + std::to_string(source.sector) + ") -> reserves");
-	}
+	ctx.announce(EventType::UNITS_SHIPPED,
+		player->getFactionName() + " ships " + countOf(totalUnits, "force", "forces") + " from " + source.territory +
+			" back to reserves",
+		player->getFactionName(), source.territory);
 
 	return true;
 }
@@ -710,7 +710,10 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 			" for " + std::to_string(cost) + " spice");
 
 		Event e(EventType::UNITS_SHIPPED,
-			"Deployed " + std::to_string(totalUnits) + " units to " + territoryName,
+			player->getFactionName() + " ships " +
+				(asAdvisor ? countOf(totalUnits, "advisor", "advisors") : countOf(totalUnits, "force", "forces")) +
+				" to " + territoryName +
+				(cost > 0 ? " for " + std::to_string(cost) + " spice" : ""),
 			ctx.turnNumber, "SHIP_AND_MOVE");
 		e.playerFaction = player->getFactionName();
 		e.territory     = territoryName;
@@ -1042,8 +1045,8 @@ bool ShipAndMovePhase::moveUnits(PhaseContext& ctx, int factionIndex,
 			" → " + toTerritory + "(s" + std::to_string(toSector) + ")");
 		
 		Event e(EventType::UNITS_MOVED,
-			"Moved " + std::to_string(totalUnits) +
-			" units from " + fromTerritory + " to " + toTerritory,
+			view.players[factionIndex]->getFactionName() + " moves " + countOf(totalUnits, "force", "forces") +
+			" from " + fromTerritory + " to " + toTerritory,
 			ctx.turnNumber, "SHIP_AND_MOVE");
 		e.playerFaction = view.players[factionIndex]->getFactionName();
 		e.territory     = toTerritory;

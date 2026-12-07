@@ -34,9 +34,9 @@ void EmperorAbility::onOtherFactionPaidForCard(PhaseContext& ctx, int payingFact
 	ctx.players[emperorIndex]->addSpice(amount);
 	
 	if (ctx.logger) {
-		Event e(EventType::BID_PLACED,
-			"[Emperor] Intercepts " + std::to_string(amount) + " spice from " + 
-			ctx.players[payingFactionIndex]->getFactionName() + "'s bid",
+		Event e(EventType::SPICE_COLLECTED,
+			"Emperor collects the " + std::to_string(amount) + " spice " +
+			ctx.players[payingFactionIndex]->getFactionName() + " paid",
 			ctx.turnNumber, "BIDDING");
 		e.playerFaction = "Emperor";
 		e.spiceValue = amount;
