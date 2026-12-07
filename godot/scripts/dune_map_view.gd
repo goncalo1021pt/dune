@@ -23,6 +23,8 @@ class_name DuneMapView
 signal territory_clicked(territory_name: String)
 ## A click on one of the sectors offered by set_sector_choices().
 signal sector_clicked(sector: int)
+## A right-click on the board: "back to the previous question".
+signal back_requested
 
 # preload() so the classes are available during const-init (class_name lookup
 # is resolved later in the compile pass and breaks the constants below).
@@ -82,6 +84,8 @@ func _gui_input(event: InputEvent) -> void:
 		_hover_sector = _sector_under(event.position)
 		mouse_default_cursor_shape = CURSOR_POINTING_HAND if _hover_is_choice() else CURSOR_ARROW
 		queue_redraw()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		back_requested.emit()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if not sector_choices.is_empty():
 			var s := _sector_under(event.position)

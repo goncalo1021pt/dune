@@ -18,6 +18,10 @@ class_name DuneDecisionPanel
 
 signal submitted(value: String)
 
+## The answer that goes back to the previous question (kDecisionBack in the
+## engine), legal when the request has allow_back.
+const BACK := "<back>"
+
 const PROMPT_FONT_SIZE := 20
 ## Option buttons shown before the list scrolls.
 const OPTIONS_VISIBLE := 7
@@ -43,6 +47,8 @@ var faction_names: Array = []
 @onready var _select_skip: Button = Button.new()
 
 var _kind: String = ""
+var _allow_back := false
+@onready var _back: Button = Button.new()
 
 func _ready() -> void:
 	visible = false
@@ -123,9 +129,19 @@ func _ready() -> void:
 	_select_row.add_child(_select_skip)
 	_vbox.add_child(_select_row)
 
+	# Back: re-ask the previous question of a shipment or movement.
+	_back.text = "← Back"
+	_back.tooltip_text = "Back to the previous question (right-click the board, or Backspace)"
+	_back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_back.custom_minimum_size = Vector2(120, 40)
+	_back.pressed.connect(go_back)
+	_vbox.add_child(_back)
+	_vbox.move_child(_back, _hint.get_index() + 1)   # right under the question
+
 	_yn_row.visible = false
 	_int_row.visible = false
 	_select_row.visible = false
+	_back.visible = false
 
 # Pass the parsed DecisionRequest JSON dictionary.
 func show_decision(req: Dictionary) -> void:
@@ -139,6 +155,8 @@ func show_decision(req: Dictionary) -> void:
 		_actor.text = "Decision for player %d" % actor_idx
 	_prompt.text = str(req.get("prompt", "")) if _kind != "" else "(no pending decision)"
 
+	_allow_back = bool(req.get("allow_back", false))
+	_back.visible = _allow_back
 	_yn_row.visible = (_kind == "yn")
 	_int_row.visible = (_kind == "int")
 	_select_row.visible = (_kind == "select")
@@ -175,6 +193,15 @@ func hide_decision() -> void:
 	_kind = ""
 	set_hint("")
 
+## Whether the pending question can go back to the previous one.
+func can_go_back() -> bool:
+	return visible and _allow_back and not _kind.is_empty()
+
+## Goes back to the previous question, when that's allowed.
+func go_back() -> void:
+	if can_go_back():
+		_emit(BACK)
+
 ## A line under the prompt, e.g. telling the player they can answer on the
 ## board. Empty hides it.
 func set_hint(text: String) -> void:
@@ -205,6 +232,10 @@ func press_primary() -> void:
 				_emit("")
 
 func _unhandled_input(event: InputEvent) -> void:
+	if can_go_back() and event is InputEventKey and event.pressed and event.keycode == KEY_BACKSPACE:
+		get_viewport().set_input_as_handled()
+		go_back()
+		return
 	# Enter submits a number.
 	if visible and _kind == "int" and event.is_action_pressed("ui_accept") and not _int_submit.disabled:
 		get_viewport().set_input_as_handled()
