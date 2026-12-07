@@ -13,6 +13,7 @@ std::string requestToJson(const DecisionRequest& req) {
 		{"kind",           req.kind},
 		{"actor_index",    req.actor_index},
 		{"topic",          req.topic},
+		{"context",        req.context},
 		{"prompt",         req.prompt},
 		{"options",        req.options},
 		{"allow_none",     req.allow_none},

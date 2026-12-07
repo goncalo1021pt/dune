@@ -213,6 +213,7 @@ response.
   "kind":           <string>,    // "yn" | "int" | "select"  (primitive only since PR 4c)
   "actor_index":    <int>,       // 0..5; -1 if not actor-specific
   "topic":          <string>,    // what is asked, for a dedicated UI; "" if none (see below)
+  "context":        {<string>: <string>, ...},  // facts about the question, per topic (see below)
   "prompt":         <string>,
   "options":        [<string>, ...],   // populated for "select"
   "allow_none":     <bool>,            // for "select"; true means empty value is legal
@@ -244,6 +245,17 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `battle.casualties` | int | how many elite forces survive |
 | `battle.voice` / `battle.voice_command` | yn / select | Bene Gesserit Voice |
 | `battle.prescience` | select | Atreides prescience: which element to see |
+| `ship.type` | select | Spacing Guild: normal shipment, cross-ship or back to reserves |
+| `ship.from` / `ship.to` | select | territory to ship from (Guild) / to. Options are territory names. `ship.to` context: `forces` (in reserve), `spice`. Only territories where one force is affordable are offered |
+| `ship.count` | int | forces to ship; `int_max` is capped by your spice. Context: `territory`, `spice` |
+| `ship.from_sector` / `ship.sector` / `move.from_sector` / `move.sector` | select | a sector; options start `"Sector <n>"`. Context: `territory` |
+| `move.from` / `move.to` | select | territory to move from / to. Context: `range` (move.from), `from` and `forces` (move.to) |
+| `move.count` | int | forces to move. Context: `from`, `to` |
+| `elite.count` | int | how many of the forces shipped or moved are elite |
+
+`context` is always present (possibly empty); every value is a string. A
+host can put a question whose options are territory names, or a sector
+question (with `context.territory`), on its board.
 
 ### Submit response (host → engine, via `dune_session_submit_decision`)
 

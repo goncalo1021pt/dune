@@ -9,7 +9,7 @@ class_name DuneDecisionPanel
 # The three primitive kinds (per snapshot_schema.md §"Decision protocol") map
 # to three concrete widget rows:
 #   yn     → Yes / No buttons        → emits "y" / "n"
-#   int    → SpinBox + Submit        → emits the decimal value as a string
+#   int    → slider + −/+, Min/Max, Submit (Enter) → emits the value as a string
 #   select → one button per option   → emits the chosen option, or "" if
 #                                       allow_none and the player skips
 #
@@ -30,8 +30,10 @@ var faction_names: Array = []
 @onready var _prompt: Label = Label.new()
 @onready var _actor: Label = Label.new()
 @onready var _yn_row: HBoxContainer = HBoxContainer.new()
-@onready var _int_row: HBoxContainer = HBoxContainer.new()
-@onready var _int_spin: SpinBox = SpinBox.new()
+@onready var _hint: Label = Label.new()
+@onready var _int_row: VBoxContainer = VBoxContainer.new()
+@onready var _int_slider: HSlider = HSlider.new()
+@onready var _int_value: Label = Label.new()
 @onready var _int_submit: Button = Button.new()
 @onready var _select_row: VBoxContainer = VBoxContainer.new()
 @onready var _select_grid: VBoxContainer = VBoxContainer.new()
@@ -55,6 +57,13 @@ func _ready() -> void:
 	_prompt.add_theme_font_size_override("font_size", PROMPT_FONT_SIZE)
 	_vbox.add_child(_prompt)
 
+	# "Click a highlighted territory on the board" when the board can answer (#55).
+	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hint.add_theme_font_size_override("font_size", 16)
+	_hint.add_theme_color_override("font_color", Color("#e8b860"))
+	_hint.visible = false
+	_vbox.add_child(_hint)
+
 	# yn row
 	var yes := Button.new()
 	yes.text = "Yes"
@@ -66,13 +75,41 @@ func _ready() -> void:
 	_yn_row.add_child(no)
 	_vbox.add_child(_yn_row)
 
-	# int row
-	_int_spin.step = 1.0
-	_int_spin.custom_minimum_size = Vector2(160, 44)
+	# int row: the value, a slider, and quick buttons. Most answers are "all"
+	# or "none", so Min / Max are one click.
+	_int_row.add_theme_constant_override("separation", 6)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	_int_value.add_theme_font_size_override("font_size", 26)
+	_int_value.custom_minimum_size.x = 56
+	_int_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top.add_child(_int_value)
+	_int_slider.step = 1.0
+	_int_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_int_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_int_slider.custom_minimum_size.y = 32
+	_int_slider.value_changed.connect(func(v): _int_value.text = str(int(v)))
+	top.add_child(_int_slider)
+	_int_row.add_child(top)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 6)
+	for spec in [["Min", "min"], ["−", -1], ["+", 1], ["Max", "max"]]:
+		var b := Button.new()
+		b.text = spec[0]
+		b.custom_minimum_size = Vector2(64, 40)
+		var what = spec[1]
+		b.pressed.connect(func():
+			if what is String:
+				_int_slider.value = _int_slider.min_value if what == "min" else _int_slider.max_value
+			else:
+				_int_slider.value += what)
+		buttons.add_child(b)
 	_int_submit.text = "Submit"
-	_int_submit.pressed.connect(func(): _emit(str(int(_int_spin.value))))
-	_int_row.add_child(_int_spin)
-	_int_row.add_child(_int_submit)
+	_int_submit.custom_minimum_size = Vector2(120, 40)
+	_int_submit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_int_submit.pressed.connect(func(): _emit(str(int(_int_slider.value))))
+	buttons.add_child(_int_submit)
+	_int_row.add_child(buttons)
 	_vbox.add_child(_int_row)
 
 	# select row (header + option list + skip)
@@ -109,10 +146,14 @@ func show_decision(req: Dictionary) -> void:
 	if _kind == "int":
 		var lo := int(req.get("int_min", 0))
 		var hi := int(req.get("int_max", 0))
-		_int_spin.min_value = lo
-		_int_spin.max_value = hi
-		_int_spin.value = lo
+		_int_slider.min_value = lo
+		_int_slider.max_value = maxi(hi, lo)
+		# "How many forces?" defaults to all of them; other numbers to the minimum.
+		var topic := str(req.get("topic", ""))
+		_int_slider.value = hi if topic in ["ship.count", "move.count"] else lo
+		_int_value.text = str(int(_int_slider.value))
 		_int_submit.disabled = (hi < lo)
+		_int_slider.grab_focus.call_deferred()
 	elif _kind == "select":
 		_clear_select_grid()
 		var options: Array = req.get("options", [])
@@ -132,6 +173,42 @@ func show_decision(req: Dictionary) -> void:
 func hide_decision() -> void:
 	visible = false
 	_kind = ""
+	set_hint("")
+
+## A line under the prompt, e.g. telling the player they can answer on the
+## board. Empty hides it.
+func set_hint(text: String) -> void:
+	_hint.text = text
+	_hint.visible = not text.is_empty()
+
+## Answers the pending question with `value` (e.g. a territory clicked on the
+## board). Ignored when nothing is asked.
+func submit(value: String) -> void:
+	if visible and not _kind.is_empty():
+		_emit(value)
+
+## The main answer (Enter / tests): Yes, Submit, or the first option.
+func press_primary() -> void:
+	if not visible:
+		return
+	match _kind:
+		"yn":
+			_emit("y")
+		"int":
+			if not _int_submit.disabled:
+				_int_submit.pressed.emit()
+		"select":
+			var first := _select_grid.get_children().filter(func(b): return not b.is_queued_for_deletion())
+			if not first.is_empty():
+				first[0].pressed.emit()
+			elif _select_skip.visible:
+				_emit("")
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Enter submits a number.
+	if visible and _kind == "int" and event.is_action_pressed("ui_accept") and not _int_submit.disabled:
+		get_viewport().set_input_as_handled()
+		_int_submit.pressed.emit()
 
 func _clear_select_grid() -> void:
 	for c in _select_grid.get_children():

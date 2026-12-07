@@ -21,6 +21,8 @@ class_name DuneMapView
 # clicking emits `territory_clicked`.
 
 signal territory_clicked(territory_name: String)
+## A click on one of the sectors offered by set_sector_choices().
+signal sector_clicked(sector: int)
 
 # preload() so the classes are available during const-init (class_name lookup
 # is resolved later in the compile pass and breaks the constants below).
@@ -54,6 +56,14 @@ var _skin_offset: Vector2 = Vector2.ZERO
 var _hover_territory: String = ""
 var _mouse_pos: Vector2 = Vector2.ZERO
 
+# The pending question's answers on the board (#55): territories to click,
+# or sectors of one territory. Highlighted, and only they react to clicks.
+var choices: Array = []
+var sector_choices: Array = []
+var sector_territory := ""
+var _hover_sector := -1
+
+
 func _ready() -> void:
 	_font = ThemeDB.fallback_font
 	resized.connect(_on_resized)
@@ -69,11 +79,58 @@ func _gui_input(event: InputEvent) -> void:
 		var t := _skin.territory_at(_view_to_skin(event.position))
 		if t != _hover_territory:
 			_hover_territory = t
+		_hover_sector = _sector_under(event.position)
+		mouse_default_cursor_shape = CURSOR_POINTING_HAND if _hover_is_choice() else CURSOR_ARROW
 		queue_redraw()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if not sector_choices.is_empty():
+			var s := _sector_under(event.position)
+			if s >= 0:
+				sector_clicked.emit(s)
+			return
 		var t := _skin.territory_at(_view_to_skin(event.position))
 		if not t.is_empty():
 			territory_clicked.emit(t)
+
+## Offer territories as the answers to the pending question.
+func set_choices(territories: Array) -> void:
+	choices = territories.duplicate()
+	sector_choices = []
+	sector_territory = ""
+	queue_redraw()
+
+## Offer sectors of one territory as the answers (a sector question).
+func set_sector_choices(territory_name: String, sectors: Array) -> void:
+	choices = []
+	sector_territory = territory_name
+	sector_choices = sectors.duplicate()
+	queue_redraw()
+
+func clear_choices() -> void:
+	choices = []
+	sector_choices = []
+	sector_territory = ""
+	_hover_sector = -1
+	mouse_default_cursor_shape = CURSOR_ARROW
+	queue_redraw()
+
+## Whether answers can be picked on this board (needs a skin's board art;
+## the procedural map only shows them in the side list).
+func can_pick() -> bool:
+	return _board_mode() and not _skin.territories.is_empty()
+
+# The offered sector under a view point, counted only inside the territory
+# being asked about (a wedge also crosses its neighbours).
+func _sector_under(view_pos: Vector2) -> int:
+	if sector_choices.is_empty():
+		return -1
+	var p := _view_to_skin(view_pos)
+	if _skin.territory_at(p) != sector_territory:
+		return -1
+	return _skin.sector_at(p, sector_choices)
+
+func _hover_is_choice() -> bool:
+	return (not sector_choices.is_empty() and _hover_sector >= 0) or choices.has(_hover_territory)
 
 func _on_resized() -> void:
 	_recompute_skin_transform()
@@ -114,6 +171,7 @@ func _draw() -> void:
 	if _board_mode():
 		# The board is worth showing before a game starts, too.
 		_draw_skin_background()
+		_draw_choices()
 		_draw_hover_highlight()
 		if not _snapshot.is_empty():
 			_draw_storm_overlay_board()
@@ -235,6 +293,72 @@ func _draw_hover_highlight() -> void:
 		outline.push_back(pts[0])
 		draw_polyline(outline, Color(1, 1, 1, 0.9), 2.0, true)
 
+# The pending question's answers. The board art is sand-coloured, so a
+# warm wash wouldn't show: everything that is NOT an answer is dimmed
+# instead, answers get a white outline, and the one under the mouse lights
+# up. A sector question dims all but the territory and splits it into its
+# offered sectors.
+const DIM_COLOR := Color(0.04, 0.03, 0.02, 0.5)
+
+func _draw_choices() -> void:
+	if choices.is_empty() and sector_choices.is_empty():
+		return
+	var keep: Array = choices if sector_choices.is_empty() else [sector_territory]
+	for t in _skin.territories:
+		if not keep.has(t):
+			_fill_territory(str(t), DIM_COLOR)
+	for t in choices:
+		var hot: bool = t == _hover_territory
+		if hot:
+			_fill_territory(str(t), Color(1, 1, 1, 0.22))
+		_outline_territory(str(t), Color(0, 0, 0, 0.6), 5.0)
+		_outline_territory(str(t), Color(1, 1, 1, 0.95 if hot else 0.75), 3.0 if hot else 2.0)
+	if sector_choices.is_empty():
+		return
+	var fills: Array = _skin.territory_fill_polygons(sector_territory)
+	for s in sector_choices:
+		var hot := int(s) == _hover_sector
+		var wedge := _sector_wedge(int(s))
+		for poly in fills:
+			for part in Geometry2D.intersect_polygons(poly, wedge):
+				var pts := _to_view(part)
+				if pts.size() < 3 or Geometry2D.triangulate_polygon(pts).is_empty():
+					continue
+				if hot:
+					draw_colored_polygon(pts, Color(1, 1, 1, 0.28))
+				var outline := pts.duplicate()
+				outline.push_back(pts[0])
+				draw_polyline(outline, Color(1, 1, 1, 0.95 if hot else 0.6), 2.5 if hot else 1.5, true)
+		# Sector number at the rim.
+		var mid := _skin.sector_center_angle(int(s))
+		var at := _skin_to_view(_skin.board_center + Vector2(cos(mid), sin(mid)) * _skin.board_radius * 0.93)
+		_draw_outlined_text(at, str(s), 18 if hot else 15, Color.WHITE, Color.BLACK)
+
+# A sector's wedge from the board centre, in skin space.
+func _sector_wedge(s: int) -> PackedVector2Array:
+	var mid := _skin.sector_center_angle(s)
+	var half := deg_to_rad(absf(_skin.sector_step_deg)) * 0.5
+	var pts := PackedVector2Array([_skin.board_center])
+	for i in 13:
+		var a := lerpf(mid - half, mid + half, i / 12.0)
+		pts.push_back(_skin.board_center + Vector2(cos(a), sin(a)) * _skin.board_radius * 1.02)
+	return pts
+
+func _fill_territory(terr_name: String, color: Color) -> void:
+	for poly in _skin.territory_fill_polygons(terr_name):
+		var pts := _to_view(poly)
+		if pts.size() >= 3 and not Geometry2D.triangulate_polygon(pts).is_empty():
+			draw_colored_polygon(pts, color)
+
+func _outline_territory(terr_name: String, color: Color, width: float) -> void:
+	for poly in _skin.territory_borders(terr_name):
+		var pts := _to_view(poly)
+		if pts.size() < 3:
+			continue
+		var outline := pts.duplicate()
+		outline.push_back(pts[0])
+		draw_polyline(outline, color, width, true)
+
 func _to_view(poly: PackedVector2Array) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	for p in poly:
@@ -246,6 +370,8 @@ func _draw_hover_label() -> void:
 		return
 	var fs := 15
 	var text := _hover_territory
+	if _hover_sector >= 0:
+		text = "%s · sector %d" % [sector_territory, _hover_sector]
 	var tsize := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 	var pos := _mouse_pos + Vector2(14, -10)
 	pos.x = minf(pos.x, size.x - tsize.x - 12)

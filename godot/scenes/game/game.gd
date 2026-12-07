@@ -36,6 +36,7 @@ var _snapshot: Dictionary = {}
 var _game_end: Dictionary = {}     # from the GAME_ENDED event: {winner, message, turn}
 var _log_lines: Array[String] = []
 var _battle_events: Array = []     # drained but not yet shown on the battle screen
+var _sector_options: Dictionary = {}   # sector number -> option, for a sector question on the board
 var decisions_made := 0
 ## The decision currently (or last) asked: tests check whose it was.
 var last_request: Dictionary = {}
@@ -62,6 +63,8 @@ func on_route(params: Dictionary) -> void:
 
 func _ready() -> void:
 	_menu_button.pressed.connect(pause.open)
+	map_view.territory_clicked.connect(_on_board_territory)
+	map_view.sector_clicked.connect(_on_board_sector)
 	pause.quit_requested.connect(quit_to_menu)
 	_results_button.pressed.connect(show_results)
 	_game_over.visible = false
@@ -239,7 +242,10 @@ func _run_interactive() -> void:
 		_status_label.text = ("Battle!" if in_battle else "Your move") if str(config.mode) == "play" else "Decision"
 		var panel = battle_view if in_battle else (traitor_pick if traitor_pick.handles(req) else decision_panel)
 		panel.show_decision(req)
+		if panel == decision_panel:
+			offer_on_board(req)
 		var value: String = await panel.submitted
+		map_view.clear_choices()
 		if _stop_requested or _session == null:
 			return
 		decision_panel.hide_decision()
@@ -272,6 +278,56 @@ func _is_human(faction: String) -> bool:
 		if str(p.get("faction_name", "")) == faction:
 			return bool(p.get("human", false))
 	return false
+
+# --- Answering on the board (#55) ---
+
+## Puts the pending question's answers on the board when they are places:
+## territories (ship to, move from/to, worm destinations...) or the sectors
+## of one territory. The side panel's list stays as a fallback.
+func offer_on_board(req: Dictionary) -> void:
+	map_view.clear_choices()
+	_sector_options = {}
+	if str(req.get("kind", "")) != "select":
+		return
+	var options: Array = req.get("options", [])
+	if options.is_empty():
+		return
+	var hint := ""
+	if str(req.get("topic", "")).ends_with("sector"):
+		var terr := str(req.get("context", {}).get("territory", ""))
+		for o in options:
+			var n := str(o).trim_prefix("Sector ").get_slice(" ", 0)
+			if n.is_valid_int():
+				_sector_options[int(n)] = str(o)
+		if terr.is_empty() or _sector_options.size() != options.size():
+			_sector_options = {}
+			return
+		map_view.set_sector_choices(terr, _sector_options.keys())
+		hint = "Click a highlighted sector of %s on the board, or pick it below." % terr
+	else:
+		var names := territory_names()
+		for o in options:
+			if not names.has(str(o)):
+				return   # not a question about places
+		map_view.set_choices(options)
+		hint = "Click a highlighted territory on the board, or pick it below."
+	if map_view.can_pick():
+		decision_panel.set_hint(hint)
+
+## Every territory name on the board (from the snapshot).
+func territory_names() -> Dictionary:
+	var out := {}
+	for t in _snapshot.get("map", {}).get("territories", []):
+		out[str(t.get("name", ""))] = true
+	return out
+
+func _on_board_territory(territory_name: String) -> void:
+	if map_view.choices.has(territory_name):
+		decision_panel.submit(territory_name)
+
+func _on_board_sector(sector: int) -> void:
+	if _sector_options.has(sector):
+		decision_panel.submit(_sector_options[sector])
 
 func _on_game_over() -> void:
 	decision_panel.hide_decision()

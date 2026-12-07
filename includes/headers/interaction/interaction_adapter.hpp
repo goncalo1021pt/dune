@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -19,6 +20,11 @@ struct DecisionRequest {
 	// dedicated control instead of a generic prompt (e.g. "battle.leader",
 	// "battle.dial"). Empty when there's no special UI. See snapshot_schema.md.
 	std::string topic;
+
+	// Facts about the question a UI can use without parsing the prompt, e.g.
+	// {"territory": "Arrakeen"} for a sector choice, {"from": ..., "to": ...}
+	// for a movement count. Keys per topic: see snapshot_schema.md.
+	std::map<std::string, std::string> context;
 
 	// Human-readable prompt shown to the player.
 	std::string prompt;

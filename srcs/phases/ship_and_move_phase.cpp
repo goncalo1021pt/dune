@@ -57,11 +57,14 @@ bool readIntInRange(PhaseContext& ctx, int actor, int minValue, int maxValue, in
 	}
 }
 
-int promptMenuChoice(PhaseContext& ctx, int actor, const std::string& title, const std::vector<std::string>& options) {
+int promptMenuChoice(PhaseContext& ctx, int actor, const std::string& title, const std::vector<std::string>& options,
+	const std::string& topic = "", const std::map<std::string, std::string>& context = {}) {
 	if (ctx.adapterFor(actor)) {
 		DecisionRequest req;
 		req.kind = "select";
 		req.actor_index = actor;
+		req.topic = topic;
+		req.context = context;
 		req.prompt = title;
 		req.options = options;
 		req.allow_none = true;
@@ -111,7 +114,8 @@ bool selectGuildSource(PhaseContext& ctx, int factionIndex, const std::string& f
 		return false;
 	}
 
-	int sourceIdx = promptMenuChoice(ctx, factionIndex, failPrefix + ": choose the territory to ship from", sourceTerritories);
+	int sourceIdx = promptMenuChoice(ctx, factionIndex, failPrefix + ": choose the territory to ship from", sourceTerritories,
+		"ship.from");
 	if (sourceIdx < 0) return false;
 	std::string fromTerritory = sourceTerritories[sourceIdx];
 
@@ -137,7 +141,8 @@ bool selectGuildSource(PhaseContext& ctx, int factionIndex, const std::string& f
 			int units = view.map.getUnitsInTerritorySector(fromTerritory, factionIndex, s);
 			sectorOptions.push_back("Sector " + std::to_string(s) + " (" + std::to_string(units) + " units)");
 		}
-		int sectorIdx = promptMenuChoice(ctx, factionIndex, "Choose the sector to ship from:", sectorOptions);
+		int sectorIdx = promptMenuChoice(ctx, factionIndex, "Choose the sector to ship from:", sectorOptions,
+			"ship.from_sector", {{"territory", fromTerritory}});
 		if (sectorIdx < 0) return false;
 		fromSector = sourceSectors[sectorIdx];
 	}
@@ -488,7 +493,8 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 		return false;
 	}
 
-	int destIdx = promptMenuChoice(ctx, factionIndex, "Cross-ship: choose the territory to ship to", destinationTerritories);
+	int destIdx = promptMenuChoice(ctx, factionIndex, "Cross-ship: choose the territory to ship to",
+		destinationTerritories, "ship.to");
 	if (destIdx < 0) return false;
 	std::string toTerritory = destinationTerritories[destIdx];
 
@@ -512,7 +518,8 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 		for (int s : safeDestSectors) {
 			sectorOptions.push_back("Sector " + std::to_string(s));
 		}
-		int sectorIdx = promptMenuChoice(ctx, factionIndex, "Cross-ship: choose the sector to ship to", sectorOptions);
+		int sectorIdx = promptMenuChoice(ctx, factionIndex, "Cross-ship: choose the sector to ship to", sectorOptions,
+			"ship.sector", {{"territory", toTerritory}});
 		if (sectorIdx < 0) return false;
 		toSector = safeDestSectors[sectorIdx];
 	}
@@ -651,8 +658,9 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 	int cost = calculateDeploymentCost(terr, totalUnits, player);
 	if (player->getSpice() < cost) {
 		if (ctx.logger) {
-			ctx.logger->logDebug("Deployment FAILED: Need " + std::to_string(cost) +
-				" spice, have " + std::to_string(player->getSpice()));
+			ctx.logger->logDebug("Deployment FAILED: " + player->getFactionName() + " needs " + std::to_string(cost) +
+				" spice for " + std::to_string(totalUnits) + " in " + territoryName + ", has " +
+				std::to_string(player->getSpice()));
 		}
 		return false;
 	}
@@ -1149,14 +1157,25 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 			std::to_string(player->getSpice()) + ".");
 	}
 
+	// Offer only territories where at least one force is affordable, so a
+	// shipment never fails at the end for lack of spice.
+	std::vector<std::string> affordable;
+	for (const auto& name : validTargets) {
+		const territory* t = ctx.map.getTerritory(name);
+		if (t && calculateDeploymentCost(t, 1, player) <= player->getSpice()) affordable.push_back(name);
+	}
+	if (affordable.empty()) return decision;
+
 	// 1. Pick a target territory (or skip via empty value).
 	std::string territoryName;
 	{
 		DecisionRequest req;
 		req.kind = "select";
 		req.actor_index = factionIndex;
+		req.topic = "ship.to";
+		req.context = {{"forces", std::to_string(totalReserve)}, {"spice", std::to_string(player->getSpice())}};
 		req.prompt = "Choose a territory to ship to (or skip):";
-		req.options = validTargets;
+		req.options = affordable;
 		req.allow_none = true;
 		auto resp = ctx.adapter->requestDecision(req);
 		if (!resp || !resp->valid || resp->payload_json.empty()) return decision;
@@ -1165,16 +1184,26 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 	const territory* destTerr = ctx.map.getTerritory(territoryName);
 	if (!destTerr) return decision;
 
-	// 2. Pick total units to ship (0 = skip).
+	// 2. Pick total units to ship (0 = skip), capped by what you can pay for.
+	int maxAffordable = 0;
+	while (maxAffordable < totalReserve &&
+		calculateDeploymentCost(destTerr, maxAffordable + 1, player) <= player->getSpice()) {
+		++maxAffordable;
+	}
 	int totalUnits = 0;
 	{
 		DecisionRequest req;
 		req.kind = "int";
 		req.actor_index = factionIndex;
-		req.prompt = "How many units to ship to " + territoryName + " (0-" +
-			std::to_string(totalReserve) + ")?";
+		req.topic = "ship.count";
+		req.context = {{"territory", territoryName}, {"spice", std::to_string(player->getSpice())}};
+		const int costOne = calculateDeploymentCost(destTerr, 1, player);
+		const int costMax = calculateDeploymentCost(destTerr, maxAffordable, player);
+		req.prompt = "How many forces to ship to " + territoryName + "? 1 costs " + std::to_string(costOne) +
+			" spice, " + std::to_string(maxAffordable) + " cost " + std::to_string(costMax) +
+			" (you have " + std::to_string(player->getSpice()) + ")";
 		req.int_min = 0;
-		req.int_max = totalReserve;
+		req.int_max = maxAffordable;
 		auto resp = ctx.adapter->requestDecision(req);
 		if (!resp || !resp->valid) return decision;
 		try { totalUnits = std::stoi(resp->payload_json); } catch (...) { return decision; }
@@ -1188,6 +1217,7 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 		DecisionRequest req;
 		req.kind = "int";
 		req.actor_index = factionIndex;
+		req.topic = "elite.count";
 		req.prompt = "How many of those " + std::to_string(totalUnits) +
 			" should be elite (0-" + std::to_string(maxElite) + ")?";
 		req.int_min = 0;
@@ -1218,6 +1248,8 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 			DecisionRequest req;
 			req.kind = "select";
 			req.actor_index = factionIndex;
+			req.topic = "ship.sector";
+			req.context = {{"territory", territoryName}};
 			req.prompt = "Choose destination sector in " + territoryName + ":";
 			req.options = sectorOptions;
 			auto resp = ctx.adapter->requestDecision(req);
@@ -1271,6 +1303,8 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 		DecisionRequest req;
 		req.kind = "select";
 		req.actor_index = factionIndex;
+		req.topic = "move.from";
+		req.context = {{"range", std::to_string(movementRange)}};
 		req.prompt = "Choose a territory to move from (or skip):";
 		req.options = territoriesWithUnits;
 		req.allow_none = true;
@@ -1308,6 +1342,8 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 		DecisionRequest req;
 		req.kind = "select";
 		req.actor_index = factionIndex;
+		req.topic = "move.from_sector";
+		req.context = {{"territory", fromTerritory}};
 		req.prompt = "Choose source sector in " + fromTerritory + ":";
 		req.options = sectorOptions;
 		auto resp = ctx.adapter->requestDecision(req);
@@ -1332,7 +1368,9 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 		DecisionRequest req;
 		req.kind = "select";
 		req.actor_index = factionIndex;
-		req.prompt = "Choose destination territory:";
+		req.topic = "move.to";
+		req.context = {{"from", fromTerritory}, {"forces", std::to_string(unitsAvailableInSector)}};
+		req.prompt = "Move from " + fromTerritory + ": choose the destination territory";
 		req.options = reachable;
 		req.allow_none = true;  // last chance to bail out
 		auto resp = ctx.adapter->requestDecision(req);
@@ -1346,7 +1384,9 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 		DecisionRequest req;
 		req.kind = "int";
 		req.actor_index = factionIndex;
-		req.prompt = "How many units to move (0-" +
+		req.topic = "move.count";
+		req.context = {{"from", fromTerritory}, {"to", toTerritory}};
+		req.prompt = "How many forces to move from " + fromTerritory + " to " + toTerritory + " (0-" +
 			std::to_string(unitsAvailableInSector) + ")?";
 		req.int_min = 0;
 		req.int_max = unitsAvailableInSector;
@@ -1365,6 +1405,7 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 		DecisionRequest req;
 		req.kind = "int";
 		req.actor_index = factionIndex;
+		req.topic = "elite.count";
 		req.prompt = "How many of those " + std::to_string(totalUnits) +
 			" should be elite (0-" + std::to_string(maxElite) + ")?";
 		req.int_min = 0;
@@ -1396,6 +1437,8 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 			DecisionRequest req;
 			req.kind = "select";
 			req.actor_index = factionIndex;
+			req.topic = "move.sector";
+			req.context = {{"territory", toTerritory}};
 			req.prompt = "Choose destination sector in " + toTerritory + ":";
 			req.options = destSectorOptions;
 			auto resp = ctx.adapter->requestDecision(req);
