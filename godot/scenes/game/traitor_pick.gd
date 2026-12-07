@@ -18,7 +18,7 @@ const SAND := Color("#d9a75b")
 const MUTED := Color("#8f8778")
 const TEXT := Color("#e8dcc4")
 const RED := Color("#e0664a")
-const TILE := Vector2(140, 176)
+const TILE := Vector2(150, 150)
 
 ## Faction name per player index (from the snapshot).
 var faction_names: Array = []
@@ -131,8 +131,11 @@ func _build() -> void:
 		"you can reveal the traitor and win the battle outright. The others leave the game, so those " +
 		"leaders are safe for everyone; your faction panel remembers them.", 18, TEXT)
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	text.custom_minimum_size.x = 600
-	_box.add_child(text)
+	# A readable line length, centred, however wide the board area is.
+	text.custom_minimum_size.x = 760
+	var text_row := CenterContainer.new()
+	text_row.add_child(text)
+	_box.add_child(text_row)
 	var scroll := ScrollContainer.new()
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.custom_minimum_size.y = TILE.y + 124

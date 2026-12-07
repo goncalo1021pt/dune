@@ -395,6 +395,12 @@ def fetch_as_png(url, dest_png, offline):
     return "res://" + os.path.relpath(dest_png, GODOT).replace(os.sep, "/")
 
 
+def name_key(name):
+    """Card/leader names compare ignoring case and punctuation: the engine
+    says "Feyd-Rautha", the packs "Feyd Rautha"."""
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
 def art_slug(pack_path):
     # skin-gf9art-zimmer.json -> gf9art ; art is shared across music variants.
     m = re.match(r"skin-([a-z0-9]+)-", os.path.basename(pack_path))
@@ -524,11 +530,11 @@ def convert(pack_path, engine, offline, verbose):
     # by the engine's names (includes/Docs/*.csv), so the UI can look them up
     # by what the snapshot says.
     cards = {}
-    by_card = {v.lower(): k for k, v in pack.get("TreacheryCardName_STR", {}).items()}
+    by_card = {name_key(v): k for k, v in pack.get("TreacheryCardName_STR", {}).items()}
     card_urls = pack.get("TreacheryCardImage_URL", {})
     with open(CARDS_CSV, encoding="utf-8") as f:
         for row in csv.DictReader(f):
-            k = by_card.get(row["Name"].lower())
+            k = by_card.get(name_key(row["Name"]))
             u = card_urls.get(k, "") if k else ""
             if not u:
                 continue
@@ -537,11 +543,11 @@ def convert(pack_path, engine, offline, verbose):
             if res:
                 cards[row["Name"]] = {"image": res}
     leaders = {}
-    by_person = {v.lower(): k for k, v in pack.get("PersonName_STR", {}).items()}
+    by_person = {name_key(v): k for k, v in pack.get("PersonName_STR", {}).items()}
     person_urls = pack.get("PersonImage_URL", {})
     with open(LEADERS_CSV, encoding="utf-8") as f:
         for row in csv.DictReader(f):
-            k = by_person.get(row["Name"].lower())
+            k = by_person.get(name_key(row["Name"]))
             u = person_urls.get(k, "") if k else ""
             if u:
                 res = fetch(u, os.path.join(cache, "leaders", url_file(u)), offline)

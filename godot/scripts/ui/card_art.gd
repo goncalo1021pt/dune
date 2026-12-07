@@ -90,7 +90,9 @@ static func leader_tile(leader_name: String, power: int, skin, size: Vector2, de
 		art.texture = tex
 		art.set_anchors_preset(Control.PRESET_FULL_RECT)
 		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		# Leader art is a round token with the name and power printed on it:
+		# show all of it (COVERED cropped the sides, power number included).
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		stack.add_child(art)
 	else:
@@ -100,6 +102,11 @@ static func leader_tile(leader_name: String, power: int, skin, size: Vector2, de
 		initials.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		initials.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		stack.add_child(initials)
+	if tex != null:
+		# The token already shows the power.
+		if dead:
+			chip.modulate = Color(1, 1, 1, 0.35)
+		return chip
 	var p := _label(str(power), 16 if size.x < 90 else 20, TEXT)
 	p.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	p.offset_left = -26
