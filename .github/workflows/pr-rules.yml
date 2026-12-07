@@ -9,12 +9,10 @@ permissions:
   contents: read
   pull-requests: read
 
-# A PR usually gets its assignee and labels a few seconds after it is
-# opened, which fires more events. Only the newest run per PR matters:
-# older ones are cancelled (no "failed" email for a run that was superseded).
-concurrency:
-  group: pr-rules-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+# No concurrency/cancel-in-progress here: a cancelled run still leaves a
+# cancelled "pr-rules" check on the commit, and GitHub counts it against the
+# required check (the PR shows "Expected" and can't merge). Every run reads
+# the PR's current state instead (below), so they all pass once it's ready.
 
 jobs:
   pr-rules:
