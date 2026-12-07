@@ -26,7 +26,7 @@ const PHASES := [
 	["Storm", "The storm moves around the board. Forces and spice in the desert sectors it passes are destroyed."],
 	["Spice Blow", "Spice appears in a desert territory, or a sandworm appears and devours what's there."],
 	["CHOAM Charity", "Factions with 0 or 1 spice can collect charity to get back up to 2."],
-	["Bidding", "Treachery cards are auctioned: bid spice for weapons, defenses and special cards."],
+	["Bidding", "Treachery cards are auctioned face down: bid spice for weapons, defenses and special cards. The bidding screen shows the high bid, who is still in and the bids so far; Pass, a quick bid, or any amount on the slider."],
 	["Revival", "Bring forces and leaders back from the Tleilaxu Tanks."],
 	["Shipment & Movement", "Ship forces onto Arrakis (paying spice), then move them across the board."],
 	["Battle", "Factions sharing a territory fight with a leader, dialled forces and treachery cards. If your traitor card names the opposing leader, you can reveal it and win outright."],

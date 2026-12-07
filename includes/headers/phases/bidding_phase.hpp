@@ -25,6 +25,13 @@ private:
 	// The price of the card biddingRoundForCard() last awarded.
 	int lastWinningBid = 0;
 
+	// The auction in progress, for the bid question's context (#93).
+	int auctionCardNumber = 0;          // 1-based
+	int auctionCardCount = 0;
+	std::string auctionCardName;        // only ever shown to Atreides (prescience)
+	int auctionHighBidder = -1;         // player index, -1 = no bid yet
+	std::set<int> auctionStillIn;       // players who haven't passed this card
+
 	/**
 	 * Run one card's auction from start to finish
 	 * Returns the player index of the winner, or -1 if all players passed
