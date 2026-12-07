@@ -217,6 +217,7 @@ response.
   "prompt":         <string>,
   "options":        [<string>, ...],   // populated for "select"
   "allow_none":     <bool>,            // for "select"; true means empty value is legal
+  "allow_back":     <bool>,            // true: the value "<back>" goes back to the previous question
   "int_min":        <int>,             // for "int" (inclusive)
   "int_max":        <int>              // for "int" (inclusive)
 }
@@ -253,6 +254,12 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `move.from` / `move.to` | select | territory to move from / to. Context: `range` (move.from), `from` and `forces` (move.to) |
 | `move.count` | int | forces to move. Context: `from`, `to` |
 | `elite.count` | int | how many of the forces shipped or moved are elite |
+
+**Back (#103).** Shipping and moving are chains of questions (where, how
+many, elite, which sector). Every question after the first has
+`allow_back: true`: submitting the value `"<back>"` re-asks the previous
+question of the chain, so a misclick never commits an action. The first
+question never allows it.
 
 `context` is always present (possibly empty); every value is a string. A
 host can put a question whose options are territory names, or a sector

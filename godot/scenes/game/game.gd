@@ -66,6 +66,7 @@ func _ready() -> void:
 	_menu_button.pressed.connect(pause.open)
 	map_view.territory_clicked.connect(_on_board_territory)
 	map_view.sector_clicked.connect(_on_board_sector)
+	map_view.back_requested.connect(decision_panel.go_back)
 	pause.quit_requested.connect(quit_to_menu)
 	_results_button.pressed.connect(show_results)
 	_game_over.visible = false
@@ -93,7 +94,7 @@ func _ready() -> void:
 			options.append("Option %d with a longish territory name" % i)
 		decision_panel.show_decision({"kind": "select", "actor_index": 1,
 			"prompt": "Choose destination territory (a long prompt that has to wrap onto a second line):",
-			"options": options, "allow_none": true})
+			"options": options, "allow_none": true, "allow_back": true})
 		return
 	if config.mode == "watch":
 		_run_ai.call_deferred()
@@ -323,6 +324,8 @@ func offer_on_board(req: Dictionary) -> void:
 		map_view.set_choices(options)
 		hint = "Click a highlighted territory on the board, or pick it below."
 	if map_view.can_pick():
+		if bool(req.get("allow_back", false)):
+			hint += " Right-click the board to go back."
 		decision_panel.set_hint(hint)
 
 ## Every territory name on the board (from the snapshot).
