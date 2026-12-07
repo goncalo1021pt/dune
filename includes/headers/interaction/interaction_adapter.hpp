@@ -34,10 +34,17 @@ struct DecisionRequest {
 	// For "select": whether choosing nothing (empty value) is legal.
 	bool allow_none = false;
 
+	// Whether the answer kDecisionBack is legal: it goes back to the previous
+	// question of a multi-step action (shipping, moving) instead of answering.
+	bool allow_back = false;
+
 	// For "int" kind: inclusive range.
 	int int_min = 0;
 	int int_max = 0;
 };
+
+// The answer that means "back to the previous question" (when allow_back).
+inline constexpr const char* kDecisionBack = "<back>";
 
 // Response from the adapter (sync) or from the FFI host (async).
 // payload_json carries the chosen value, by kind:

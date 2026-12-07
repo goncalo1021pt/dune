@@ -76,7 +76,7 @@ TEST_CASE("requestToJson emits only the documented fields") {
 	json j = json::parse(requestToJson(req));
 	const std::set<std::string> expected = {
 		"correlation_id", "kind", "actor_index", "topic", "context", "prompt",
-		"options", "allow_none", "int_min", "int_max"
+		"options", "allow_none", "allow_back", "int_min", "int_max"
 	};
 	std::set<std::string> actual;
 	for (auto it = j.begin(); it != j.end(); ++it) actual.insert(it.key());

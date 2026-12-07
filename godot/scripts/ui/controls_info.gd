@@ -11,6 +11,7 @@ const BINDINGS := [
 	["Toggle fullscreen", "F11 or Alt+Enter"],
 	["See a territory's name", "Hover over the board"],
 	["Answer with a place", "Click a highlighted territory or sector on the board"],
+	["Back a step (shipping, moving)", "Right-click the board, Backspace, or ← Back"],
 	["Choose a number", "Drag the slider, −/+, Min/Max, then Enter"],
 	["Switch tabs", "Ctrl+Tab, or click the tab"],
 ]

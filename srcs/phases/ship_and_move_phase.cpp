@@ -1128,6 +1128,27 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::aiDecideDeployment(
 	return decision;
 }
 
+// Shipping and moving are chains of questions. Every question after the
+// first may be answered with kDecisionBack ("<back>") to re-ask the previous
+// one (allow_back): a misclick never commits a shipment or a move.
+namespace {
+
+enum class StepAnswer { Value, Back, Cancel };
+
+StepAnswer askStep(IInteractionAdapter* adapter, const DecisionRequest& req, std::string& value) {
+	auto resp = adapter->requestDecision(req);
+	if (!resp || !resp->valid) return StepAnswer::Cancel;
+	if (req.allow_back && resp->payload_json == kDecisionBack) return StepAnswer::Back;
+	value = resp->payload_json;
+	return StepAnswer::Value;
+}
+
+bool parseInt(const std::string& value, int& out) {
+	try { out = std::stoi(value); return true; } catch (...) { return false; }
+}
+
+} // namespace
+
 ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDecision(
 	PhaseContext& ctx, Player* player,
 	const std::vector<std::string>& validTargets) const {
@@ -1139,7 +1160,8 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 	decision.sector       = -1;
 	decision.spiceCost    = 0;
 
-	if (!ctx.adapterFor(player->getFactionIndex())) return decision;
+	IInteractionAdapter* adapter = ctx.adapterFor(player->getFactionIndex());
+	if (!adapter) return decision;
 	if (validTargets.empty()) return decision;
 
 	const int factionIndex = player->getFactionIndex();
@@ -1147,15 +1169,6 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 	const int eliteReserve  = player->getEliteUnitsReserve();
 	const int totalReserve  = normalReserve + eliteReserve;
 	if (totalReserve <= 0) return decision;
-
-	// Light context line for terminal players. FFI hosts read this through
-	// their snapshot; for them it's just an extra log entry they can ignore.
-	if (ctx.logger) {
-		ctx.logger->logDebug("[Shipment] " + player->getFactionName() +
-			" — reserve: " + std::to_string(normalReserve) + " normal, " +
-			std::to_string(eliteReserve) + " elite. Spice: " +
-			std::to_string(player->getSpice()) + ".");
-	}
 
 	// Offer only territories where at least one force is affordable, so a
 	// shipment never fails at the end for lack of spice.
@@ -1166,107 +1179,115 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 	}
 	if (affordable.empty()) return decision;
 
-	// 1. Pick a target territory (or skip via empty value).
+	enum Step { TERRITORY, COUNT, ELITE, SECTOR, DONE };
+	std::vector<int> asked;   // the questions answered so far, for Back
+	int step = TERRITORY;
 	std::string territoryName;
-	{
-		DecisionRequest req;
-		req.kind = "select";
-		req.actor_index = factionIndex;
-		req.topic = "ship.to";
-		req.context = {{"forces", std::to_string(totalReserve)}, {"spice", std::to_string(player->getSpice())}};
-		req.prompt = "Choose a territory to ship to (or skip):";
-		req.options = affordable;
-		req.allow_none = true;
-		auto resp = ctx.adapter->requestDecision(req);
-		if (!resp || !resp->valid || resp->payload_json.empty()) return decision;
-		territoryName = resp->payload_json;
-	}
-	const territory* destTerr = ctx.map.getTerritory(territoryName);
-	if (!destTerr) return decision;
-
-	// 2. Pick total units to ship (0 = skip), capped by what you can pay for.
-	int maxAffordable = 0;
-	while (maxAffordable < totalReserve &&
-		calculateDeploymentCost(destTerr, maxAffordable + 1, player) <= player->getSpice()) {
-		++maxAffordable;
-	}
+	const territory* destTerr = nullptr;
 	int totalUnits = 0;
-	{
-		DecisionRequest req;
-		req.kind = "int";
-		req.actor_index = factionIndex;
-		req.topic = "ship.count";
-		req.context = {{"territory", territoryName}, {"spice", std::to_string(player->getSpice())}};
-		const int costOne = calculateDeploymentCost(destTerr, 1, player);
-		const int costMax = calculateDeploymentCost(destTerr, maxAffordable, player);
-		req.prompt = "How many forces to ship to " + territoryName + "? 1 costs " + std::to_string(costOne) +
-			" spice, " + std::to_string(maxAffordable) + " cost " + std::to_string(costMax) +
-			" (you have " + std::to_string(player->getSpice()) + ")";
-		req.int_min = 0;
-		req.int_max = maxAffordable;
-		auto resp = ctx.adapter->requestDecision(req);
-		if (!resp || !resp->valid) return decision;
-		try { totalUnits = std::stoi(resp->payload_json); } catch (...) { return decision; }
-	}
-	if (totalUnits <= 0) return decision;
-
-	// 3. Elite split (skip if the player has no elite units OR shipping zero).
 	int eliteUnits = 0;
-	if (eliteReserve > 0) {
-		const int maxElite = std::min(totalUnits, eliteReserve);
-		DecisionRequest req;
-		req.kind = "int";
-		req.actor_index = factionIndex;
-		req.topic = "elite.count";
-		req.prompt = "How many of those " + std::to_string(totalUnits) +
-			" should be elite (0-" + std::to_string(maxElite) + ")?";
-		req.int_min = 0;
-		req.int_max = maxElite;
-		auto resp = ctx.adapter->requestDecision(req);
-		if (resp && resp->valid) {
-			try { eliteUnits = std::stoi(resp->payload_json); } catch (...) { eliteUnits = 0; }
-		}
-	}
-	const int normalUnits = totalUnits - eliteUnits;
-
-	// 4. Pick a destination sector. Polar Sink uses -1 (sector-less). Single
-	// safe sector auto-resolves. Multi-sector territories prompt.
 	int chosenSector = -1;
-	if (destTerr->terrain != terrainType::northPole) {
-		std::vector<int> safeSectors;
-		std::vector<std::string> sectorOptions;
-		for (int s : destTerr->sectors) {
-			if (GameMap::canLeaveSector(s, ctx.stormSector)) {
-				safeSectors.push_back(s);
-				sectorOptions.push_back("Sector " + std::to_string(s));
-			}
-		}
-		if (safeSectors.empty()) return decision;  // entire territory in storm
-		if (safeSectors.size() == 1) {
-			chosenSector = safeSectors[0];
-		} else {
-			DecisionRequest req;
+	auto goBack = [&]() { step = asked.back(); asked.pop_back(); };
+
+	while (step != DONE) {
+		DecisionRequest req;
+		req.actor_index = factionIndex;
+		req.allow_back = !asked.empty();
+		std::string value;
+		switch (step) {
+		case TERRITORY: {   // 1. Where to (empty = skip shipping).
 			req.kind = "select";
-			req.actor_index = factionIndex;
+			req.topic = "ship.to";
+			req.context = {{"forces", std::to_string(totalReserve)}, {"spice", std::to_string(player->getSpice())}};
+			req.prompt = "Choose a territory to ship to (or skip):";
+			req.options = affordable;
+			req.allow_none = true;
+			if (askStep(adapter, req, value) != StepAnswer::Value || value.empty()) return decision;
+			destTerr = ctx.map.getTerritory(value);
+			if (!destTerr) return decision;
+			territoryName = value;
+			asked.push_back(TERRITORY);
+			step = COUNT;
+			break;
+		}
+		case COUNT: {   // 2. How many (0 = skip), capped by what you can pay for.
+			int maxAffordable = 0;
+			while (maxAffordable < totalReserve &&
+				calculateDeploymentCost(destTerr, maxAffordable + 1, player) <= player->getSpice()) {
+				++maxAffordable;
+			}
+			req.kind = "int";
+			req.topic = "ship.count";
+			req.context = {{"territory", territoryName}, {"spice", std::to_string(player->getSpice())}};
+			const int costOne = calculateDeploymentCost(destTerr, 1, player);
+			const int costMax = calculateDeploymentCost(destTerr, maxAffordable, player);
+			req.prompt = "How many forces to ship to " + territoryName + "? 1 costs " + std::to_string(costOne) +
+				" spice, " + std::to_string(maxAffordable) + " cost " + std::to_string(costMax) +
+				" (you have " + std::to_string(player->getSpice()) + ")";
+			req.int_min = 0;
+			req.int_max = maxAffordable;
+			const StepAnswer a = askStep(adapter, req, value);
+			if (a == StepAnswer::Back) { goBack(); break; }
+			if (a == StepAnswer::Cancel || !parseInt(value, totalUnits) || totalUnits <= 0) return decision;
+			asked.push_back(COUNT);
+			step = ELITE;
+			break;
+		}
+		case ELITE: {   // 3. Elite split, if there are elite forces in reserve.
+			eliteUnits = 0;
+			step = SECTOR;
+			if (eliteReserve <= 0) break;
+			const int maxElite = std::min(totalUnits, eliteReserve);
+			req.kind = "int";
+			req.topic = "elite.count";
+			req.prompt = "How many of those " + std::to_string(totalUnits) +
+				" should be elite (0-" + std::to_string(maxElite) + ")?";
+			req.int_min = 0;
+			req.int_max = maxElite;
+			const StepAnswer a = askStep(adapter, req, value);
+			if (a == StepAnswer::Back) { goBack(); break; }
+			if (a == StepAnswer::Value && !parseInt(value, eliteUnits)) eliteUnits = 0;
+			eliteUnits = std::max(0, std::min(eliteUnits, maxElite));
+			asked.push_back(ELITE);
+			break;
+		}
+		case SECTOR: {   // 4. Which sector. Polar Sink has none; one safe sector needs no question.
+			chosenSector = -1;
+			step = DONE;
+			if (destTerr->terrain == terrainType::northPole) break;
+			std::vector<int> safeSectors;
+			std::vector<std::string> sectorOptions;
+			for (int s : destTerr->sectors) {
+				if (GameMap::canLeaveSector(s, ctx.stormSector)) {
+					safeSectors.push_back(s);
+					sectorOptions.push_back("Sector " + std::to_string(s));
+				}
+			}
+			if (safeSectors.empty()) return decision;   // the whole territory is in the storm
+			if (safeSectors.size() == 1) {
+				chosenSector = safeSectors[0];
+				break;
+			}
+			req.kind = "select";
 			req.topic = "ship.sector";
 			req.context = {{"territory", territoryName}};
 			req.prompt = "Choose destination sector in " + territoryName + ":";
 			req.options = sectorOptions;
-			auto resp = ctx.adapter->requestDecision(req);
-			if (!resp || !resp->valid || resp->payload_json.empty()) return decision;
+			const StepAnswer a = askStep(adapter, req, value);
+			if (a == StepAnswer::Back) { goBack(); break; }
+			if (a == StepAnswer::Cancel) return decision;
 			for (std::size_t i = 0; i < sectorOptions.size(); ++i) {
-				if (sectorOptions[i] == resp->payload_json) {
-					chosenSector = safeSectors[i];
-					break;
-				}
+				if (sectorOptions[i] == value) chosenSector = safeSectors[i];
 			}
 			if (chosenSector == -1) return decision;
+			break;
+		}
 		}
 	}
 
 	decision.shouldDeploy  = true;
 	decision.territoryName = territoryName;
-	decision.normalUnits   = normalUnits;
+	decision.normalUnits   = totalUnits - eliteUnits;
 	decision.eliteUnits    = eliteUnits;
 	decision.sector        = chosenSector;
 	decision.spiceCost     = 0;
@@ -1287,176 +1308,194 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 	decision.fromSector  = -1;
 	decision.toSector    = -1;
 
-	if (!ctx.adapterFor(player->getFactionIndex())) return decision;
+	IInteractionAdapter* adapter = ctx.adapterFor(player->getFactionIndex());
+	if (!adapter) return decision;
 	if (territoriesWithUnits.empty()) return decision;
 
 	const int factionIndex = player->getFactionIndex();
 
-	if (ctx.logger) {
-		ctx.logger->logDebug("[Movement] " + player->getFactionName() +
-			" — range " + std::to_string(movementRange) + ".");
+	// Only stacks that can go somewhere are offered (sector out of the storm,
+	// at least one territory in range), so no answer leads to a dead end.
+	auto movableStacks = [&](const std::string& name) {
+		std::vector<std::pair<int, int>> out;   // (sector, forces)
+		const territory* t = view.map.getTerritory(name);
+		if (!t) return out;
+		for (const auto& stack : t->unitsPresent) {
+			if (stack.factionOwner != factionIndex) continue;
+			if (!GameMap::canLeaveSector(stack.sector, ctx.stormSector)) continue;
+			const int count = stack.normal_units + stack.elite_units;
+			if (count <= 0) continue;
+			if (getReachableTerritories(ctx, name, stack.sector, movementRange, factionIndex).empty()) continue;
+			out.push_back({stack.sector, count});
+		}
+		return out;
+	};
+	std::vector<std::string> sources;
+	for (const auto& name : territoriesWithUnits) {
+		if (!movableStacks(name).empty()) sources.push_back(name);
 	}
+	if (sources.empty()) return decision;
 
-	// 1. Pick the source territory (or skip via empty value).
+	enum Step { FROM, FROM_SECTOR, TO, COUNT, ELITE, TO_SECTOR, DONE };
+	std::vector<int> asked;   // the questions answered so far, for Back
+	int step = FROM;
 	std::string fromTerritory;
-	{
-		DecisionRequest req;
-		req.kind = "select";
-		req.actor_index = factionIndex;
-		req.topic = "move.from";
-		req.context = {{"range", std::to_string(movementRange)}};
-		req.prompt = "Choose a territory to move from (or skip):";
-		req.options = territoriesWithUnits;
-		req.allow_none = true;
-		auto resp = ctx.adapter->requestDecision(req);
-		if (!resp || !resp->valid || resp->payload_json.empty()) return decision;
-		fromTerritory = resp->payload_json;
-	}
-	const territory* src = view.map.getTerritory(fromTerritory);
-	if (!src) return decision;
-
-	// 2. Pick the source sector. Each of the player's stacks lives in a
-	// specific sector; only sectors that can leave the storm are eligible.
-	// If only one is movable, auto-resolve.
-	std::vector<int> movableSectors;
-	std::vector<std::string> sectorOptions;
-	std::vector<int> sectorUnitCounts;
-	for (const auto& stack : src->unitsPresent) {
-		if (stack.factionOwner != factionIndex) continue;
-		if (!GameMap::canLeaveSector(stack.sector, ctx.stormSector)) continue;
-		const int count = stack.normal_units + stack.elite_units;
-		if (count <= 0) continue;
-		movableSectors.push_back(stack.sector);
-		sectorUnitCounts.push_back(count);
-		sectorOptions.push_back("Sector " + std::to_string(stack.sector) +
-			" (" + std::to_string(count) + " units)");
-	}
-	if (movableSectors.empty()) return decision;
-
+	std::string toTerritory;
 	int fromSector = -1;
 	int unitsAvailableInSector = 0;
-	if (movableSectors.size() == 1) {
-		fromSector = movableSectors[0];
-		unitsAvailableInSector = sectorUnitCounts[0];
-	} else {
+	int totalUnits = 0;
+	int eliteUnits = 0;
+	int toSector = -1;
+	auto goBack = [&]() { step = asked.back(); asked.pop_back(); };
+
+	while (step != DONE) {
 		DecisionRequest req;
-		req.kind = "select";
 		req.actor_index = factionIndex;
-		req.topic = "move.from_sector";
-		req.context = {{"territory", fromTerritory}};
-		req.prompt = "Choose source sector in " + fromTerritory + ":";
-		req.options = sectorOptions;
-		auto resp = ctx.adapter->requestDecision(req);
-		if (!resp || !resp->valid || resp->payload_json.empty()) return decision;
-		for (std::size_t i = 0; i < sectorOptions.size(); ++i) {
-			if (sectorOptions[i] == resp->payload_json) {
-				fromSector = movableSectors[i];
-				unitsAvailableInSector = sectorUnitCounts[i];
+		req.allow_back = !asked.empty();
+		std::string value;
+		switch (step) {
+		case FROM: {   // 1. Move from where (empty = skip moving).
+			req.kind = "select";
+			req.topic = "move.from";
+			req.context = {{"range", std::to_string(movementRange)}};
+			req.prompt = "Choose a territory to move from (or skip):";
+			req.options = sources;
+			req.allow_none = true;
+			if (askStep(adapter, req, value) != StepAnswer::Value || value.empty()) return decision;
+			if (!view.map.getTerritory(value)) return decision;
+			fromTerritory = value;
+			asked.push_back(FROM);
+			step = FROM_SECTOR;
+			break;
+		}
+		case FROM_SECTOR: {   // 2. Which of your stacks there (only sectors out of the storm).
+			std::vector<int> movableSectors;
+			std::vector<int> counts;
+			std::vector<std::string> sectorOptions;
+			for (const auto& [sector, count] : movableStacks(fromTerritory)) {
+				movableSectors.push_back(sector);
+				counts.push_back(count);
+				sectorOptions.push_back("Sector " + std::to_string(sector) +
+					" (" + std::to_string(count) + " units)");
+			}
+			if (movableSectors.empty()) return decision;
+			step = TO;
+			if (movableSectors.size() == 1) {
+				fromSector = movableSectors[0];
+				unitsAvailableInSector = counts[0];
 				break;
 			}
-		}
-		if (fromSector == -1) return decision;
-	}
-
-	// 3. Pick a destination from the BFS-reachable set for this source sector.
-	std::vector<std::string> reachable =
-		getReachableTerritories(ctx, fromTerritory, fromSector, movementRange, factionIndex);
-	if (reachable.empty()) return decision;
-
-	std::string toTerritory;
-	{
-		DecisionRequest req;
-		req.kind = "select";
-		req.actor_index = factionIndex;
-		req.topic = "move.to";
-		req.context = {{"from", fromTerritory}, {"forces", std::to_string(unitsAvailableInSector)}};
-		req.prompt = "Move from " + fromTerritory + ": choose the destination territory";
-		req.options = reachable;
-		req.allow_none = true;  // last chance to bail out
-		auto resp = ctx.adapter->requestDecision(req);
-		if (!resp || !resp->valid || resp->payload_json.empty()) return decision;
-		toTerritory = resp->payload_json;
-	}
-
-	// 4. Total units to move (capped by what's in the source sector).
-	int totalUnits = 0;
-	{
-		DecisionRequest req;
-		req.kind = "int";
-		req.actor_index = factionIndex;
-		req.topic = "move.count";
-		req.context = {{"from", fromTerritory}, {"to", toTerritory}};
-		req.prompt = "How many forces to move from " + fromTerritory + " to " + toTerritory + " (0-" +
-			std::to_string(unitsAvailableInSector) + ")?";
-		req.int_min = 0;
-		req.int_max = unitsAvailableInSector;
-		auto resp = ctx.adapter->requestDecision(req);
-		if (!resp || !resp->valid) return decision;
-		try { totalUnits = std::stoi(resp->payload_json); } catch (...) { return decision; }
-	}
-	if (totalUnits <= 0) return decision;
-
-	// 5. Elite split (only meaningful when both kinds are present in this sector).
-	const int eliteInSector =
-		view.map.getEliteUnitsInTerritorySector(fromTerritory, factionIndex, fromSector);
-	int eliteUnits = 0;
-	if (eliteInSector > 0) {
-		const int maxElite = std::min(totalUnits, eliteInSector);
-		DecisionRequest req;
-		req.kind = "int";
-		req.actor_index = factionIndex;
-		req.topic = "elite.count";
-		req.prompt = "How many of those " + std::to_string(totalUnits) +
-			" should be elite (0-" + std::to_string(maxElite) + ")?";
-		req.int_min = 0;
-		req.int_max = maxElite;
-		auto resp = ctx.adapter->requestDecision(req);
-		if (resp && resp->valid) {
-			try { eliteUnits = std::stoi(resp->payload_json); } catch (...) { eliteUnits = 0; }
-		}
-	}
-	const int normalUnits = totalUnits - eliteUnits;
-
-	// 6. Destination sector. Polar Sink handled via -1; auto-resolve when
-	// only one safe sector exists.
-	const territory* dest = view.map.getTerritory(toTerritory);
-	int toSector = -1;
-	if (dest && dest->terrain != terrainType::northPole) {
-		std::vector<int> safeDestSectors;
-		std::vector<std::string> destSectorOptions;
-		for (int s : dest->sectors) {
-			if (GameMap::canLeaveSector(s, ctx.stormSector)) {
-				safeDestSectors.push_back(s);
-				destSectorOptions.push_back("Sector " + std::to_string(s));
-			}
-		}
-		if (safeDestSectors.empty()) return decision;
-		if (safeDestSectors.size() == 1) {
-			toSector = safeDestSectors[0];
-		} else {
-			DecisionRequest req;
 			req.kind = "select";
-			req.actor_index = factionIndex;
+			req.topic = "move.from_sector";
+			req.context = {{"territory", fromTerritory}};
+			req.prompt = "Choose source sector in " + fromTerritory + ":";
+			req.options = sectorOptions;
+			const StepAnswer a = askStep(adapter, req, value);
+			if (a == StepAnswer::Back) { goBack(); break; }
+			if (a == StepAnswer::Cancel) return decision;
+			fromSector = -1;
+			for (std::size_t i = 0; i < sectorOptions.size(); ++i) {
+				if (sectorOptions[i] == value) {
+					fromSector = movableSectors[i];
+					unitsAvailableInSector = counts[i];
+				}
+			}
+			if (fromSector == -1) return decision;
+			asked.push_back(FROM_SECTOR);
+			break;
+		}
+		case TO: {   // 3. Where to, from the territories in range (empty = skip moving).
+			std::vector<std::string> reachable =
+				getReachableTerritories(ctx, fromTerritory, fromSector, movementRange, factionIndex);
+			req.kind = "select";
+			req.topic = "move.to";
+			req.context = {{"from", fromTerritory}, {"forces", std::to_string(unitsAvailableInSector)}};
+			req.prompt = "Move from " + fromTerritory + ": choose the destination territory";
+			req.options = reachable;
+			req.allow_none = true;
+			if (reachable.empty()) return decision;   // can't happen: sources are pre-filtered
+			const StepAnswer a = askStep(adapter, req, value);
+			if (a == StepAnswer::Back) { goBack(); break; }
+			if (a == StepAnswer::Cancel || value.empty()) return decision;
+			toTerritory = value;
+			asked.push_back(TO);
+			step = COUNT;
+			break;
+		}
+		case COUNT: {   // 4. How many (0 = skip moving).
+			req.kind = "int";
+			req.topic = "move.count";
+			req.context = {{"from", fromTerritory}, {"to", toTerritory}};
+			req.prompt = "How many forces to move from " + fromTerritory + " to " + toTerritory + " (0-" +
+				std::to_string(unitsAvailableInSector) + ")?";
+			req.int_min = 0;
+			req.int_max = unitsAvailableInSector;
+			const StepAnswer a = askStep(adapter, req, value);
+			if (a == StepAnswer::Back) { goBack(); break; }
+			if (a == StepAnswer::Cancel || !parseInt(value, totalUnits) || totalUnits <= 0) return decision;
+			asked.push_back(COUNT);
+			step = ELITE;
+			break;
+		}
+		case ELITE: {   // 5. Elite split, when there are elite forces in that stack.
+			eliteUnits = 0;
+			step = TO_SECTOR;
+			const int eliteInSector =
+				view.map.getEliteUnitsInTerritorySector(fromTerritory, factionIndex, fromSector);
+			if (eliteInSector <= 0) break;
+			const int maxElite = std::min(totalUnits, eliteInSector);
+			req.kind = "int";
+			req.topic = "elite.count";
+			req.prompt = "How many of those " + std::to_string(totalUnits) +
+				" should be elite (0-" + std::to_string(maxElite) + ")?";
+			req.int_min = 0;
+			req.int_max = maxElite;
+			const StepAnswer a = askStep(adapter, req, value);
+			if (a == StepAnswer::Back) { goBack(); break; }
+			if (a == StepAnswer::Value && !parseInt(value, eliteUnits)) eliteUnits = 0;
+			eliteUnits = std::max(0, std::min(eliteUnits, maxElite));
+			asked.push_back(ELITE);
+			break;
+		}
+		case TO_SECTOR: {   // 6. Which sector there. Polar Sink has none; one safe sector needs no question.
+			toSector = -1;
+			step = DONE;
+			const territory* dest = view.map.getTerritory(toTerritory);
+			if (!dest || dest->terrain == terrainType::northPole) break;
+			std::vector<int> safeDestSectors;
+			std::vector<std::string> destSectorOptions;
+			for (int s : dest->sectors) {
+				if (GameMap::canLeaveSector(s, ctx.stormSector)) {
+					safeDestSectors.push_back(s);
+					destSectorOptions.push_back("Sector " + std::to_string(s));
+				}
+			}
+			if (safeDestSectors.empty()) return decision;
+			if (safeDestSectors.size() == 1) {
+				toSector = safeDestSectors[0];
+				break;
+			}
+			req.kind = "select";
 			req.topic = "move.sector";
 			req.context = {{"territory", toTerritory}};
 			req.prompt = "Choose destination sector in " + toTerritory + ":";
 			req.options = destSectorOptions;
-			auto resp = ctx.adapter->requestDecision(req);
-			if (!resp || !resp->valid || resp->payload_json.empty()) return decision;
+			const StepAnswer a = askStep(adapter, req, value);
+			if (a == StepAnswer::Back) { goBack(); break; }
+			if (a == StepAnswer::Cancel) return decision;
 			for (std::size_t i = 0; i < destSectorOptions.size(); ++i) {
-				if (destSectorOptions[i] == resp->payload_json) {
-					toSector = safeDestSectors[i];
-					break;
-				}
+				if (destSectorOptions[i] == value) toSector = safeDestSectors[i];
 			}
 			if (toSector == -1) return decision;
+			break;
+		}
 		}
 	}
 
 	decision.shouldMove    = true;
 	decision.fromTerritory = fromTerritory;
 	decision.toTerritory   = toTerritory;
-	decision.normalUnits   = normalUnits;
+	decision.normalUnits   = totalUnits - eliteUnits;
 	decision.eliteUnits    = eliteUnits;
 	decision.fromSector    = fromSector;
 	decision.toSector      = toSector;

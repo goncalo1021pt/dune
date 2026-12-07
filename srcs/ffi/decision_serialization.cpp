@@ -17,6 +17,7 @@ std::string requestToJson(const DecisionRequest& req) {
 		{"prompt",         req.prompt},
 		{"options",        req.options},
 		{"allow_none",     req.allow_none},
+		{"allow_back",     req.allow_back},
 		{"int_min",        req.int_min},
 		{"int_max",        req.int_max},
 	};

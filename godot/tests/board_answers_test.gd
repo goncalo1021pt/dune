@@ -43,7 +43,7 @@ func _test() -> Variant:
 	router.go("game", {"seed": 42, "players": 6, "mode": "play", "faction": 0}, false)
 	await _until(func(): return current_scene != null and current_scene.has_method("offer_on_board"), 60)
 	var game = current_scene
-	var found := {"territory": 0, "sector": 0, "count_default": 0}
+	var found := {"territory": 0, "sector": 0, "count_default": 0, "back": 0, "back_from": ""}
 	var ok := await _until(func():
 		if game.is_game_over():
 			return true
@@ -54,6 +54,22 @@ func _test() -> Variant:
 		var req: Dictionary = game.last_request
 		var topic := str(req.get("topic", ""))
 		var options: Array = req.get("options", [])
+		# Back (#103): right-click the board once at a move destination; the
+		# source question comes back.
+		if found.back_from == "move.to":
+			_check(topic in ["move.from", "move.from_sector"], "right-click went back to the source (%s)" % topic)
+			found.back_from = "done"
+		if topic in ["ship.to", "move.from"]:
+			_check(not bool(req.get("allow_back", true)), "%s: the first question has no Back" % topic)
+		elif topic == "move.to":
+			_check(bool(req.get("allow_back", false)), "move.to can go back")
+			if found.back == 0:
+				found.back += 1
+				found.back_from = "move.to"
+				var before: int = game.decisions_made
+				game.map_view.back_requested.emit()
+				_check(game.decisions_made == before + 1, "a right-click on the board goes back")
+				return false
 		if topic in ["ship.to", "move.from", "move.to"]:
 			_check(game.map_view.choices == options, "%s: every option is offered on the board" % topic)
 			var before: int = game.decisions_made
@@ -83,6 +99,7 @@ func _test() -> Variant:
 	_check(ok, "the game reaches game over")
 	_check(found.territory >= 3, "territory questions were answered on the board (%d)" % found.territory)
 	_check(found.count_default == 1, "a force count was asked")
+	_check(found.back_from == "done", "going back was tried")
 	_check(found.sector > 0, "sector questions were answered on the board (%d)" % found.sector)
 	_check(game.map_view.choices.is_empty() and game.map_view.sector_choices.is_empty(),
 		"nothing stays highlighted once answered")
