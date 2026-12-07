@@ -165,6 +165,9 @@ std::string buildSnapshotJson(const Game& game) {
 		if (p) {
 			json pj = buildPlayerJson(*p);
 			pj["human"] = game.isHumanSeat(i);   // #53: decided by a person
+			// #73: the ally's faction name, or "" (alliances are public).
+			const int ally = game.getMap().allyOf(i);
+			pj["ally"] = (ally >= 0 && game.getPlayer(ally)) ? game.getPlayer(ally)->getFactionName() : "";
 			players.push_back(pj);
 		}
 	}

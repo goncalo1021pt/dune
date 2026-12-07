@@ -38,6 +38,9 @@ const char* eventTypeName(int ordinal) {
 		case EventType::FORCES_REVIVED:                return "FORCES_REVIVED";
 		case EventType::WORM_APPEARED:                 return "WORM_APPEARED";
 		case EventType::FACTION_ABILITY_USED:          return "FACTION_ABILITY_USED";
+		case EventType::NEXUS:                         return "NEXUS";
+		case EventType::ALLIANCE_FORMED:               return "ALLIANCE_FORMED";
+		case EventType::ALLIANCE_BROKEN:               return "ALLIANCE_BROKEN";
 		case EventType::SPICE_COLLECTED:                return "SPICE_COLLECTED";
 		case EventType::SPICE_BLOWN:                    return "SPICE_BLOWN";
 		case EventType::SPICE_SPENT:                    return "SPICE_SPENT";

@@ -90,6 +90,9 @@ func show_player(player: Dictionary, skin = null) -> void:
 	var captured: Array = player.get("captured_leaders", [])
 	if not captured.is_empty():
 		extras.append("Captured: " + ", ".join(captured.map(func(l): return str(l.get("name", "?")))))
+	var ally := str(player.get("ally", ""))
+	if not ally.is_empty():
+		extras.append("Allied with " + ally + ": 4 strongholds between you win")
 	var pred: Dictionary = player.get("prediction", {})
 	if bool(pred.get("set", false)):
 		extras.append("You predicted %s wins on turn %d" % [str(pred.get("faction", "?")), int(pred.get("turn", 0))])

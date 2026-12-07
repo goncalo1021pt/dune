@@ -795,11 +795,46 @@ int GameMap::countCombatFactionsInTerritory(const std::string& territoryName) co
 	return static_cast<int>(factionsPresent.size());
 }
 
+void GameMap::setAlliance(int a, int b) {
+	breakAlliance(a);
+	breakAlliance(b);
+	const int need = std::max(a, b) + 1;
+	if (static_cast<int>(allyOf_.size()) < need) allyOf_.resize(need, -1);
+	allyOf_[a] = b;
+	allyOf_[b] = a;
+}
+
+void GameMap::breakAlliance(int a) {
+	const int b = allyOf(a);
+	if (b < 0) return;
+	allyOf_[a] = -1;
+	allyOf_[b] = -1;
+}
+
+int GameMap::allyOf(int factionIndex) const {
+	if (factionIndex < 0 || factionIndex >= static_cast<int>(allyOf_.size())) return -1;
+	return allyOf_[factionIndex];
+}
+
+bool GameMap::allyHasForcesIn(const std::string& territoryName, int factionIndex) const {
+	const int ally = allyOf(factionIndex);
+	if (ally < 0) return false;
+	const territory* terr = getTerritory(territoryName);
+	if (terr == nullptr) return false;
+	for (const auto& stack : terr->unitsPresent) {
+		if (stack.factionOwner == ally && (stack.normal_units > 0 || stack.elite_units > 0)) return true;
+	}
+	return false;
+}
+
 bool GameMap::canAddFactionToTerritory(const std::string& territoryName, int factionIndex) const {
 	const territory* terr = getTerritory(territoryName);
 	if (terr == nullptr) return false;
 
 	if (terr->terrain == terrainType::northPole) return true;
+
+	// Allies may not enter a territory where their ally has forces.
+	if (allyHasForcesIn(territoryName, factionIndex)) return false;
 
 	for (const auto& stack : terr->unitsPresent) {
 		if (stack.factionOwner == factionIndex && !stack.advisor) return true;
@@ -811,8 +846,8 @@ bool GameMap::canAddFactionToTerritory(const std::string& territoryName, int fac
 bool GameMap::canAddAdvisorToTerritory(const std::string& territoryName, int factionIndex) const {
 	const territory* terr = getTerritory(territoryName);
 	if (terr == nullptr) return false;
-	(void)factionIndex;
-	return true;
+	// Advisors coexist with anyone, except an ally (allies never share a territory).
+	return terr->terrain == terrainType::northPole || !allyHasForcesIn(territoryName, factionIndex);
 }
 
 std::vector<std::string> GameMap::getTerritoriesWithUnits(int factionIndex) const {

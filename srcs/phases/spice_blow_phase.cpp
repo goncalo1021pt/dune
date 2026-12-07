@@ -1,3 +1,4 @@
+#include "phases/nexus.hpp"
 #include "phases/spice_blow_phase.hpp"
 #include "game.hpp"
 #include "map.hpp"
@@ -144,6 +145,7 @@ void SpiceBlowPhase::execute(PhaseContext& ctx) {
 
 	// Get minimal view (only what this phase needs)
 	auto view = ctx.getSpiceBlowView();
+	bool nexus = false;
 
 	const int blowCount = view.spiceDeck.isUsingExtendedSpiceBlow() ? 2 : 1;
 
@@ -160,9 +162,8 @@ void SpiceBlowPhase::execute(PhaseContext& ctx) {
 				ctx.logger->logDebug("Draw " + std::to_string(blowIndex + 1) + ": WORM");
 			}
 
-			if (view.turnNumber > 1 && ctx.logger) {
-				ctx.logger->logDebug("NEXUS triggered (alliances not implemented yet)");
-			}
+			// Shai-Hulud after the first turn brings a Nexus at the end of the phase.
+			if (view.turnNumber > 1) nexus = true;
 
 			if (targetDiscardPile.empty()) {
 				ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud appears, but there is nothing to devour yet");
@@ -233,4 +234,5 @@ void SpiceBlowPhase::execute(PhaseContext& ctx) {
 		view.spiceDeck.discardCard(card, discardPileIndex);
 	}
 
+	if (nexus) runNexus(ctx);
 }

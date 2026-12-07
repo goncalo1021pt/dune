@@ -575,14 +575,15 @@ void Game::runGame() {
 			FactionAbility* ability = players[i]->getFactionAbility();
 			if (ability && ability->checkSpecialVictory(ctx)) {
 				gameEnded = true;
-				if (eventLogger) {
-					Event e(EventType::GAME_ENDED,
-						"SPECIAL VICTORY! " + players[i]->getFactionName() +
-						" wins because no faction claimed victory before turn limit!",
-						turnNumber, "");
-					e.playerFaction = players[i]->getFactionName();
-					eventLogger->logEvent(e);
-				}
+				// The Guild's ally wins with them (#73).
+				const int ally = _map.allyOf(i);
+				std::string winners = players[i]->getFactionName();
+				if (ally >= 0) winners += "," + players[ally]->getFactionName();
+				ctx.announce(EventType::GAME_ENDED,
+					"SPECIAL VICTORY! " + players[i]->getFactionName() +
+						(ally >= 0 ? " and their ally " + players[ally]->getFactionName() + " win" : " wins") +
+						" because no faction claimed victory before the turn limit!",
+					players[i]->getFactionName(), "", {{"winners", winners}});
 				break;
 			}
 		}

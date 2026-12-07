@@ -686,7 +686,8 @@ void BattlePhase::execute(PhaseContext& ctx) {
 			// Check if contested (other players also have units)
 			bool contested = false;
 			for (size_t i = 0; i < view.players.size(); ++i) {
-				if (i != (size_t)playerIdx) {
+				// Allies never battle each other.
+				if (i != (size_t)playerIdx && static_cast<int>(i) != view.map.allyOf(playerIdx)) {
 					int otherUnits = view.map.getCombatUnitsInTerritory(terr.name, i);
 					if (otherUnits > 0) {
 						contested = true;
@@ -748,7 +749,7 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 	// Find all defenders in this territory
 	std::vector<int> defenderIndices;
 	for (size_t i = 0; i < view.players.size(); ++i) {
-		if (i != (size_t)attackerIdx) {
+		if (i != (size_t)attackerIdx && static_cast<int>(i) != view.map.allyOf(attackerIdx)) {
 			int units = view.map.getCombatUnitsInTerritory(territoryName, i);
 			if (units > 0) {
 				defenderIndices.push_back(i);

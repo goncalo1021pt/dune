@@ -64,7 +64,10 @@ func _test() -> Variant:
 	game.get_node("Layout/Side/Box/GameOver/Box/Results").pressed.emit()
 	_check(await _wait_for("results"), "See results opens the results screen")
 	var results = current_scene
-	_check(results.get_node("Panel/Box/Winner").text == "%s wins" % res.winner, "results show the winner")
+	var expected_head: String = load("res://scenes/game/results.gd").headline(res.winners, "")
+	_check(res.winners.has(res.winner), "the winner is among the winners (%s)" % [res.winners])
+	_check(results.get_node("Panel/Box/Winner").text == expected_head,
+		"results show the winners (%s)" % results.get_node("Panel/Box/Winner").text)
 	_check(not results.get_node("Panel/Box/How").text.is_empty(), "results explain the victory type")
 	_check(results.get_node("Panel/Box/Spice").get_child_count() == 12, "results list 6 spice rows")
 	results.get_node("Panel/Box/Footer/Again").pressed.emit()
@@ -157,8 +160,15 @@ func _test() -> Variant:
 	game.show_results()
 	_check(await _wait_for("results"), "and shows its results")
 	var head: String = current_scene.get_node("Panel/Box/Winner").text
-	_check(head == "You won" if rp.winner == "Fremen" else head.ends_with("wins") or head == "No winner",
+	_check(head.begins_with("You won") if rp.winners.has("Fremen") else (head.ends_with("win") or head.ends_with("wins") or head == "No winner"),
 		"results headline speaks to you (%s)" % head)
+	# Alliances (#73): allies win together.
+	var R := load("res://scenes/game/results.gd")
+	_check(R.headline(["Fremen", "Atreides"], "Fremen") == "You won with Atreides", "you win with your ally")
+	_check(R.headline(["Harkonnen", "Spacing Guild"], "Fremen") == "Harkonnen and Spacing Guild win", "allies win together")
+	_check(R.headline(["Emperor"], "") == "Emperor wins" and R.headline([], "Fremen") == "No winner", "single winner, no winner")
+	_check(R.victory_type("Atreides and Fremen hold 4 strongholds and win together!", "Atreides").begins_with("Alliance victory"),
+		"an alliance victory is named")
 	_check(current_scene.get_node("Panel/Box/Facts").text.contains("you played Fremen"), "results say which faction you played")
 	await _press_action("ui_cancel")
 	_check(await _wait_for("main_menu"), "Esc on results goes to the main menu")
