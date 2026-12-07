@@ -381,8 +381,9 @@ func _refresh_snapshot() -> void:
 	battle_view.faction_names = names
 	traitor_pick.faction_names = names
 	_turn_label.text = "Turn %d · %s" % [int(game.get("turn", 0)), str(game.get("phase", "")).capitalize()]
-	var detail := "Storm in sector %d   ·   Seed %d" % [
-		int(_snapshot.get("storm", {}).get("sector", 0)), int(config.seed)]
+	var storm: Dictionary = map_view.storm_position()
+	var detail := "%s   ·   Seed %d" % [
+		("Storm in sector %d" % storm.sector) if storm.placed else "Storm at Storm Start", int(config.seed)]
 	if not your_faction().is_empty():
 		detail = "You are %s   ·   %s" % [your_faction(), detail]
 	_detail_label.text = detail

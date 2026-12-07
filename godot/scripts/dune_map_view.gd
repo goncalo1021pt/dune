@@ -253,14 +253,26 @@ func _draw_hover_label() -> void:
 	draw_rect(rect, Color(0, 0, 0, 0.75))
 	draw_string(_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 
+## Sector of the Storm Start marker on the board (sector 1).
+const STORM_START_SECTOR := 1
+
+## Where to draw the storm, and whether it has been placed yet. The engine
+## reports sector 0 until it places the storm on turn 1 (#82); until then
+## the storm waits on the Storm Start sector, drawn fainter.
+func storm_position() -> Dictionary:
+	var sector := int(_snapshot.get("storm", {}).get("sector", 0))
+	if sector < 1 or sector > SECTOR_COUNT:
+		return {"sector": STORM_START_SECTOR, "placed": false}
+	return {"sector": sector, "placed": true}
+
 # Storm as a translucent wedge over the board's real sector. Needs the
 # board calibration the importer writes; without it, no overlay.
 func _draw_storm_overlay_board() -> void:
-	if not _skin.has_board:
+	if not _skin.has_board or _snapshot.is_empty():
 		return
-	var sector := int(_snapshot.get("storm", {}).get("sector", 0))
-	if sector < 1 or sector > SECTOR_COUNT:
-		return
+	var pos := storm_position()
+	var sector: int = pos.sector
+	var color: Color = _skin.storm_color if pos.placed else Color(_skin.storm_color, _skin.storm_color.a * 0.5)
 	var mid := _skin.sector_center_angle(sector)
 	var half := deg_to_rad(absf(_skin.sector_step_deg)) * 0.5
 	var c := _skin_to_view(_skin.board_center)
@@ -270,17 +282,17 @@ func _draw_storm_overlay_board() -> void:
 	for i in range(subs + 1):
 		var ang := lerpf(mid - half, mid + half, float(i) / subs)
 		pts.push_back(c + Vector2(cos(ang), sin(ang)) * r)
-	draw_colored_polygon(pts, _skin.storm_color)
+	draw_colored_polygon(pts, color)
 	var outline := pts.duplicate()
 	outline.push_back(c)
-	draw_polyline(outline, Color(_skin.storm_color, 0.9), 1.5, true)
+	draw_polyline(outline, Color(color, 0.9 if pos.placed else 0.45), 1.5, true)
 
 # Storm overlay: procedural mode.
 func _draw_storm_overlay() -> void:
-	var storm: Dictionary = _snapshot.get("storm", {})
-	var sector := int(storm.get("sector", 0))
-	if sector < 1 or sector > SECTOR_COUNT:
+	if _snapshot.is_empty():
 		return
+	var pos := storm_position()
+	var sector: int = pos.sector
 	var center := size * 0.5
 	var view_min := minf(size.x, size.y)
 	var r_outer := view_min * RING_OUTER_RADIUS_FRAC
@@ -293,7 +305,7 @@ func _draw_storm_overlay() -> void:
 		var ang := lerpf(ang_start, ang_end, t)
 		pts.push_back(center + Vector2(cos(ang), sin(ang)) * r_outer)
 	pts.push_back(center)
-	draw_colored_polygon(pts, STORM_COLOR)
+	draw_colored_polygon(pts, STORM_COLOR if pos.placed else Color(STORM_COLOR, STORM_COLOR.a * 0.5))
 
 func _draw_territories_procedural(center: Vector2, r_inner: float, r_outer: float) -> void:
 	var territories: Array = _snapshot.get("map", {}).get("territories", [])

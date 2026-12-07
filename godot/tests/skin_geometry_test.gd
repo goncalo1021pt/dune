@@ -76,6 +76,13 @@ func _test() -> Variant:
 		_check(rs.territories["Habbanya Ridge Flat"].shapes[0].holes.size() == 1, "real skin: Ridge Flat has the sietch as a hole")
 	else:
 		print("  (no imported skin installed; real-data checks skipped)")
+	# The storm waits on Storm Start (sector 1) until the engine places it (#82).
+	var view = load("res://scripts/dune_map_view.gd").new()
+	view.set_snapshot({"storm": {"sector": 0}, "map": {"territories": []}, "players": []})
+	_check(view.storm_position() == {"sector": 1, "placed": false}, "an unplaced storm sits on Storm Start")
+	view.set_snapshot({"storm": {"sector": 7}, "map": {"territories": []}, "players": []})
+	_check(view.storm_position() == {"sector": 7, "placed": true}, "a placed storm is where the engine says")
+	view.free()
 	return true
 
 func _check(cond: bool, what: String) -> void:
