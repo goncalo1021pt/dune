@@ -17,6 +17,9 @@ const ROW_CONTROL_WIDTH := 460.0
 
 ## What the Back button / Esc does. Defaults to Router.back(); an overlay can
 ## replace it.
+## Board highlight speeds: [setting value, label].
+const HIGHLIGHT_SPEEDS := [["normal", "Normal"], ["fast", "Fast"], ["off", "Off"]]
+
 var close_handler: Callable = func():
 	if not await Router.back():
 		Router.go("main_menu", {}, false)
@@ -99,6 +102,13 @@ func _build_gameplay() -> void:
 		Settings.set_value("ui", "skin", "<none>" if i == 0 else _skin_paths[i - 1]))
 	_row(grid, "Board skin", skin, "ui/skin",
 		"Board art for the map, menu and intro. Install more with tools/skin_import.py.")
+
+	var highlights := OptionButton.new()
+	for item in HIGHLIGHT_SPEEDS:
+		highlights.add_item(item[1])
+	highlights.item_selected.connect(func(i): Settings.set_value("ui", "board_highlights", HIGHLIGHT_SPEEDS[i][0]))
+	_row(grid, "Board highlights", highlights, "ui/board_highlights",
+		"Shows shipments, moves, battles, spice and the storm on the board as they happen.")
 
 func _build_controls() -> void:
 	var grid := _new_tab("Controls")
@@ -197,6 +207,12 @@ func _refresh() -> void:
 				(c as OptionButton).select(0 if v else 1)
 			"display/vsync":
 				(c as CheckButton).button_pressed = v
+			"ui/board_highlights":
+				var i := 0
+				for k in HIGHLIGHT_SPEEDS.size():
+					if HIGHLIGHT_SPEEDS[k][0] == str(v):
+						i = k
+				(c as OptionButton).select(i)
 			"ui/skin":
 				var i := 0
 				if str(v) == "<none>":

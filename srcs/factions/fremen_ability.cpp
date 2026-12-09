@@ -138,7 +138,7 @@ bool FremenAbility::onWormHitsTerritory(PhaseContext& ctx, const std::string& te
 		ctx.announce(EventType::UNITS_MOVED,
 			"Fremen ride the worm from " + territoryName + " to " + destinationTerritory + " with " +
 				countOf(fremenUnitsHere, "force", "forces"),
-			"Fremen", destinationTerritory);
+			"Fremen", destinationTerritory, {{"from", territoryName}});
 	}
 
 	return true;  // Fremen units were evacuated

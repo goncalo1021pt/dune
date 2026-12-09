@@ -173,6 +173,7 @@ void StormPhase::execute(PhaseContext& ctx) {
 				"Storm placed at sector " + std::to_string(view.stormSector),
 				ctx.turnNumber, "STORM");
 			e.territory = std::to_string(view.stormSector);
+			e.details = {{"to", std::to_string(view.stormSector)}};
 			ctx.logger->logEvent(e);
 		}
 		logFremenStormPrescience();
@@ -216,6 +217,7 @@ void StormPhase::execute(PhaseContext& ctx) {
 			", now sector " + std::to_string(view.stormSector) + ")",
 			ctx.turnNumber, "STORM");
 		e.spiceValue = view.lastStormCard;
+		e.details = {{"from", std::to_string(prevSector)}, {"to", std::to_string(view.stormSector)}};
 		ctx.logger->logEvent(e);
 	}
 

@@ -46,6 +46,8 @@ const DEFAULTS := {
 		# res:// path of the last skin picked, "" for the first available,
 		# "<none>" for the procedural map. Key predates this autoload.
 		"skin": "",
+		# What just happened, drawn on the board (#72): "normal", "fast" or "off".
+		"board_highlights": "normal",
 	},
 }
 

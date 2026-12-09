@@ -657,3 +657,85 @@ func _draw_outlined_text(pos: Vector2, text: String, font_size: int, color: Colo
 	var origin := pos + Vector2(-w * 0.5, _font.get_ascent(font_size) * 0.5 - 1)
 	draw_string_outline(_font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 4, outline)
 	draw_string(_font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
+# --- Geometry for overlays (board highlights, #72) ---
+
+## A territory's shape(s) in view space: the skin's outlines on the board,
+## the procedural ring piece otherwise. Empty if the territory is unknown.
+func territory_view_polygons(territory_name: String) -> Array:
+	var out := []
+	if _board_mode() and not _skin.territories.is_empty():
+		for poly in _skin.territory_fill_polygons(territory_name):
+			out.append(_to_view(poly))
+		return out
+	var sectors := _sectors_of(territory_name)
+	var ring := DuneMapData.ring_for(territory_name)
+	if sectors.is_empty() and ring != 0:
+		return out
+	var view_min := minf(size.x, size.y)
+	var poly := _territory_polygon(ring, sectors, size * 0.5,
+		view_min * RING_INNER_RADIUS_FRAC, view_min * RING_OUTER_RADIUS_FRAC)
+	if not poly.is_empty():
+		out.append(poly)
+	return out
+
+## Where to point at a territory: its force anchor on the board, else the
+## middle of its shape.
+func territory_center(territory_name: String) -> Vector2:
+	var sectors := _sectors_of(territory_name)
+	if _skin != null:
+		var p = _skin.force_anchor(territory_name, int(sectors[0]) if not sectors.is_empty() else -1)
+		if p != null:
+			return _skin_to_view(p)
+	if _board_mode():
+		var best := PackedVector2Array()
+		for poly in territory_view_polygons(territory_name):
+			if poly.size() > best.size():
+				best = poly
+		if not best.is_empty():
+			var sum := Vector2.ZERO
+			for q in best:
+				sum += q
+			return sum / best.size()
+	return _anchor_for(territory_name, sectors)
+
+## The storm's wedge over `sector`, in view space (both map modes).
+func storm_wedge(sector: int) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var c: Vector2
+	var r: float
+	var mid: float
+	var half: float
+	if _board_mode() and _skin.has_board:
+		c = _skin_to_view(_skin.board_center)
+		r = _skin.board_radius * _skin_scale
+		mid = _skin.sector_center_angle(sector)
+		half = deg_to_rad(absf(_skin.sector_step_deg)) * 0.5
+	else:
+		c = size * 0.5
+		r = minf(size.x, size.y) * RING_OUTER_RADIUS_FRAC
+		var a0 := _sector_angle(sector)
+		var a1 := _sector_angle(sector + 1)
+		mid = (a0 + a1) * 0.5
+		half = absf(a1 - a0) * 0.5
+	pts.push_back(c)
+	for i in 13:
+		var a := lerpf(mid - half, mid + half, i / 12.0)
+		pts.push_back(c + Vector2(cos(a), sin(a)) * r)
+	return pts
+
+## A faction's colour (the skin's, if it has one).
+func faction_color_of(faction_name: String) -> Color:
+	var idx := -1
+	for p in _snapshot.get("players", []):
+		if str(p.get("faction_name", "")) == faction_name:
+			idx = int(p.get("faction_index", -1))
+	var c := DuneMapData.faction_color(idx)
+	return _skin.faction_color(faction_name, c) if _skin != null else c
+
+func _sectors_of(territory_name: String) -> Array:
+	for t in _snapshot.get("map", {}).get("territories", []):
+		if str(t.get("name", "")) == territory_name:
+			return t.get("sectors", [])
+	return []
+

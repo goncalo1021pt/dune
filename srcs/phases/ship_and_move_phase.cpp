@@ -550,7 +550,7 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 	ctx.announce(EventType::UNITS_SHIPPED,
 		player->getFactionName() + " ships " + countOf(totalUnits, "force", "forces") + " from " + source.territory +
 			" to " + toTerritory + " for " + std::to_string(cost) + " spice",
-		player->getFactionName(), toTerritory);
+		player->getFactionName(), toTerritory, {{"from", source.territory}});
 
 	return true;
 }
@@ -1092,6 +1092,7 @@ bool ShipAndMovePhase::moveUnits(PhaseContext& ctx, int factionIndex,
 		e.playerFaction = view.players[factionIndex]->getFactionName();
 		e.territory     = toTerritory;
 		e.unitCount     = totalUnits;
+		e.details       = {{"from", fromTerritory}};   // the board draws the move (#72)
 		ctx.logger->logEvent(e);
 	}
 	

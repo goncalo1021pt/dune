@@ -169,6 +169,9 @@ picks, the Bene Gesserit prediction, Fremen and Atreides prescience.
 | `NEXUS` | a Nexus starts (no faction), or a faction declines a proposed alliance |
 | `ALLIANCE_FORMED` / `ALLIANCE_BROKEN` | `details.a`, `details.b`: the two factions |
 | `GAME_ENDED` | `details.winners`: comma-separated factions (two when allies win together) |
+| `UNITS_MOVED` | a move or a Fremen worm ride to `territory`; `details.from` is where the forces left (#72) |
+| `UNITS_SHIPPED` | a shipment to `territory`; a cross-ship also has `details.from` (#72) |
+| `STORM_PLACED` / `STORM_MOVED` | `details.to` (and `details.from` for a move): storm sectors, as strings (#72) |
 
 ### Battle events (#56)
 

@@ -128,6 +128,10 @@ func _test() -> Variant:
 	# The log shows everyone's actions (#85), not just yours.
 	var log_text: String = game._log.get_parsed_text()
 	_check(log_text.contains(" bids ") and log_text.contains(" passes"), "the log shows every bid and pass")
+	# Board highlights (#72): what happened is shown on the board, and log
+	# lines about a place link to it.
+	_check(game.highlights.shown_count > 0, "the board highlighted what happened (%d)" % game.highlights.shown_count)
+	_check(game._log.text.contains("[url="), "log lines about a territory are links")
 	_check(log_text.contains("— Turn 2 —"), "turns are marked in the log")
 	_check(not log_text.contains("Fremen Fremen"), "faction names aren't doubled")
 	var Game := load("res://scenes/game/game.gd")
