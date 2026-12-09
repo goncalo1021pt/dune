@@ -254,6 +254,9 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `nexus.break` | yn | break your alliance (context `ally`) |
 | `nexus.propose` | select | propose an alliance: options are the factions without an ally; `allow_none` = don't |
 | `nexus.accept` | yn | accept a proposed alliance (context `from`) |
+| `ally.free_revival` | yn | Fremen: let the ally (context `ally`) revive up to 3 forces free this turn |
+| `ally.revival` | int | Emperor: how many extra forces of the ally (context `ally`, `cost_each`) to pay to revive, 0..3 |
+| `ally.worm_protect` | yn | Fremen: protect the ally's forces (context `ally`, `territory`) from the worm |
 | `ship.type` | select | Spacing Guild: normal shipment, cross-ship or back to reserves |
 | `ship.from` / `ship.to` | select | territory to ship from (Guild) / to. Options are territory names. `ship.to` context: `forces` (in reserve), `spice`. Only territories where one force is affordable are offered |
 | `ship.count` | int | forces to ship; `int_max` is capped by your spice. Context: `territory`, `spice` |

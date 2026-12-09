@@ -14,11 +14,11 @@ const GOAL := """[font_size=26]Control three strongholds.[/font_size]
 
 The five strongholds are [color=%s]Arrakeen, Carthag, Sietch Tabr, Habbanya Sietch[/color] and [color=%s]Tuek's Sietch[/color]. A faction that controls three of them at the end of a turn (the Mentat Pause) wins.
 
-The game lasts [b]10 turns[/b]. If nobody has won by then, the [color=%s]Spacing Guild[/color] wins (when it's in the game).
+The game lasts [b]10 turns[/b]. If nobody has won by then, the [b]Fremen[/b] win if they (or nobody) hold Sietch Tabr and Habbanya Sietch and neither Harkonnen, Atreides nor Emperor hold Tuek's Sietch; otherwise the [color=%s]Spacing Guild[/color] wins (when it's in the game).
 
 At the start the [color=%s]Bene Gesserit[/color] secretly predict a winner and a turn. If that faction wins on that turn (alone or with an ally), the Bene Gesserit win alone instead.
 
-[b]Alliances.[/b] From turn 2, whenever Shai-Hulud appears in the Spice Blow there is a [b]Nexus[/b]: each faction may break its alliance, then propose one to a faction without an ally, who accepts or declines. An alliance is two factions, and everyone sees it. Allies may not enter a territory where their ally has forces (except the Polar Sink), so they never fight each other, and they [b]win together with 4 strongholds[/b] between them. The Spacing Guild's ally shares its special victory. Some factions also help their ally in battle: Atreides may see one element of the ally's opponent's plan, the Bene Gesserit may Voice that opponent, and Harkonnen may reveal their traitors against it (the ally wins).
+[b]Alliances.[/b] From turn 2, whenever Shai-Hulud appears in the Spice Blow there is a [b]Nexus[/b]: each faction may break its alliance, then propose one to a faction without an ally, who accepts or declines. An alliance is two factions, and everyone sees it. Allies may not enter a territory where their ally has forces (except the Polar Sink), so they never fight each other, and they [b]win together with 4 strongholds[/b] between them. The Fremen's and the Spacing Guild's allies share their special victories. Some factions also help their ally in battle: Atreides may see one element of the ally's opponent's plan, the Bene Gesserit may Voice that opponent, and Harkonnen may reveal their traitors against it (the ally wins). The Fremen may protect their ally from sandworms and let them revive 3 forces for free; the Emperor may pay for up to 3 extra revivals of their ally's forces.
 
 Six factions take part, each with its own abilities: Atreides, Harkonnen, Fremen, Emperor, Spacing Guild and Bene Gesserit.
 
@@ -26,10 +26,10 @@ At the start every faction draws four [b]traitor[/b] cards and secretly keeps on
 
 const PHASES := [
 	["Storm", "The storm moves around the board. Forces and spice in the desert sectors it passes are destroyed."],
-	["Spice Blow", "Spice appears in a desert territory, or a sandworm appears and devours what's there."],
+	["Spice Blow", "Spice appears in a desert territory, or a sandworm appears and devours what's there (devoured forces go to the Tleilaxu Tanks)."],
 	["CHOAM Charity", "Factions with 0 or 1 spice can collect charity to get back up to 2."],
 	["Bidding", "Treachery cards are auctioned face down: bid spice for weapons, defenses and special cards. The bidding screen shows the high bid, who is still in and the bids so far; Pass, a quick bid, or any amount on the slider."],
-	["Revival", "Bring forces and leaders back from the Tleilaxu Tanks."],
+	["Revival", "Bring forces and leaders back from the Tleilaxu Tanks: your free forces, then 2 spice each, at most 3 a turn."],
 	["Shipment & Movement", "Ship forces onto Arrakis (paying spice), then move them across the board."],
 	["Battle", "Factions sharing a territory fight with a leader, dialled forces and treachery cards. If your traitor card names the opposing leader, you can reveal it and win outright."],
 	["Spice Collection", "Forces in a territory with spice collect it."],

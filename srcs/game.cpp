@@ -575,15 +575,19 @@ void Game::runGame() {
 			FactionAbility* ability = players[i]->getFactionAbility();
 			if (ability && ability->checkSpecialVictory(ctx)) {
 				gameEnded = true;
-				// The Guild's ally wins with them (#73).
+				// The ally wins with them (#73, #107). Players are created in
+				// faction order, so a Fremen victory is found before the Guild's.
 				const int ally = _map.allyOf(i);
-				std::string winners = players[i]->getFactionName();
+				const std::string name = players[i]->getFactionName();
+				std::string winners = name;
 				if (ally >= 0) winners += "," + players[ally]->getFactionName();
+				const std::string reason = (name == "Fremen")
+					? " because their plans to alter Dune succeeded: they hold the sietches and no invader holds Tuek's Sietch!"
+					: " because no faction claimed victory before the turn limit!";
 				ctx.announce(EventType::GAME_ENDED,
-					"SPECIAL VICTORY! " + players[i]->getFactionName() +
-						(ally >= 0 ? " and their ally " + players[ally]->getFactionName() + " win" : " wins") +
-						" because no faction claimed victory before the turn limit!",
-					players[i]->getFactionName(), "", {{"winners", winners}});
+					"SPECIAL VICTORY! " + name +
+						(ally >= 0 ? " and their ally " + players[ally]->getFactionName() + " win" : " wins") + reason,
+					name, "", {{"winners", winners}});
 				break;
 			}
 		}

@@ -4,6 +4,7 @@
 #include "events/event.hpp"
 #include "logger/event_logger.hpp"
 #include "map.hpp"
+#include "settings.hpp"
 #include "interaction/interaction_adapter.hpp"
 #include "reactions/reaction_engine.hpp"
 #include <queue>
@@ -326,4 +327,22 @@ void FremenAbility::placeStartingForces(PhaseContext& ctx) {
 		ctx.logger->logDebug("  " + territories[1] + ": " + std::to_string(distribution[1]) + " units");
 		ctx.logger->logDebug("  " + territories[2] + ": " + std::to_string(distribution[2]) + " units");
 	}
+}
+
+bool FremenAbility::checkSpecialVictory(PhaseContext& ctx) const {
+	if (ctx.turnNumber < GameConstants::MAX_TURNS) return false;
+	const int fremen = ctx.playerOf("Fremen");
+	// Forces (not Bene Gesserit advisors) of any faction but the Fremen.
+	auto othersOccupy = [&](const std::string& t) {
+		for (int i = 0; i < ctx.playerCount; ++i) {
+			if (i != fremen && ctx.map.getCombatUnitsInTerritory(t, i) > 0) return true;
+		}
+		return false;
+	};
+	if (othersOccupy("Sietch Tabr") || othersOccupy("Habbanya Sietch")) return false;
+	for (const char* f : {"Harkonnen", "Atreides", "Emperor"}) {
+		const int i = ctx.playerOf(f);
+		if (i >= 0 && ctx.map.getCombatUnitsInTerritory("Tuek's Sietch", i) > 0) return false;
+	}
+	return true;
 }

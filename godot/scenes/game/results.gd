@@ -59,6 +59,8 @@ static func victory_type(message: String, winner: String) -> String:
 		return "Bene Gesserit prediction came true"
 	if m.contains("win together"):
 		return "Alliance victory: 4 strongholds between them"
+	if m.contains("plans to alter dune"):
+		return "Fremen special victory: the sietches are theirs"
 	if m.contains("special victory"):
 		return "Special victory: no one controlled enough strongholds"
 	if m.contains("controls") or m.contains("cities"):

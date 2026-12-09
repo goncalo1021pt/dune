@@ -1,11 +1,17 @@
 // Ally powers (#107): each faction's ALLIANCE text from the 2019 rulebook.
 // Battle powers: Atreides prescience, the Bene Gesserit Voice and Harkonnen
-// traitors also work in their ally's battles.
+// traitors also work in their ally's battles. Revival: at most 3 forces a
+// turn; Fremen may give their ally 3 free, the Emperor may pay for 3 more.
+// Worms: devoured forces go to the Tanks; Fremen may protect their ally.
+// Victory: the Fremen special victory, shared with the ally.
 
 #include "doctest/doctest.h"
 #include "events/event_recorder.hpp"
 #include "game.hpp"
 #include "interaction/interaction_adapter.hpp"
+#include "map.hpp"
+#include "player.hpp"
+#include "events/game_event.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -66,9 +72,10 @@ struct Willing : IInteractionAdapter {
 		r.correlation_id = req.correlation_id;
 		if (req.kind == "yn") {
 			r.payload_json = (req.topic == "nexus.propose" || req.topic == "nexus.accept" ||
-				req.topic == "battle.voice" || req.topic == "battle.traitor") ? "y" : "n";
+				req.topic == "battle.voice" || req.topic == "battle.traitor" ||
+				req.topic.rfind("ally.", 0) == 0) ? "y" : "n";
 		} else if (req.kind == "int") {
-			r.payload_json = std::to_string(req.int_min);
+			r.payload_json = std::to_string(req.topic.rfind("ally.", 0) == 0 ? req.int_max : req.int_min);
 		} else {
 			r.payload_json = (req.options.empty() || (req.allow_none && req.topic != "nexus.propose"))
 				? "" : req.options.front();
@@ -166,6 +173,145 @@ TEST_CASE("a human Bene Gesserit is offered the Voice in their ally's battle") {
 		}
 	}
 	CHECK(offered > 0);
+}
+
+TEST_CASE("revival: 3 a turn, Fremen and Emperor help their ally") {
+	int fremenGifts = 0;
+	int emperorPaid = 0;
+	for (unsigned int seed = 1; seed <= 40; ++seed) {
+		CAPTURE(seed);
+		Game g(6, seed, false);
+		Alliances al;
+		std::map<std::string, int> helped;   // faction -> forces the Emperor paid for, this turn
+		bool fremenGave = false;
+		for (const json& e : runEvents(g)) {
+			al.see(e);
+			const std::string type = e["type"];
+			const std::string msg = e.value("message", "");
+			if (type == "FACTION_ABILITY_USED" && msg.find("Fremen let their ally ") == 0) {
+				++fremenGifts;
+				fremenGave = true;
+				CHECK(msg.find("Fremen let their ally " + al.of("Fremen") + " ") == 0);
+			} else if (type == "FACTION_ABILITY_USED" && msg.find("Emperor pays ") == 0) {
+				++emperorPaid;
+				CHECK(msg.find("of their ally " + al.of("Emperor")) != std::string::npos);
+			} else if (type == "FORCES_REVIVED") {
+				CAPTURE(msg);
+				const int n = e["unit_count"];
+				const bool byEmperor = msg.find("paid by the Emperor") != std::string::npos;
+				CHECK(n <= (byEmperor ? 6 : 3));
+				if (byEmperor) CHECK(al.of(e["player_faction"]) == "Emperor");
+				// The gift is only offered when it revives more than the base free forces.
+				if (fremenGave) CHECK((msg.find("(2 free") != std::string::npos || msg.find("(3 free") != std::string::npos));
+				fremenGave = false;
+			}
+		}
+	}
+	CHECK(fremenGifts > 0);
+	CHECK(emperorPaid > 0);
+}
+
+TEST_CASE("forces devoured by Shai-Hulud go to the Tleilaxu Tanks") {
+	int devoured = 0;
+	for (unsigned int seed = 1; seed <= 20; ++seed) {
+		CAPTURE(seed);
+		Game g(6, seed, false);
+		auto inTanks = [&g]() {
+			int n = 0;
+			for (int i = 0; i < 6; ++i) {
+				n += g.getPlayer(i)->getUnitsDestroyed() + g.getPlayer(i)->getEliteUnitsDestroyed();
+			}
+			return n;
+		};
+		// The Tanks as of the previous event: only the worm's kills happen
+		// between that event and the worm's own.
+		int before = inTanks();
+		auto id = g.getEventBus().subscribe([&](const GameEvent& ge) {
+			const Event& e = ge.event;
+			const int now = inTanks();
+			if (e.type == EventType::UNITS_KILLED && e.message.rfind("Shai-Hulud", 0) == 0) {
+				CAPTURE(e.message);
+				CHECK(now - before == e.unitCount);
+				devoured += e.unitCount;
+			}
+			before = now;
+		});
+		runEvents(g);
+		g.getEventBus().unsubscribe(id);
+	}
+	CHECK(devoured > 0);
+}
+
+TEST_CASE("Fremen protect their ally from worms, and win with them") {
+	int protections = 0;
+	int fremenWins = 0;
+	for (unsigned int seed = 1; seed <= 60; ++seed) {
+		CAPTURE(seed);
+		Game g(6, seed, false);
+		Alliances al;
+		for (const json& e : runEvents(g)) {
+			al.see(e);
+			const std::string msg = e.value("message", "");
+			if (e["type"] == "FACTION_ABILITY_USED" && msg.find("Fremen protect their ally ") == 0) {
+				++protections;
+				CHECK(msg.find("Fremen protect their ally " + al.of("Fremen") + " ") == 0);
+			}
+			if (e["type"] == "GAME_ENDED" && e["player_faction"] == "Fremen" &&
+				msg.find("SPECIAL VICTORY") != std::string::npos) {
+				++fremenWins;
+				const std::string ally = al.of("Fremen");
+				CHECK(detail(e, "winners") == (ally.empty() ? "Fremen" : "Fremen," + ally));
+				// The sietches are the Fremen's (or empty), no invader in Tuek's.
+				const GameMap& m = g.getMap();
+				for (int i = 0; i < 6; ++i) {
+					const std::string f = g.getPlayer(i)->getFactionName();
+					if (f == "Fremen") continue;
+					CHECK(m.getCombatUnitsInTerritory("Sietch Tabr", i) == 0);
+					CHECK(m.getCombatUnitsInTerritory("Habbanya Sietch", i) == 0);
+					if (f == "Harkonnen" || f == "Atreides" || f == "Emperor") {
+						CHECK(m.getCombatUnitsInTerritory("Tuek's Sietch", i) == 0);
+					}
+				}
+			}
+		}
+	}
+	CHECK(protections > 0);
+	CHECK(fremenWins > 0);
+}
+
+TEST_CASE("human Fremen and Emperor are asked how to help their ally") {
+	std::map<std::string, int> asked;   // topic -> times
+	for (int seat : {2, 3}) {   // Fremen, Emperor
+		for (unsigned int seed = 1; seed <= 60; ++seed) {
+			CAPTURE(seat);
+			CAPTURE(seed);
+			Game g(6, seed, true);
+			auto adapter = std::make_unique<Willing>();
+			Willing* a = adapter.get();
+			g.setInteractionAdapter(std::move(adapter));
+			std::vector<bool> seats(6, false);
+			seats[static_cast<size_t>(seat)] = true;
+			g.setHumanSeats(seats);
+			runEvents(g);
+			for (const DecisionRequest& req : a->asked) {
+				CHECK(req.actor_index == seat);
+				if (req.topic.rfind("ally.", 0) != 0) continue;
+				CAPTURE(req.prompt);
+				++asked[req.topic];
+				CHECK(req.context.count("ally") == 1);
+				if (req.topic == "ally.revival") {
+					CHECK(seat == 3);
+					CHECK(req.int_max >= 1);
+					CHECK(req.int_max <= 3);
+				} else {
+					CHECK(seat == 2);
+				}
+			}
+		}
+	}
+	CHECK(asked["ally.free_revival"] > 0);
+	CHECK(asked["ally.revival"] > 0);
+	CHECK(asked["ally.worm_protect"] > 0);
 }
 
 } // TEST_SUITE
