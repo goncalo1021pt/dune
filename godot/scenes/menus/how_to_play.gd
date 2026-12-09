@@ -18,7 +18,7 @@ The game lasts [b]10 turns[/b]. If nobody has won by then, the [color=%s]Spacing
 
 At the start the [color=%s]Bene Gesserit[/color] secretly predict a winner and a turn. If that faction wins on that turn (alone or with an ally), the Bene Gesserit win alone instead.
 
-[b]Alliances.[/b] From turn 2, whenever Shai-Hulud appears in the Spice Blow there is a [b]Nexus[/b]: each faction may break its alliance, then propose one to a faction without an ally, who accepts or declines. An alliance is two factions, and everyone sees it. Allies may not enter a territory where their ally has forces (except the Polar Sink), so they never fight each other, and they [b]win together with 4 strongholds[/b] between them. The Spacing Guild's ally shares its special victory.
+[b]Alliances.[/b] From turn 2, whenever Shai-Hulud appears in the Spice Blow there is a [b]Nexus[/b]: each faction may break its alliance, then propose one to a faction without an ally, who accepts or declines. An alliance is two factions, and everyone sees it. Allies may not enter a territory where their ally has forces (except the Polar Sink), so they never fight each other, and they [b]win together with 4 strongholds[/b] between them. The Spacing Guild's ally shares its special victory. Some factions also help their ally in battle: Atreides may see one element of the ally's opponent's plan, the Bene Gesserit may Voice that opponent, and Harkonnen may reveal their traitors against it (the ally wins).
 
 Six factions take part, each with its own abilities: Atreides, Harkonnen, Fremen, Emperor, Spacing Guild and Bene Gesserit.
 
