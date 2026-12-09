@@ -20,6 +20,7 @@ extends Control
 
 const BoardArt := preload("res://scripts/ui/board_art.gd")
 const DuneSkin := preload("res://scripts/dune_skin.gd")
+const BoardHighlights := preload("res://scripts/board_highlights.gd")
 
 const DEFAULT_CONFIG := {"seed": 42, "players": 6, "mode": "play", "faction": 0, "preview": false}
 const FACTIONS := ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"]
@@ -38,6 +39,8 @@ var _log_lines: Array[String] = []
 var _battle_events: Array = []     # drained but not yet shown on the battle screen
 var _sector_options: Dictionary = {}   # sector number -> option, for a sector question on the board
 var decisions_made := 0
+## What just happened, drawn over the board (#72).
+var highlights: Control = null
 ## The decision currently (or last) asked: tests check whose it was.
 var last_request: Dictionary = {}
 
@@ -67,6 +70,13 @@ func _ready() -> void:
 	map_view.territory_clicked.connect(_on_board_territory)
 	map_view.sector_clicked.connect(_on_board_sector)
 	map_view.back_requested.connect(decision_panel.go_back)
+	highlights = BoardHighlights.new()
+	highlights.name = "Highlights"
+	highlights.map = map_view
+	map_view.add_child(highlights)
+	# A click on a log line lights up its territory.
+	_log.meta_underlined = false
+	_log.meta_clicked.connect(func(meta): highlights.flash(str(meta).uri_decode()))
 	pause.quit_requested.connect(quit_to_menu)
 	_results_button.pressed.connect(show_results)
 	_game_over.visible = false
@@ -191,8 +201,8 @@ func _run_ai() -> void:
 		_status_label.text = "Could not start the engine session."
 		return
 	var rc: int = _session.run_to_end()
-	_drain_events()
 	_refresh_snapshot()
+	_drain_events()
 	if rc != DuneSession.RESULT_DONE:
 		_status_label.text = "Engine stopped unexpectedly (code %d)." % rc
 		return
@@ -215,8 +225,9 @@ func _run_interactive() -> void:
 	# engine and returns the next state, so step() must not be called again.
 	var rc: int = _session.step()
 	while not _stop_requested:
-		_drain_events()
+		# The board first, so the events' highlights and log links use it.
 		_refresh_snapshot()
+		_drain_events()
 		await _play_battle_events()
 		if _stop_requested or _session == null:
 			return
@@ -385,10 +396,21 @@ func _drain_events() -> void:
 			}
 		var line := _format_event(ev, log_viewer())
 		if not line.is_empty():
-			_log_lines.append(line)
+			# Watching the AI shows the final board only; otherwise the board
+			# shows what each event you can see did (#72).
+			if str(config.mode) != "watch":
+				highlights.show_event(ev)
+			_log_lines.append(_link_territory(line, str(ev.get("territory", ""))))
 	while _log_lines.size() > LOG_LINES:
 		_log_lines.pop_front()
 	_log.text = "\n".join(_log_lines)
+
+## A log line that names a territory becomes a link: clicking it lights the
+## territory up on the board.
+func _link_territory(line: String, territory_name: String) -> String:
+	if territory_name.is_empty() or not territory_names().has(territory_name):
+		return line
+	return "[url=%s]%s[/url]" % [territory_name.uri_encode(), line]
 
 ## Log viewer: everything (watch mode) or only public lines (hot-seat, where
 ## everyone shares the screen); otherwise a seat index (play mode).

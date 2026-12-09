@@ -12,6 +12,7 @@ const BINDINGS := [
 	["See a territory's name", "Hover over the board"],
 	["Answer with a place", "Click a highlighted territory or sector on the board"],
 	["Back a step (shipping, moving)", "Right-click the board, Backspace, or ← Back"],
+	["Show where a log line happened", "Click the line in the log"],
 	["Choose a number", "Drag the slider, −/+, Min/Max, then Enter"],
 	["Switch tabs", "Ctrl+Tab, or click the tab"],
 ]
