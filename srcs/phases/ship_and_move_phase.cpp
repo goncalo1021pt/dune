@@ -198,6 +198,12 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 		ctx.logger->logDebug("SHIP_AND_MOVE Phase");
 	}
 
+	// Alliances (#107): allies say how much of their spice the other may ship
+	// with; the Guild's ally ships at the Guild's rate.
+	const int guild = ctx.playerOf("Spacing Guild");
+	guildAlly = guild >= 0 ? ctx.map.allyOf(guild) : -1;
+	allySupport.ask(ctx, "shipments");
+
 	auto view = ctx.getShipAndMoveView();
 	std::vector<bool> didAny(view.players.size(), false);
 
@@ -396,8 +402,10 @@ bool ShipAndMovePhase::executePlayerShipment(PhaseContext& ctx, Player* player) 
 	auto view = ctx.getShipAndMoveView();
 	FactionAbility* ability = player->getFactionAbility();
 	bool isGuild = ability && ability->canCrossShip() && ability->canShipToReserves();
+	// The Guild's ally may also cross-ship (#107), but not ship back to reserves.
+	const bool isGuildAlly = player->getFactionIndex() == guildAlly;
 
-	if (isGuild && ctx.adapterFor(player->getFactionIndex())) {
+	if ((isGuild || isGuildAlly) && ctx.adapterFor(player->getFactionIndex())) {
 		// The Guild ships three ways; skipping is "none".
 		static const std::vector<std::string> kShipmentTypes = {
 			"Normal shipment (from reserves to Dune)",
@@ -408,8 +416,9 @@ bool ShipAndMovePhase::executePlayerShipment(PhaseContext& ctx, Player* player) 
 		req.kind = "select";
 		req.actor_index = player->getFactionIndex();
 		req.topic = "ship.type";
-		req.prompt = "Spacing Guild, how do you want to ship this turn?";
-		req.options = kShipmentTypes;
+		req.prompt = player->getFactionName() + ", how do you want to ship this turn?";
+		req.options = isGuild ? kShipmentTypes
+			: std::vector<std::string>{kShipmentTypes[0], kShipmentTypes[1]};
 		req.allow_none = true;
 		auto resp = ctx.adapterFor(player->getFactionIndex())->requestDecision(req);
 		const std::string pick = (resp && resp->valid) ? resp->payload_json : "";
@@ -484,11 +493,17 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 	}
 	int totalUnits = normalUnits + eliteUnits;
 
+	// Cross-shipping costs the Guild's half price (rounded up), to the bank.
+	auto crossCost = [&](const territory& t) {
+		const int base = (t.terrain == terrainType::city) ? totalUnits : totalUnits * 2;
+		return (base + 1) / 2;
+	};
 	std::vector<std::string> destinationTerritories;
 	for (const auto& terr : view.map.getTerritories()) {
 		if (terr.name == source.territory) continue;
 		if (!GameMap::canEnterTerritory(&terr, ctx.stormSector)) continue;
 		if (!view.map.canAddFactionToTerritory(terr.name, factionIndex)) continue;
+		if (crossCost(terr) > canSpend(ctx, player)) continue;
 		destinationTerritories.push_back(terr.name);
 	}
 	if (destinationTerritories.empty()) {
@@ -527,12 +542,14 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 		toSector = safeDestSectors[sectorIdx];
 	}
 
+	const int cost = crossCost(*dest);
+	allySupport.pay(ctx, factionIndex, cost, player->getFactionName() + "'s shipment");
 	view.map.removeUnitsFromTerritorySector(source.territory, factionIndex, normalUnits, eliteUnits, source.sector);
 	view.map.addUnitsToTerritory(toTerritory, factionIndex, normalUnits, eliteUnits, toSector);
 
 	ctx.announce(EventType::UNITS_SHIPPED,
 		player->getFactionName() + " ships " + countOf(totalUnits, "force", "forces") + " from " + source.territory +
-			" to " + toTerritory,
+			" to " + toTerritory + " for " + std::to_string(cost) + " spice",
 		player->getFactionName(), toTerritory);
 
 	return true;
@@ -558,6 +575,13 @@ bool ShipAndMovePhase::executeGuildReturnToReserveShipment(PhaseContext& ctx, Pl
 		return false;
 	}
 	int totalUnits = normalUnits + eliteUnits;
+	// 1 spice for every 2 forces shipped back (rounded up).
+	const int cost = (totalUnits + 1) / 2;
+	if (cost > canSpend(ctx, player)) {
+		if (ctx.logger) ctx.logger->logDebug("Guild return shipment FAILED: needs " + std::to_string(cost) + " spice");
+		return false;
+	}
+	allySupport.pay(ctx, factionIndex, cost, player->getFactionName() + "'s shipment");
 
 	auto view = ctx.getShipAndMoveView();
 	view.map.removeUnitsFromTerritorySector(source.territory, factionIndex, normalUnits, eliteUnits, source.sector);
@@ -566,7 +590,7 @@ bool ShipAndMovePhase::executeGuildReturnToReserveShipment(PhaseContext& ctx, Pl
 
 	ctx.announce(EventType::UNITS_SHIPPED,
 		player->getFactionName() + " ships " + countOf(totalUnits, "force", "forces") + " from " + source.territory +
-			" back to reserves",
+			" back to reserves for " + std::to_string(cost) + " spice",
 		player->getFactionName(), source.territory);
 
 	return true;
@@ -575,11 +599,19 @@ bool ShipAndMovePhase::executeGuildReturnToReserveShipment(PhaseContext& ctx, Pl
 int ShipAndMovePhase::calculateDeploymentCost(const territory* terr, int unitCount, Player* player) const {
 	if (terr == nullptr || unitCount <= 0 || player == nullptr) return 0;
 	
+	int cost = (terr->terrain == terrainType::city) ? unitCount : unitCount * 2;
 	FactionAbility* ability = player->getFactionAbility();
-	if (ability) return ability->getShipmentCost(terr, unitCount);
-	
-	if (terr->terrain == terrainType::city) return unitCount;
-	return unitCount * 2;
+	if (ability) cost = ability->getShipmentCost(terr, unitCount);
+	// The Guild's ally ships at the Guild's half price (rounded up), when cheaper.
+	if (player->getFactionIndex() == guildAlly) {
+		const int base = (terr->terrain == terrainType::city) ? unitCount : unitCount * 2;
+		cost = std::min(cost, (base + 1) / 2);
+	}
+	return cost;
+}
+
+int ShipAndMovePhase::canSpend(const PhaseContext& ctx, const Player* player) const {
+	return allySupport.buyingPower(ctx, player->getFactionIndex());
 }
 
 std::vector<std::string> ShipAndMovePhase::getValidDeploymentTargets(
@@ -659,11 +691,11 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 	}
 
 	int cost = calculateDeploymentCost(terr, totalUnits, player);
-	if (player->getSpice() < cost) {
+	if (canSpend(ctx, player) < cost) {
 		if (ctx.logger) {
 			ctx.logger->logDebug("Deployment FAILED: " + player->getFactionName() + " needs " + std::to_string(cost) +
 				" spice for " + std::to_string(totalUnits) + " in " + territoryName + ", has " +
-				std::to_string(player->getSpice()));
+				std::to_string(canSpend(ctx, player)));
 		}
 		return false;
 	}
@@ -676,7 +708,7 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 		return false;
 	}
 
-	player->removeSpice(cost);
+	allySupport.pay(ctx, player->getFactionIndex(), cost, player->getFactionName() + "'s shipment");
 	player->deployUnits(totalUnits);
 	view.map.addUnitsToTerritory(territoryName, player->getFactionIndex(),
 	                              normalUnits, eliteUnits, effectiveSector, asAdvisor);
@@ -1092,7 +1124,8 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::aiDecideDeployment(
 	decision.sector       = -1;
 	decision.spiceCost    = 0;
 	
-	if (player->getSpice() < 4 || player->getUnitsReserve() <= 0) return decision;
+	const int spice = canSpend(ctx, player);
+	if (spice < 4 || player->getUnitsReserve() <= 0) return decision;
 	
 	std::vector<std::string> validTargets =
 		getValidDeploymentTargets(ctx, player->getFactionIndex());
@@ -1117,7 +1150,7 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::aiDecideDeployment(
 	
 	int cost = calculateDeploymentCost(terr, 1, player);
 	int maxAffordable = (cost == 0) ? player->getUnitsReserve()
-	                                 : player->getSpice() / cost;
+	                                 : spice / cost;
 	int unitsToDeploy = std::min({3, maxAffordable, player->getUnitsReserve()});
 	if (unitsToDeploy <= 0) return decision;
 	
@@ -1175,10 +1208,14 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 
 	// Offer only territories where at least one force is affordable, so a
 	// shipment never fails at the end for lack of spice.
+	const int spice = canSpend(ctx, player);
+	const int fromAlly = spice - player->getSpice();
+	const std::string spiceText = std::to_string(player->getSpice()) +
+		(fromAlly > 0 ? " + " + std::to_string(fromAlly) + " from your ally" : "");
 	std::vector<std::string> affordable;
 	for (const auto& name : validTargets) {
 		const territory* t = ctx.map.getTerritory(name);
-		if (t && calculateDeploymentCost(t, 1, player) <= player->getSpice()) affordable.push_back(name);
+		if (t && calculateDeploymentCost(t, 1, player) <= spice) affordable.push_back(name);
 	}
 	if (affordable.empty()) return decision;
 
@@ -1201,7 +1238,7 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 		case TERRITORY: {   // 1. Where to (empty = skip shipping).
 			req.kind = "select";
 			req.topic = "ship.to";
-			req.context = {{"forces", std::to_string(totalReserve)}, {"spice", std::to_string(player->getSpice())}};
+			req.context = {{"forces", std::to_string(totalReserve)}, {"spice", std::to_string(spice)}};
 			req.prompt = "Choose a territory to ship to (or skip):";
 			req.options = affordable;
 			req.allow_none = true;
@@ -1216,17 +1253,17 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 		case COUNT: {   // 2. How many (0 = skip), capped by what you can pay for.
 			int maxAffordable = 0;
 			while (maxAffordable < totalReserve &&
-				calculateDeploymentCost(destTerr, maxAffordable + 1, player) <= player->getSpice()) {
+				calculateDeploymentCost(destTerr, maxAffordable + 1, player) <= spice) {
 				++maxAffordable;
 			}
 			req.kind = "int";
 			req.topic = "ship.count";
-			req.context = {{"territory", territoryName}, {"spice", std::to_string(player->getSpice())}};
+			req.context = {{"territory", territoryName}, {"spice", std::to_string(spice)}};
 			const int costOne = calculateDeploymentCost(destTerr, 1, player);
 			const int costMax = calculateDeploymentCost(destTerr, maxAffordable, player);
 			req.prompt = "How many forces to ship to " + territoryName + "? 1 costs " + std::to_string(costOne) +
 				" spice, " + std::to_string(maxAffordable) + " cost " + std::to_string(costMax) +
-				" (you have " + std::to_string(player->getSpice()) + ")";
+				" (you have " + spiceText + ")";
 			req.int_min = 0;
 			req.int_max = maxAffordable;
 			const StepAnswer a = askStep(adapter, req, value);

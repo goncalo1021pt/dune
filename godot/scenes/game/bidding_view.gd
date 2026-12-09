@@ -82,7 +82,10 @@ func show_decision(req: Dictionary) -> void:
 	var high := str(c.get("high_bidder", ""))
 	_bid_big.text = str(current) if not high.is_empty() else "—"
 	_bid_by.text = ("high bid by %s" % high) if not high.is_empty() else "No bid yet"
-	_you.text = "You have %d spice · hand %s/%s%s" % [spice, str(c.get("hand", "?")), str(c.get("hand_limit", "?")),
+	# `spice` (int_max) is what you can bid: your own plus what your ally lets you use (#107).
+	var from_ally := int(c.get("ally_spice", 0))
+	var spice_text := ("%d spice (+%d from your ally)" % [spice - from_ally, from_ally]) if from_ally > 0 else "%d spice" % spice
+	_you.text = "You have %s · hand %s/%s%s" % [spice_text, str(c.get("hand", "?")), str(c.get("hand_limit", "?")),
 		("\nYou foresee: " + seen) if not seen.is_empty() else ""]
 
 	_clear(_bidders)

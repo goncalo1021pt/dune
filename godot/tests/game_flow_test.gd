@@ -152,7 +152,10 @@ func _test() -> Variant:
 	_check(Game._format_event(vision, 2).contains("foresee"), "and shown to the Fremen")
 	# In this real game you are Fremen: you read your own secrets, never Atreides' visions.
 	_check(log_text.contains("Fremen receive "), "you see your starting card")
-	_check(not log_text.contains("Atreides foresee"), "you never see another faction's prescience")
+	# (Atreides' battle prescience is shared with their ally, #107, so only the
+	# visions they keep to themselves are checked.)
+	_check(not log_text.contains("Atreides foresee:") and not log_text.contains("Atreides foresee the next spice"),
+		"you never see another faction's prescience")
 	var seats: Array = game._snapshot.get("players", []).map(func(p): return bool(p.get("human", false)))
 	_check(seats == [false, false, true, false, false, false], "the snapshot marks only your seat human (%s)" % [seats])
 	var rp: Dictionary = game.results_params()

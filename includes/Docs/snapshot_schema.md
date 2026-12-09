@@ -250,16 +250,18 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `battle.casualties` | int | how many elite forces survive |
 | `battle.voice` / `battle.voice_command` | yn / select | Bene Gesserit Voice, also against their ally's opponent (#107) |
 | `battle.prescience` | select | Atreides prescience: which element to see, also in their ally's battles (#107; the answer is known by Atreides and the ally) |
-| `bidding.bid` | int | your bid; `0` passes, anything else must beat `current_bid` (`int_max` = your spice; you're only asked when you can raise). Context: `card_number`, `card_count`, `current_bid`, `high_bidder` (`""` = none yet), `still_in` (comma-separated factions), `spice`, `hand`, `hand_limit`, and `card` (the card's name) only when Atreides is asked (prescience) |
+| `bidding.bid` | int | your bid; `0` passes, anything else must beat `current_bid` (`int_max` = your spice plus what your ally lets you use; you're only asked when you can raise). Context: `card_number`, `card_count`, `current_bid`, `high_bidder` (`""` = none yet), `still_in` (comma-separated factions), `spice` (your own), `ally_spice` (what your ally lets you use, #107), `hand`, `hand_limit`, and `card` (the card's name) only when Atreides is asked (prescience) |
 | `nexus.break` | yn | break your alliance (context `ally`) |
 | `nexus.propose` | select | propose an alliance: options are the factions without an ally; `allow_none` = don't |
 | `nexus.accept` | yn | accept a proposed alliance (context `from`) |
 | `ally.free_revival` | yn | Fremen: let the ally (context `ally`) revive up to 3 forces free this turn |
 | `ally.revival` | int | Emperor: how many extra forces of the ally (context `ally`, `cost_each`) to pay to revive, 0..3 |
 | `ally.worm_protect` | yn | Fremen: protect the ally's forces (context `ally`, `territory`) from the worm |
-| `ship.type` | select | Spacing Guild: normal shipment, cross-ship or back to reserves |
-| `ship.from` / `ship.to` | select | territory to ship from (Guild) / to. Options are territory names. `ship.to` context: `forces` (in reserve), `spice`. Only territories where one force is affordable are offered |
-| `ship.count` | int | forces to ship; `int_max` is capped by your spice. Context: `territory`, `spice` |
+| `ally.support` | int | at the start of Bidding and of Ship and Move: how much of your spice your ally (context `ally`) may use this phase for `purpose` (`bids` / `shipments`), 0..your spice |
+| `ally.gift` | int | Emperor, once a turn at the start of Bidding: spice to give the ally (context `ally`), 0..your spice |
+| `ship.type` | select | Spacing Guild: normal shipment, cross-ship or back to reserves. The Guild's ally gets the first two (#107) |
+| `ship.from` / `ship.to` | select | territory to ship from (Guild) / to. Options are territory names. `ship.to` context: `forces` (in reserve), `spice` (yours plus your ally's offer). Only territories where one force is affordable are offered |
+| `ship.count` | int | forces to ship; `int_max` is capped by your spice (plus your ally's offer). Context: `territory`, `spice` |
 | `ship.from_sector` / `ship.sector` / `move.from_sector` / `move.sector` | select | a sector; options start `"Sector <n>"`. Context: `territory` |
 | `move.from` / `move.to` | select | territory to move from / to. Context: `range` (move.from), `from` and `forces` (move.to) |
 | `move.count` | int | forces to move. Context: `from`, `to` |

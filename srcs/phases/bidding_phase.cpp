@@ -60,6 +60,11 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 		return;
 	}
 
+	// Alliances (#107): the Emperor may give their ally spice, then allies
+	// say how much of their spice the other may bid with.
+	offerEmperorGift(ctx);
+	allySupport.ask(ctx, "bids");
+
 	// Step 3: Dealer deals cards (one for each eligible player)
 	if (ctx.logger) {
 		ctx.logger->logDebug("=== Dealing Cards ===");
@@ -225,7 +230,8 @@ int BiddingPhase::biddingRoundForCard(PhaseContext& ctx, int startingPlayerIndex
 			highestBidder = *activeBidders.begin();
 			int spiceBefore = view.players[highestBidder]->getSpice();
 			if (currentBid > 0) {
-				view.players[highestBidder]->removeSpice(currentBid);
+				allySupport.pay(ctx, highestBidder, currentBid,
+					view.players[highestBidder]->getFactionName() + "'s card");
 				for (size_t i = 0; i < ctx.players.size(); ++i) {
 					FactionAbility* ability = ctx.getAbility(i);
 					if (ability) {
@@ -275,7 +281,8 @@ bool BiddingPhase::askPlayerToBid(PhaseContext& ctx, int playerIndex, int curren
 
 	if (IInteractionAdapter* adapter = ctx.adapterFor(playerIndex)) {
 		// Can't outbid: passing is the only answer, so don't ask.
-		if (player->getSpice() <= currentBid) {
+		const int canSpend = allySupport.buyingPower(ctx, playerIndex);
+		if (canSpend <= currentBid) {
 			announcePass(ctx, player);
 			return false;
 		}
@@ -284,10 +291,11 @@ bool BiddingPhase::askPlayerToBid(PhaseContext& ctx, int playerIndex, int curren
 		req.actor_index = playerIndex;
 		req.topic = "bidding.bid";
 		req.prompt = player->getFactionName() + "'s bid (current: " +
-			std::to_string(currentBid) + ", your spice: " +
-			std::to_string(player->getSpice()) + "). Enter amount (0 to pass): ";
+			std::to_string(currentBid) + ", your spice: " + std::to_string(player->getSpice()) +
+			(canSpend > player->getSpice() ? " + " + std::to_string(canSpend - player->getSpice()) + " from your ally" : "") +
+			"). Enter amount (0 to pass): ";
 		req.int_min = 0;
-		req.int_max = player->getSpice();
+		req.int_max = canSpend;
 		// Everything a bidding screen shows, so it never parses the prompt.
 		FactionAbility* ability = ctx.getAbility(playerIndex);
 		std::string stillIn;
@@ -301,6 +309,7 @@ bool BiddingPhase::askPlayerToBid(PhaseContext& ctx, int playerIndex, int curren
 			{"high_bidder", auctionHighBidder >= 0 ? view.players[auctionHighBidder]->getFactionName() : ""},
 			{"still_in", stillIn},
 			{"spice", std::to_string(player->getSpice())},
+			{"ally_spice", std::to_string(canSpend - player->getSpice())},
 			{"hand", std::to_string(player->getTreacheryCards().size())},
 			{"hand_limit", std::to_string(ability ? ability->getMaxTreacheryCards() : 4)},
 		};
@@ -316,7 +325,7 @@ bool BiddingPhase::askPlayerToBid(PhaseContext& ctx, int playerIndex, int curren
 			announcePass(ctx, player);
 			return false;
 		}
-		if (bid <= currentBid || bid > player->getSpice()) {
+		if (bid <= currentBid || bid > canSpend) {
 			// adapter validated range 0..spice; re-request would loop — treat as pass
 			if (ctx.logger) ctx.logger->logDebug(player->getFactionName() + " bid " + std::to_string(bid) + " is not a raise.");
 			announcePass(ctx, player);
@@ -335,8 +344,9 @@ bool BiddingPhase::aiDecideToBid(PhaseContext& ctx, int playerIndex, int current
 	auto view = ctx.getBiddingView();
 	Player* player = view.players[playerIndex];
 
-	// If player doesn't have spice to bid higher, must pass
-	if (player->getSpice() <= currentBid) {
+	// If player doesn't have spice to bid higher (with their ally's help), must pass
+	const int canSpend = allySupport.buyingPower(ctx, playerIndex);
+	if (canSpend <= currentBid) {
 		announcePass(ctx, player);
 		return false;
 	}
@@ -356,8 +366,8 @@ bool BiddingPhase::aiDecideToBid(PhaseContext& ctx, int playerIndex, int current
 	int bid = currentBid + bidIncrement;
 	
 	// Cap at available spice
-	if (bid > player->getSpice()) {
-		bid = player->getSpice();
+	if (bid > canSpend) {
+		bid = canSpend;
 	}
 	
 	announceBid(ctx, player, bid);
