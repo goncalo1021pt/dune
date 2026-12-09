@@ -249,7 +249,7 @@ TEST_CASE("forces devoured by Shai-Hulud go to the Tleilaxu Tanks") {
 TEST_CASE("Fremen protect their ally from worms, and win with them") {
 	int protections = 0;
 	int fremenWins = 0;
-	for (unsigned int seed = 1; seed <= 60; ++seed) {
+	for (unsigned int seed = 1; seed <= 300; ++seed) {
 		CAPTURE(seed);
 		Game g(6, seed, false);
 		Alliances al;
@@ -286,7 +286,7 @@ TEST_CASE("Fremen protect their ally from worms, and win with them") {
 TEST_CASE("human Fremen and Emperor are asked how to help their ally") {
 	std::map<std::string, int> asked;   // topic -> times
 	for (int seat : {2, 3}) {   // Fremen, Emperor
-		for (unsigned int seed = 1; seed <= 60; ++seed) {
+		for (unsigned int seed = 1; seed <= 200; ++seed) {
 			CAPTURE(seat);
 			CAPTURE(seed);
 			Game g(6, seed, true);

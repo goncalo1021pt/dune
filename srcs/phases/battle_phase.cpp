@@ -444,7 +444,21 @@ BeneVoiceState prepareBeneVoiceForBattle(PhaseContext& ctx, int attackerIdx, int
 	voice.targetIdx = targetIdx;
 
 	if (!ctx.adapterFor(beneIdx)) {
-		voice.active = false;
+		// AI (#71): forbid the weapon type it has no defense against, to keep
+		// its (or its ally's) leader alive. A Snooper stops poison, a Shield
+		// stops projectiles.
+		if (ctx.reactions && ctx.reactions->dispatchKaramaBlock(ctx, beneIdx, "Voice")) {
+			voice.active = false;
+			return voice;
+		}
+		const auto& hand = benePlayer->getTreacheryCards();
+		const bool hasSnooper = std::find(hand.begin(), hand.end(), "Snooper") != hand.end();
+		voice.demandPlay = false;
+		voice.target = hasSnooper ? BeneVoiceTarget::WEAPON_PROJECTILE : BeneVoiceTarget::WEAPON_POISON;
+		ctx.announce(EventType::FACTION_ABILITY_USED,
+			"Bene Gesserit use the Voice: " + targetPlayer->getFactionName() + " must not play a " +
+				beneVoiceTargetToString(voice.target),
+			"Bene Gesserit");
 		return voice;
 	}
 
@@ -1637,7 +1651,13 @@ int BattlePhase::getBattleWheelChoice(PhaseContext& ctx, int playerIndex, int ma
 		// identical battle outcomes. Previously libc rand() — broke
 		// determinism the moment two Game instances coexisted in one
 		// process (every one shared global rand() state).
-		std::uniform_int_distribution<int> dist(0, maxStrength);
+		// AI (#71): fight harder for strongholds (half to all of its
+		// strength) than in the desert (a quarter to two thirds).
+		const territory* terr = view.map.getTerritory(territoryName);
+		const bool stronghold = terr && terr->terrain == terrainType::city;
+		const int lo = stronghold ? (maxStrength + 1) / 2 : maxStrength / 4;
+		const int hi = stronghold ? maxStrength : (maxStrength * 2 + 2) / 3;
+		std::uniform_int_distribution<int> dist(std::min(lo, hi), hi);
 		int strength = dist(ctx.rng);
 		if (ctx.logger) {
 			ctx.logger->logDebug(player->getFactionName() + " battle strength: " + std::to_string(strength));

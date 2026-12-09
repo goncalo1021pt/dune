@@ -96,6 +96,13 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 		auctionCardNumber = static_cast<int>(cardIdx) + 1;
 		auctionCardCount = static_cast<int>(auctionCards.size());
 		auctionCardName = auctionCards[cardIdx].name;
+		{
+			const treacheryCardType t = auctionCards[cardIdx].type;
+			auctionCardWorthless = t == treacheryCardType::WORTHLESS;
+			auctionCardIsBattle = t == treacheryCardType::WEAPON_POISON || t == treacheryCardType::WEAPON_PROJECTILE ||
+				t == treacheryCardType::WEAPON_SPECIAL || t == treacheryCardType::DEFENSE_POISON ||
+				t == treacheryCardType::DEFENSE_PROJECTILE;
+		}
 		// Cards are auctioned face down; Atreides prescience sees each one.
 		const int atreides = ctx.playerOf("Atreides");
 		const std::string upMsg = "Card " + std::to_string(cardIdx + 1) + " of " +
@@ -351,25 +358,31 @@ bool BiddingPhase::aiDecideToBid(PhaseContext& ctx, int playerIndex, int current
 		return false;
 	}
 
-	// Simple AI: 40% pass rate for basic strategy
-	std::uniform_int_distribution<> dist(1, 100);
-	int roll = dist(view.rng);
-
-	if (roll <= 40) {
+	// AI (#71): what a card is worth to it. More with an empty hand, less
+	// with a full one; spice is kept for shipping and revival. Atreides see
+	// the card: a worthless one is worth nothing, a weapon or defense more.
+	const int hand = static_cast<int>(player->getTreacheryCards().size());
+	FactionAbility* ability = ctx.getAbility(playerIndex);
+	const int handLimit = ability ? ability->getMaxTreacheryCards() : 4;
+	int worth = 1 + (handLimit - hand);                  // 1..5
+	if (player->getFactionName() == "Atreides") {
+		if (auctionCardWorthless) worth = 0;
+		else if (auctionCardIsBattle) worth += 3;
+	}
+	std::uniform_int_distribution<> noise(-1, 2);
+	worth += noise(view.rng);
+	// Keep spice back: a third of it, at most 5, unless the hand is empty.
+	const int keep = hand == 0 ? 0 : std::min(5, canSpend / 3);
+	const int limit = std::min(worth, canSpend - keep);
+	if (limit <= currentBid) {
 		announcePass(ctx, player);
-		return false; // Pass
+		return false;
 	}
 
-	// AI raises by 1-5 spice randomly
-	std::uniform_int_distribution<> bidIncrementDist(1, 5);
-	int bidIncrement = bidIncrementDist(view.rng);
-	int bid = currentBid + bidIncrement;
-	
-	// Cap at available spice
-	if (bid > canSpend) {
-		bid = canSpend;
-	}
-	
+	// Raise by 1-2 spice, never past the limit.
+	std::uniform_int_distribution<> bidIncrementDist(1, 2);
+	int bid = std::min(limit, currentBid + bidIncrementDist(view.rng));
+
 	announceBid(ctx, player, bid);
 	newBid = bid;
 	return true; // Raise
