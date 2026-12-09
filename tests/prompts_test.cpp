@@ -57,7 +57,8 @@ TEST_CASE("no question a human sees is a bare number or a CLI menu") {
 				if (req.topic == "ship.type") {
 					++guildTypeQuestions;
 					CHECK(req.kind == "select");
-					CHECK(req.options.size() == 3u);
+					// The Guild ships 3 ways; the Guild's ally can't ship back to reserves (#107).
+					CHECK(req.options.size() == (req.actor_index == 4 ? 3u : 2u));
 					CHECK(req.allow_none);
 				}
 				if (req.topic == "ship.count") ++crossShipCounts;

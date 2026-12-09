@@ -1,6 +1,7 @@
 #pragma once
 
 #include "phase.hpp"
+#include "phases/ally_support.hpp"
 #include <vector>
 #include <string>
 
@@ -105,4 +106,13 @@ private:
 	                     int fromSector,
 	                     const std::string& toTerritory,
 	                     int movementRange) const;
+
+	// === ALLIANCES (#107) ===
+	// What each player's ally lets them spend on shipments this phase.
+	AllySupport allySupport;
+	// The Spacing Guild's ally (-1 = none): ships at the Guild's half price
+	// and may cross-ship like the Guild.
+	int guildAlly = -1;
+	// Spice this player can spend on a shipment: their own plus their ally's offer.
+	int canSpend(const PhaseContext& ctx, const Player* player) const;
 };

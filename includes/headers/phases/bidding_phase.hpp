@@ -1,6 +1,7 @@
 #pragma once
 
 #include "phase.hpp"
+#include "phases/ally_support.hpp"
 #include <vector>
 #include <set>
 
@@ -31,6 +32,9 @@ private:
 	std::string auctionCardName;        // only ever shown to Atreides (prescience)
 	int auctionHighBidder = -1;         // player index, -1 = no bid yet
 	std::set<int> auctionStillIn;       // players who haven't passed this card
+
+	// What each player's ally lets them spend on cards this phase (#107).
+	AllySupport allySupport;
 
 	/**
 	 * Run one card's auction from start to finish

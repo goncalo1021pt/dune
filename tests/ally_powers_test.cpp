@@ -4,6 +4,8 @@
 // turn; Fremen may give their ally 3 free, the Emperor may pay for 3 more.
 // Worms: devoured forces go to the Tanks; Fremen may protect their ally.
 // Victory: the Fremen special victory, shared with the ally.
+// Payments: allies pay toward each other's cards and shipments, the Emperor
+// gives spice, and the Guild's ally ships at the Guild's half price.
 
 #include "doctest/doctest.h"
 #include "events/event_recorder.hpp"
@@ -16,6 +18,7 @@
 #include <nlohmann/json.hpp>
 
 #include <map>
+#include <set>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -192,7 +195,8 @@ TEST_CASE("revival: 3 a turn, Fremen and Emperor help their ally") {
 				++fremenGifts;
 				fremenGave = true;
 				CHECK(msg.find("Fremen let their ally " + al.of("Fremen") + " ") == 0);
-			} else if (type == "FACTION_ABILITY_USED" && msg.find("Emperor pays ") == 0) {
+			} else if (type == "FACTION_ABILITY_USED" && msg.find("Emperor pays ") == 0 &&
+				msg.find(" to revive ") != std::string::npos) {
 				++emperorPaid;
 				CHECK(msg.find("of their ally " + al.of("Emperor")) != std::string::npos);
 			} else if (type == "FORCES_REVIVED") {
@@ -303,7 +307,9 @@ TEST_CASE("human Fremen and Emperor are asked how to help their ally") {
 					CHECK(seat == 3);
 					CHECK(req.int_max >= 1);
 					CHECK(req.int_max <= 3);
-				} else {
+				} else if (req.topic == "ally.gift") {
+					CHECK(seat == 3);
+				} else if (req.topic == "ally.free_revival" || req.topic == "ally.worm_protect") {
 					CHECK(seat == 2);
 				}
 			}
@@ -312,6 +318,82 @@ TEST_CASE("human Fremen and Emperor are asked how to help their ally") {
 	CHECK(asked["ally.free_revival"] > 0);
 	CHECK(asked["ally.revival"] > 0);
 	CHECK(asked["ally.worm_protect"] > 0);
+	CHECK(asked["ally.gift"] > 0);
+	CHECK(asked["ally.support"] > 0);
+}
+
+TEST_CASE("allies pay toward each other's cards and shipments, and nobody goes below 0 spice") {
+	int allyPayments = 0;
+	for (unsigned int seed = 1; seed <= 30; ++seed) {
+		CAPTURE(seed);
+		Game g(6, seed, false);
+		auto id = g.getEventBus().subscribe([&](const GameEvent&) {
+			for (int i = 0; i < 6; ++i) CHECK(g.getPlayer(i)->getSpice() >= 0);
+		});
+		Alliances al;
+		for (const json& e : runEvents(g)) {
+			al.see(e);
+			const std::string msg = e.value("message", "");
+			if (e["type"] != "FACTION_ABILITY_USED" || msg.find(" spice toward ") == std::string::npos) continue;
+			CAPTURE(msg);
+			++allyPayments;
+			// "<payer> pays N spice toward <buyer>'s card|shipment": they are allies.
+			CHECK(al.of(e["player_faction"]) == detail(e, "ally"));
+			CHECK(std::stoi(detail(e, "amount")) > 0);
+		}
+		g.getEventBus().unsubscribe(id);
+	}
+	CHECK(allyPayments > 0);
+}
+
+TEST_CASE("the Guild's ally ships at half price; everyone else pays full price") {
+	const std::set<std::string> cities = {"Arrakeen", "Carthag", "Sietch Tabr", "Habbanya Sietch", "Tuek's Sietch"};
+	int halfPrice = 0;
+	for (unsigned int seed = 1; seed <= 40; ++seed) {
+		CAPTURE(seed);
+		Game g(6, seed, false);
+		Alliances al;
+		for (const json& e : runEvents(g)) {
+			al.see(e);
+			if (e["type"] != "UNITS_SHIPPED") continue;
+			const std::string who = e["player_faction"];
+			const std::string msg = e.value("message", "");
+			const int cost = e.value("spice_value", 0);
+			// Off-planet shipments only (not cross-ships), paid ones.
+			if (cost == 0 || msg.find(" from ") != std::string::npos) continue;
+			if (who == "Spacing Guild" || who == "Fremen") continue;
+			CAPTURE(msg);
+			const int n = e["unit_count"];
+			const int base = cities.count(e["territory"]) ? n : 2 * n;
+			if (al.of("Spacing Guild") == who) {
+				++halfPrice;
+				CHECK(cost == (base + 1) / 2);
+			} else {
+				CHECK(cost == base);
+			}
+		}
+	}
+	CHECK(halfPrice > 0);
+}
+
+TEST_CASE("a human Emperor can give spice to their ally") {
+	int gifts = 0;
+	for (unsigned int seed = 1; seed <= 20; ++seed) {
+		CAPTURE(seed);
+		Game g(6, seed, true);
+		g.setInteractionAdapter(std::make_unique<Willing>());   // gives everything
+		g.setHumanSeats({false, false, false, true, false, false});   // Emperor
+		Alliances al;
+		for (const json& e : runEvents(g)) {
+			al.see(e);
+			const std::string msg = e.value("message", "");
+			if (e["type"] == "FACTION_ABILITY_USED" && msg.find("Emperor gives their ally ") == 0) {
+				++gifts;
+				CHECK(detail(e, "ally") == al.of("Emperor"));
+			}
+		}
+	}
+	CHECK(gifts > 0);
 }
 
 } // TEST_SUITE
