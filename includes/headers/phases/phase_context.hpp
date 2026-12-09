@@ -117,6 +117,13 @@ struct PhaseContext {
 		const std::vector<int>& knownBy, const std::string& faction = "", const std::string& territory = "",
 		const std::map<std::string, std::string>& details = {}) const;
 
+	// One-question decisions for player `playerIndex`: a human seat is asked
+	// (with `topic` and `context`), an AI seat answers `aiAnswer`.
+	bool askYesNo(int playerIndex, const std::string& topic, const std::string& prompt,
+		bool aiAnswer, const std::map<std::string, std::string>& context = {}) const;
+	int askNumber(int playerIndex, const std::string& topic, const std::string& prompt,
+		int min, int max, int aiAnswer, const std::map<std::string, std::string>& context = {}) const;
+
 	// Index of the player of this faction, or -1 if it isn't in the game.
 	int playerOf(const std::string& factionName) const;
 

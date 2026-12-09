@@ -25,6 +25,12 @@ public:
 	bool canRideWorm() const override;
 	bool onWormHitsTerritory(PhaseContext& ctx, const std::string& territoryName) override;
 
+	// --- Victory ---
+	// No faction won by the end of the last turn, the Fremen (or no one)
+	// occupy Sietch Tabr and Habbanya Sietch, and neither Harkonnen,
+	// Atreides nor Emperor occupy Tuek's Sietch. The ally wins with them.
+	bool checkSpecialVictory(PhaseContext& ctx) const override;
+
 	// --- Initialization ---
 	void setupAtStart(Player* player) override;
 	void placeStartingForces(PhaseContext& ctx) override;

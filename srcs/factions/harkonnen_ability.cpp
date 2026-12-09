@@ -14,6 +14,10 @@ std::string HarkonnenAbility::getFactionName() const {
 	return "Harkonnen";
 }
 
+int HarkonnenAbility::getFreeRevivalsPerTurn() const {
+	return 2;
+}
+
 int HarkonnenAbility::getMaxTreacheryCards() const {
 	return 8;  // Harkonnen can hold 8 cards (vs 4 for others)
 }

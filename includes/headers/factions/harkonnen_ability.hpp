@@ -7,6 +7,9 @@ class HarkonnenAbility : public FactionAbility {
 public:
 	std::string getFactionName() const override;
 
+	// --- Revival Phase hooks ---
+	int getFreeRevivalsPerTurn() const override;   // 2 (rulebook player sheet)
+
 	// --- Bidding Phase hooks ---
 	int getMaxTreacheryCards() const override;
 	int getStartingTreacheryCardCount() const override;

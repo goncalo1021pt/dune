@@ -4,6 +4,7 @@
 #include "game.hpp"
 #include "events/event.hpp"
 #include "logger/event_logger.hpp"
+#include "interaction/interaction_adapter.hpp"
 
 namespace {
 const char* phaseLabel(gamePhase p) {
@@ -39,6 +40,40 @@ void PhaseContext::announceSecret(EventType type, const std::string& publicMessa
 	}
 	std::sort(e.knownBy.begin(), e.knownBy.end());
 	logger->logEvent(e);
+}
+
+bool PhaseContext::askYesNo(int playerIndex, const std::string& topic, const std::string& prompt,
+	bool aiAnswer, const std::map<std::string, std::string>& context) const {
+	IInteractionAdapter* a = adapterFor(playerIndex);
+	if (!a) return aiAnswer;
+	DecisionRequest req;
+	req.kind = "yn";
+	req.actor_index = playerIndex;
+	req.topic = topic;
+	req.prompt = prompt;
+	req.context = context;
+	auto resp = a->requestDecision(req);
+	return resp && resp->valid && resp->payload_json == "y";
+}
+
+int PhaseContext::askNumber(int playerIndex, const std::string& topic, const std::string& prompt,
+	int min, int max, int aiAnswer, const std::map<std::string, std::string>& context) const {
+	IInteractionAdapter* a = adapterFor(playerIndex);
+	if (!a) return std::clamp(aiAnswer, min, max);
+	DecisionRequest req;
+	req.kind = "int";
+	req.actor_index = playerIndex;
+	req.topic = topic;
+	req.prompt = prompt;
+	req.int_min = min;
+	req.int_max = max;
+	req.context = context;
+	auto resp = a->requestDecision(req);
+	int n = min;
+	if (resp && resp->valid) {
+		try { n = std::stoi(resp->payload_json); } catch (...) { n = min; }
+	}
+	return std::clamp(n, min, max);
 }
 
 int PhaseContext::playerOf(const std::string& factionName) const {

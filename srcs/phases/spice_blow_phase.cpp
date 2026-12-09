@@ -101,40 +101,58 @@ void SpiceBlowPhase::resolveWormOnTerritory(const std::string& territoryName, Ga
 		}
 	}
 
-	int totalUnitsKilled = 0;
-	for (const auto& stack : terr->unitsPresent) {
-		totalUnitsKilled += stack.normal_units + stack.elite_units;
+	// Alliance power (#107): the Fremen may protect their ally from the worm.
+	int protectedIdx = -1;
+	if (ctxPtr) {
+		const int fremen = ctxPtr->playerOf("Fremen");
+		const int ally = fremen >= 0 ? map.allyOf(fremen) : -1;
+		bool allyHere = false;
+		for (const auto& stack : terr->unitsPresent) {
+			if (stack.factionOwner == ally && stack.normal_units + stack.elite_units > 0) allyHere = true;
+		}
+		if (allyHere) {
+			const std::string allyName = ctxPtr->players[ally]->getFactionName();
+			if (ctxPtr->askYesNo(fremen, "ally.worm_protect",
+					"Shai-Hulud strikes " + territoryName + ". Protect your ally " + allyName + "'s forces there?",
+					true, {{"ally", allyName}, {"territory", territoryName}})) {
+				protectedIdx = ally;
+				ctxPtr->announce(EventType::FACTION_ABILITY_USED,
+					"Fremen protect their ally " + allyName + " from Shai-Hulud in " + territoryName,
+					"Fremen", territoryName);
+			}
+		}
 	}
 
-	terr->unitsPresent.clear();
+	// Devoured forces go to the Tleilaxu Tanks.
+	int totalUnitsKilled = 0;
+	for (const auto& stack : terr->unitsPresent) {
+		if (stack.factionOwner == protectedIdx) continue;
+		totalUnitsKilled += stack.normal_units + stack.elite_units;
+		if (ctxPtr && stack.factionOwner >= 0 && stack.factionOwner < ctxPtr->playerCount) {
+			if (stack.normal_units > 0) ctxPtr->players[stack.factionOwner]->destroyUnits(stack.normal_units);
+			if (stack.elite_units > 0) ctxPtr->players[stack.factionOwner]->destroyEliteUnits(stack.elite_units);
+		}
+	}
+
+	terr->unitsPresent.erase(
+		std::remove_if(terr->unitsPresent.begin(), terr->unitsPresent.end(),
+			[&](const unitStack& stack) { return stack.factionOwner != protectedIdx; }),
+		terr->unitsPresent.end());
 	int spiceDestroyed = map.getSpiceInTerritory(territoryName);
 	map.removeAllSpiceFromTerritory(territoryName);
 
 	if (ctxPtr && ctxPtr->logger) {
-		if (anyoneRode) {
-			Event e(EventType::UNITS_KILLED,
-				"Shai-Hulud devours " + std::to_string(spiceDestroyed) + " spice in " + territoryName +
-					"; the Fremen ride it away",
-				ctxPtr->turnNumber, "SPICE_BLOW");
-			e.territory = territoryName;
-			e.unitCount = 0;
-			e.spiceValue = spiceDestroyed;
-			ctxPtr->logger->logEvent(e);
-		} else {
-			Event e(EventType::UNITS_KILLED,
-				totalUnitsKilled == 0 && spiceDestroyed == 0
-					? "Shai-Hulud finds nothing to devour in " + territoryName
-					: "Shai-Hulud devours " +
-						(totalUnitsKilled > 0 ? countOf(totalUnitsKilled, "force", "forces") : std::string("")) +
-						(totalUnitsKilled > 0 && spiceDestroyed > 0 ? " and " : "") +
-						(spiceDestroyed > 0 ? std::to_string(spiceDestroyed) + " spice" : std::string("")) +
-						" in " + territoryName,
-				ctxPtr->turnNumber, "SPICE_BLOW");
-			e.territory = territoryName;
-			e.unitCount = totalUnitsKilled;
-			e.spiceValue = spiceDestroyed;
-			ctxPtr->logger->logEvent(e);
-		}
+		std::string devoured;
+		if (totalUnitsKilled > 0) devoured = countOf(totalUnitsKilled, "force", "forces");
+		if (spiceDestroyed > 0) devoured += (devoured.empty() ? "" : " and ") + std::to_string(spiceDestroyed) + " spice";
+		std::string msg = devoured.empty() ? "Shai-Hulud finds nothing to devour in " + territoryName
+			: "Shai-Hulud devours " + devoured + " in " + territoryName;
+		if (anyoneRode) msg += "; the Fremen ride it away";
+		Event e(EventType::UNITS_KILLED, msg, ctxPtr->turnNumber, "SPICE_BLOW");
+		e.territory = territoryName;
+		e.unitCount = totalUnitsKilled;
+		e.spiceValue = spiceDestroyed;
+		ctxPtr->logger->logEvent(e);
 	}
 }
 

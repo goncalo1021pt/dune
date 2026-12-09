@@ -169,6 +169,8 @@ func _test() -> Variant:
 	_check(R.headline(["Emperor"], "") == "Emperor wins" and R.headline([], "Fremen") == "No winner", "single winner, no winner")
 	_check(R.victory_type("Atreides and Fremen hold 4 strongholds and win together!", "Atreides").begins_with("Alliance victory"),
 		"an alliance victory is named")
+	_check(R.victory_type("SPECIAL VICTORY! Fremen wins because their plans to alter Dune succeeded: they hold the sietches and no invader holds Tuek's Sietch!", "Fremen").begins_with("Fremen special victory"),
+		"the Fremen special victory is named")
 	_check(current_scene.get_node("Panel/Box/Facts").text.contains("you played Fremen"), "results say which faction you played")
 	await _press_action("ui_cancel")
 	_check(await _wait_for("main_menu"), "Esc on results goes to the main menu")
