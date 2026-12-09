@@ -16,6 +16,18 @@
 
 namespace {
 
+// Forces killed in battle leave the board for the Tleilaxu Tanks (#110), from
+// where they can be revived.
+void killForces(PhaseContext& ctx, GameMap& map, const std::string& territoryName, int playerIdx,
+	int normalUnits, int eliteUnits) {
+	const auto [hasNormal, hasElite] = map.getCombatUnitBreakdown(territoryName, playerIdx);
+	normalUnits = std::max(0, std::min(normalUnits, hasNormal));
+	eliteUnits = std::max(0, std::min(eliteUnits, hasElite));
+	map.removeUnitsFromTerritory(territoryName, playerIdx, normalUnits, eliteUnits);
+	if (normalUnits > 0) ctx.players[playerIdx]->destroyUnits(normalUnits);
+	if (eliteUnits > 0) ctx.players[playerIdx]->destroyEliteUnits(eliteUnits);
+}
+
 treacheryCardType getTreacheryTypeFromName(const std::string& cardName) {
 	if (cardName == "Crysknife" || cardName == "Maula Pistol" ||
 		cardName == "Slip Tip" || cardName == "Stunner") {
@@ -902,11 +914,11 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 		auto [aNKilled, aEKilled] = askCasualtyDistribution(ctx, attackerIdx, attackerRemainingStrength, aN, aE, attackerEliteStrength);
 		
 		// Attacker loses dialed strength worth of units, defender loses all units
-		view.map.removeUnitsFromTerritory(territoryName, attackerIdx, aNKilled, aEKilled);
+		killForces(ctx, view.map, territoryName, attackerIdx, aNKilled, aEKilled);
 		
 		// Get defender's breakdown for full removal
 		auto [defN, defE] = view.map.getCombatUnitBreakdown(territoryName, defenderIdx);
-		view.map.removeUnitsFromTerritory(territoryName, defenderIdx, defN, defE);
+		killForces(ctx, view.map, territoryName, defenderIdx, defN, defE);
 		
 		if (ctx.logger) {
 			Event e(EventType::BATTLE_RESOLVED,
@@ -1210,7 +1222,7 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 		auto loseEverything = [&](int idx, Player* p, const BattleLeaderChoice& leader,
 				const std::string& weapon, const std::string& defense) {
 			auto [n, e] = view.map.getCombatUnitBreakdown(territoryName, idx);
-			view.map.removeUnitsFromTerritory(territoryName, idx, n, e);
+			killForces(ctx, view.map, territoryName, idx, n, e);
 			if (!leader.usedCheapHero) killLeaderByName(p, leader.leaderName);
 			discardPlayed(p, weapon, defense, leader.usedCheapHero);
 		};
@@ -1521,8 +1533,8 @@ void BattlePhase::applyBattleOutcome(PhaseContext& ctx, const BattleOutcomeInput
 		auto [aNKilled, aEKilled] = askCasualtyDistribution(ctx, input.attackerIdx,
 			attackerRemainingStrength, aN, aE, input.attackerEliteStrength);
 
-		view.map.removeUnitsFromTerritory(input.territoryName, input.attackerIdx, aNKilled, aEKilled);
-		view.map.removeUnitsFromTerritory(input.territoryName, input.defenderIdx, defN, defE);
+		killForces(ctx, view.map, input.territoryName, input.attackerIdx, aNKilled, aEKilled);
+		killForces(ctx, view.map, input.territoryName, input.defenderIdx, defN, defE);
 	} else {
 		int totalDefenderStrength = calculateUnitStrength(input.defenderUnits, input.defNormalUnits,
 			input.defEliteUnits, input.defenderEliteStrength);
@@ -1530,8 +1542,8 @@ void BattlePhase::applyBattleOutcome(PhaseContext& ctx, const BattleOutcomeInput
 		auto [defNKilled, defEKilled] = askCasualtyDistribution(ctx, input.defenderIdx,
 			defenderRemainingStrength, defN, defE, input.defenderEliteStrength);
 
-		view.map.removeUnitsFromTerritory(input.territoryName, input.attackerIdx, aN, aE);
-		view.map.removeUnitsFromTerritory(input.territoryName, input.defenderIdx, defNKilled, defEKilled);
+		killForces(ctx, view.map, input.territoryName, input.attackerIdx, aN, aE);
+		killForces(ctx, view.map, input.territoryName, input.defenderIdx, defNKilled, defEKilled);
 	}
 
 	if (ctx.logger) {

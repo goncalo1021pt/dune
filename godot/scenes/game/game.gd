@@ -23,7 +23,7 @@ const DuneSkin := preload("res://scripts/dune_skin.gd")
 
 const DEFAULT_CONFIG := {"seed": 42, "players": 6, "mode": "play", "faction": 0, "preview": false}
 const FACTIONS := ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"]
-const LOG_LINES := 600
+const LOG_LINES := 2000   # a whole 10-turn game, so you can scroll back to the start
 ## Events the battle screen follows.
 const BATTLE_EVENTS := ["BATTLE_STARTED", "BATTLE_PLANS_REVEALED", "TRAITOR_REVEALED", "BATTLE_RESOLVED"]
 
