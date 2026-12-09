@@ -244,6 +244,11 @@ func _run_interactive() -> void:
 			_status_label.text = "Could not read the engine's question."
 			break
 		var req: Dictionary = parsed
+		# Let the board show what the AI just did before the next question
+		# (which may cover the board) appears.
+		await _let_highlights_play()
+		if _stop_requested or _session == null:
+			return
 		# Battle questions go to the battle screen; anything else waits until
 		# a finished battle's result has been read (Continue).
 		var in_battle: bool = battle_view.handles(req)
@@ -277,6 +282,34 @@ func _run_interactive() -> void:
 		rc = _session.submit_decision(JSON.stringify({"value": value, "correlation_id": req.get("correlation_id", 0)}))
 		await get_tree().process_frame   # also where pausing holds the loop
 	_running = false
+
+## Longest the next question waits for the board highlights (#72).
+const HIGHLIGHT_WAIT_MS := 4000
+var _waiting_for_board := false
+
+# Waits until the highlights of what just happened have played (at most
+# HIGHLIGHT_WAIT_MS); any click or key skips. Headless runs (tests) don't wait:
+# nobody is watching.
+func _let_highlights_play() -> void:
+	if DisplayServer.get_name() == "headless" or highlights == null:
+		return
+	_waiting_for_board = true
+	var deadline := Time.get_ticks_msec() + HIGHLIGHT_WAIT_MS
+	while not highlights.settled() and Time.get_ticks_msec() < deadline and not _stop_requested:
+		await get_tree().process_frame
+	_waiting_for_board = false
+
+func _input(event: InputEvent) -> void:
+	if not _waiting_for_board:
+		return
+	var pressed: bool = (event is InputEventMouseButton and event.pressed) or \
+		(event is InputEventKey and event.pressed and not event.echo)
+	if not pressed:
+		return
+	highlights.skip()
+	# Esc still opens the pause menu; anything else only skips.
+	if not (event is InputEventKey and event.keycode == KEY_ESCAPE):
+		get_viewport().set_input_as_handled()
 
 # Feeds drained battle events to the battle screen. A battle opens it only
 # when a human seat fights in it; a new battle first waits for the previous

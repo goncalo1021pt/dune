@@ -53,6 +53,24 @@ func is_busy() -> bool:
 func pending() -> Array:
 	return _active + _queue
 
+## True once everything waiting has started and is mostly played out (open
+## battle markers don't count: they stay until their result).
+func settled() -> bool:
+	for h in _queue:
+		if not h.get("open", false):
+			return false
+	var now := Time.get_ticks_msec()
+	for h in _active:
+		if not h.get("open", false) and now - int(h.start) < int(float(h.dur) * 750.0):
+			return false
+	return true
+
+## Drops everything except open battle markers (the player skipped ahead).
+func skip() -> void:
+	_queue.clear()
+	_active = _active.filter(func(h): return h.get("open", false))
+	queue_redraw()
+
 func clear() -> void:
 	_queue.clear()
 	_active.clear()
@@ -105,7 +123,7 @@ func _add(h: Dictionary) -> void:
 # A battle's marker stays until its result, then shows the winner briefly.
 func _resolve_battle(terr: String, d: Dictionary, message: String) -> void:
 	var winner := str(d.get("winner", ""))
-	var label := ("%s win" % winner) if not winner.is_empty() else message
+	var label := ("%s wins" % winner) if not winner.is_empty() else message
 	for h in _active + _queue:
 		if h.get("kind") == "battle" and h.get("open", false) and (terr.is_empty() or h.territory == terr):
 			h["open"] = false
@@ -166,7 +184,8 @@ func _draw_pulse(terr: String, color: Color, t: float) -> void:
 			draw_colored_polygon(poly, Color(color, 0.4 * a))
 		var outline: PackedVector2Array = poly.duplicate()
 		outline.push_back(poly[0])
-		draw_polyline(outline, Color(0, 0, 0, 0.5 * a), 5.0, true)
+		# A light halo keeps dark factions (Harkonnen) visible on the sand.
+		draw_polyline(outline, Color(1, 1, 1, 0.7 * a), 6.0, true)
 		draw_polyline(outline, Color(color, a), 3.0, true)
 
 func _draw_arrow(from_terr: String, to_terr: String, color: Color, t: float) -> void:
@@ -177,13 +196,18 @@ func _draw_arrow(from_terr: String, to_terr: String, color: Color, t: float) -> 
 	var grow := clampf(t / 0.35, 0.0, 1.0)   # the arrow draws itself, then fades
 	var alpha := 1.0 - clampf((t - 0.35) / 0.65, 0.0, 1.0)
 	var tip := a.lerp(b, grow)
-	draw_line(a, tip, Color(0, 0, 0, 0.6 * alpha), 7.0, true)
-	draw_line(a, tip, Color(color, alpha), 4.0, true)
 	var dir := (tip - a).normalized()
 	var side := Vector2(-dir.y, dir.x)
-	var head := PackedVector2Array([tip, tip - dir * 16.0 + side * 9.0, tip - dir * 16.0 - side * 9.0])
-	draw_colored_polygon(head, Color(color, alpha))
-	draw_circle(a, 5.0, Color(color, alpha))
+	var head := PackedVector2Array([tip + dir * 3.0, tip - dir * 19.0 + side * 12.0, tip - dir * 19.0 - side * 12.0])
+	var halo := Color(1, 1, 1, 0.8 * alpha)
+	# A light halo first, so every faction's colour reads on the board.
+	draw_line(a, tip, halo, 9.0, true)
+	draw_colored_polygon(head, halo)
+	draw_circle(a, 8.0, halo)
+	var inner := PackedVector2Array([tip, tip - dir * 16.0 + side * 9.0, tip - dir * 16.0 - side * 9.0])
+	draw_line(a, tip - dir * 8.0, Color(color, alpha), 5.0, true)
+	draw_colored_polygon(inner, Color(color, alpha))
+	draw_circle(a, 5.5, Color(color, alpha))
 
 func _draw_storm(from_sector: int, to_sector: int, t: float) -> void:
 	var steps := posmod(to_sector - from_sector, 18)
