@@ -30,6 +30,8 @@ private:
 	int auctionCardNumber = 0;          // 1-based
 	int auctionCardCount = 0;
 	std::string auctionCardName;        // only ever shown to Atreides (prescience)
+	bool auctionCardWorthless = false;  // the AI Atreides' read of it (#71)
+	bool auctionCardIsBattle = false;   // a weapon or a defense
 	int auctionHighBidder = -1;         // player index, -1 = no bid yet
 	std::set<int> auctionStillIn;       // players who haven't passed this card
 
