@@ -90,7 +90,7 @@ Anything a player at the table would see goes out as an event through **`ctx.ann
 
 ### Alliances (#73)
 
-The Nexus (`srcs/phases/nexus.cpp`) runs at the end of a Spice Blow that turned up Shai-Hulud on turn 2+. Alliance state lives on the map (`GameMap::allyOf`, `setAlliance`, `breakAlliance`) because the key rule is a board rule: `canAddFactionToTerritory` refuses a territory where your ally has forces (Polar Sink excepted), which covers shipping, moving, worm rides and advisors for free. Battles skip allies; `MentatPausePhase::winningSide` pools an alliance's strongholds (4 needed). Ally powers and payments (each faction's ALLIANCE text) are #107.
+The Nexus (`srcs/phases/nexus.cpp`) runs at the end of a Spice Blow that turned up Shai-Hulud on turn 2+. Alliance state lives on the map (`GameMap::allyOf`, `setAlliance`, `breakAlliance`) because the key rule is a board rule: `canAddFactionToTerritory` refuses a territory where your ally has forces (Polar Sink excepted), which covers shipping, moving, worm rides and advisors for free. Battles skip allies; `MentatPausePhase::winningSide` pools an alliance's strongholds (4 needed). Ally powers (#107, each faction's ALLIANCE text): the battle ones live in `battle_phase.cpp`. `prepareBeneVoiceForBattle`, `prepareAtreidesPeekForBattle` and `callsTraitor` look at the fighters *and their allies*, so Bene Gesserit, Atreides and Harkonnen act in their ally's battles. A secret learned for an ally is `knownBy` both. Payments and the Emperor, Fremen and Guild powers are still to come under #107.
 
 ### Faction abilities
 

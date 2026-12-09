@@ -245,11 +245,11 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `battle.leader` | select | your leader; options are `"<name> (power:<n>)"`, or `"Cheap Hero (power:0)"` |
 | `battle.weapon` / `battle.defense` | select | a card for that slot; `allow_none` = you may play none |
 | `battle.dial` | int | strength to dial, `0..int_max` |
-| `battle.traitor` | yn | reveal the traitor leading the opposing forces |
+| `battle.traitor` | yn | reveal the traitor leading the opposing forces. Harkonnen are also asked in their ally's battles (#107); then `context.ally` names the ally who wins |
 | `battle.keep_card` | yn | the winner keeps a card it played (named in the prompt in quotes) |
 | `battle.casualties` | int | how many elite forces survive |
-| `battle.voice` / `battle.voice_command` | yn / select | Bene Gesserit Voice |
-| `battle.prescience` | select | Atreides prescience: which element to see |
+| `battle.voice` / `battle.voice_command` | yn / select | Bene Gesserit Voice, also against their ally's opponent (#107) |
+| `battle.prescience` | select | Atreides prescience: which element to see, also in their ally's battles (#107; the answer is known by Atreides and the ally) |
 | `bidding.bid` | int | your bid; `0` passes, anything else must beat `current_bid` (`int_max` = your spice; you're only asked when you can raise). Context: `card_number`, `card_count`, `current_bid`, `high_bidder` (`""` = none yet), `still_in` (comma-separated factions), `spice`, `hand`, `hand_limit`, and `card` (the card's name) only when Atreides is asked (prescience) |
 | `nexus.break` | yn | break your alliance (context `ally`) |
 | `nexus.propose` | select | propose an alliance: options are the factions without an ally; `allow_none` = don't |

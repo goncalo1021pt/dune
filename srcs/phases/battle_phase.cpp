@@ -258,8 +258,14 @@ enum class BattleElementToPeek {
 struct AtreidesPeekState {
 	bool active = false;
 	BattleElementToPeek element = BattleElementToPeek::LEADER;
-	int atreidesIdx = -1;
+	int atreidesIdx = -1;   // who asks: Atreides
+	int sideIdx = -1;       // whose side it helps: Atreides, or their ally (#107)
 	int opponentIdx = -1;
+	// Who learns the answer: Atreides and, in an ally's battle, the ally.
+	std::vector<int> knownBy() const {
+		if (sideIdx == atreidesIdx) return {atreidesIdx};
+		return {atreidesIdx, sideIdx};
+	}
 };
 
 struct LockedBattleElement {
@@ -407,8 +413,19 @@ BeneVoiceState prepareBeneVoiceForBattle(PhaseContext& ctx, int attackerIdx, int
 		benePlayer = defender;
 		targetPlayer = attacker;
 	} else {
-		return voice;
+		// Alliance power (#107): the Bene Gesserit may Voice their ally's opponent.
+		for (int side : {attackerIdx, defenderIdx}) {
+			const int ally = ctx.map.allyOf(side);
+			if (ally >= 0 && ctx.players[ally]->getFactionName() == "Bene Gesserit") {
+				beneIdx = ally;
+				benePlayer = ctx.players[ally];
+				targetIdx = (side == attackerIdx) ? defenderIdx : attackerIdx;
+				targetPlayer = (side == attackerIdx) ? defender : attacker;
+			}
+		}
+		if (!benePlayer) return voice;
 	}
+	const bool forAlly = beneIdx != attackerIdx && beneIdx != defenderIdx;
 
 	voice.active = true;
 	voice.beneIdx = beneIdx;
@@ -424,8 +441,9 @@ BeneVoiceState prepareBeneVoiceForBattle(PhaseContext& ctx, int attackerIdx, int
 		req.kind = "yn";
 		req.actor_index = voice.beneIdx;
 		req.topic = "battle.voice";
-		req.prompt = "[Bene Voice] Use Voice against " + targetPlayer->getFactionName() + " this battle?";
-		auto resp = ctx.adapter->requestDecision(req);
+		req.prompt = "[Bene Voice] Use Voice against " + targetPlayer->getFactionName() +
+			(forAlly ? ", your ally's opponent," : "") + " this battle?";
+		auto resp = ctx.adapterFor(beneIdx)->requestDecision(req);
 		if (!resp || !resp->valid || resp->payload_json != "y") {
 			voice.active = false;
 			return voice;
@@ -457,7 +475,7 @@ BeneVoiceState prepareBeneVoiceForBattle(PhaseContext& ctx, int attackerIdx, int
 		req.prompt = "[Bene Voice] Command type:";
 		req.options = voiceOptions;
 		req.allow_none = false;
-		auto resp = ctx.adapter->requestDecision(req);
+		auto resp = ctx.adapterFor(beneIdx)->requestDecision(req);
 		if (resp && resp->valid) {
 			for (int i = 0; i < (int)voiceOptions.size(); ++i) {
 				if (voiceOptions[i] == resp->payload_json) { cmd = i + 1; break; }
@@ -490,7 +508,6 @@ BeneVoiceState prepareBeneVoiceForBattle(PhaseContext& ctx, int attackerIdx, int
 	ctx.announce(EventType::FACTION_ABILITY_USED,
 		"Bene Gesserit use the Voice: " + targetPlayer->getFactionName() + " must " + command, "Bene Gesserit");
 
-	(void)benePlayer;
 	return voice;
 }
 
@@ -536,15 +553,28 @@ AtreidesPeekState prepareAtreidesPeekForBattle(PhaseContext& ctx, int attackerId
 	Player* attacker, Player* defender) {
 	AtreidesPeekState state;
 	int atrIdx = -1;
+	int sideIdx = -1;
 	int oppIdx = -1;
 	Player* atrPlayer = nullptr;
 	Player* oppPlayer = nullptr;
 	if (attacker->getFactionName() == "Atreides") {
-		atrIdx = attackerIdx; oppIdx = defenderIdx;
+		atrIdx = sideIdx = attackerIdx; oppIdx = defenderIdx;
 		atrPlayer = attacker; oppPlayer = defender;
 	} else if (defender->getFactionName() == "Atreides") {
-		atrIdx = defenderIdx; oppIdx = attackerIdx;
+		atrIdx = sideIdx = defenderIdx; oppIdx = attackerIdx;
 		atrPlayer = defender; oppPlayer = attacker;
+	} else {
+		// Alliance power (#107): Atreides may look into their ally's opponent's plan.
+		for (int side : {attackerIdx, defenderIdx}) {
+			const int ally = ctx.map.allyOf(side);
+			if (ally >= 0 && ctx.players[ally]->getFactionName() == "Atreides") {
+				atrIdx = ally;
+				sideIdx = side;
+				oppIdx = (side == attackerIdx) ? defenderIdx : attackerIdx;
+				atrPlayer = ctx.players[ally];
+				oppPlayer = (side == attackerIdx) ? defender : attacker;
+			}
+		}
 	}
 	if (!atrPlayer) return state;
 
@@ -555,12 +585,14 @@ AtreidesPeekState prepareAtreidesPeekForBattle(PhaseContext& ctx, int attackerId
 
 	state.active = true;
 	state.atreidesIdx = atrIdx;
+	state.sideIdx = sideIdx;
 	state.opponentIdx = oppIdx;
 	state.element = askAtreidesWhichElementToPeek(ctx, atrPlayer, oppPlayer);
 
 	// The question is public; the answer only Atreides sees.
 	ctx.announce(EventType::FACTION_ABILITY_USED,
-		"Atreides use prescience to see " + oppPlayer->getFactionName() + "'s " + battleElementToString(state.element),
+		"Atreides use prescience to see " + oppPlayer->getFactionName() + "'s " + battleElementToString(state.element) +
+			(sideIdx != atrIdx ? " for their ally " + ctx.players[sideIdx]->getFactionName() : std::string()),
 		"Atreides");
 
 	return state;
@@ -600,7 +632,7 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
 				"Atreides foresee " + opponent->getFactionName() + "'s leader: " + choice.leaderName +
 					" (" + std::to_string(choice.leaderPower) + ")",
-				{peek.atreidesIdx}, "Atreides");
+				peek.knownBy(), "Atreides");
 			break;
 		}
 		case BattleElementToPeek::WEAPON: {
@@ -618,7 +650,7 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
 				"Atreides foresee " + opponent->getFactionName() + "'s weapon: " +
 					(locked.weapon.empty() ? std::string("none") : locked.weapon),
-				{peek.atreidesIdx}, "Atreides");
+				peek.knownBy(), "Atreides");
 			break;
 		}
 		case BattleElementToPeek::DEFENSE: {
@@ -636,7 +668,7 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
 				"Atreides foresee " + opponent->getFactionName() + "'s defense: " +
 					(locked.defense.empty() ? std::string("none") : locked.defense),
-				{peek.atreidesIdx}, "Atreides");
+				peek.knownBy(), "Atreides");
 			break;
 		}
 		case BattleElementToPeek::DIAL: {
@@ -830,7 +862,7 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
 				"Atreides foresee " + view.players[atreidesPeek.opponentIdx]->getFactionName() + " committing " +
 					countOf(lockedElement.dialValue, "force", "forces"),
-				{atreidesPeek.atreidesIdx}, "Atreides");
+				atreidesPeek.knownBy(), "Atreides");
 		}
 	}
 
@@ -1015,19 +1047,19 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 	};
 
 	if (atreidesPeek.active) {
-		Player* atreidesPlayer = view.players[atreidesPeek.atreidesIdx];
+		Player* atreidesPlayer = view.players[atreidesPeek.sideIdx];
 		Player* opponentPlayer = view.players[atreidesPeek.opponentIdx];
 		const int atreidesEliteStrength =
-			(atreidesPeek.atreidesIdx == attackerIdx) ? attackerEliteStrength : defenderEliteStrength;
+			(atreidesPeek.sideIdx == attackerIdx) ? attackerEliteStrength : defenderEliteStrength;
 		const int opponentEliteStrength =
 			(atreidesPeek.opponentIdx == attackerIdx) ? attackerEliteStrength : defenderEliteStrength;
 
-		if (!commitPlanForPlayer(atreidesPeek.atreidesIdx, atreidesPlayer, atreidesEliteStrength,
-			(atreidesPeek.atreidesIdx == attackerIdx ? attackerChoice : defenderChoice),
-			(atreidesPeek.atreidesIdx == attackerIdx ? attackerLeaderPower : defenderLeaderPower),
-			(atreidesPeek.atreidesIdx == attackerIdx ? attackerWeapon : defenderWeapon),
-			(atreidesPeek.atreidesIdx == attackerIdx ? attackerDefense : defenderDefense),
-			(atreidesPeek.atreidesIdx == attackerIdx ? wheelValue : defWheelValue))) {
+		if (!commitPlanForPlayer(atreidesPeek.sideIdx, atreidesPlayer, atreidesEliteStrength,
+			(atreidesPeek.sideIdx == attackerIdx ? attackerChoice : defenderChoice),
+			(atreidesPeek.sideIdx == attackerIdx ? attackerLeaderPower : defenderLeaderPower),
+			(atreidesPeek.sideIdx == attackerIdx ? attackerWeapon : defenderWeapon),
+			(atreidesPeek.sideIdx == attackerIdx ? attackerDefense : defenderDefense),
+			(atreidesPeek.sideIdx == attackerIdx ? wheelValue : defWheelValue))) {
 			return;
 		}
 
@@ -1120,26 +1152,45 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 	//                 the leader, and the cards they played.
 	//   both:         both players lose everything in the territory.
 	// The AI always calls; human seats are asked. Cheap Heroes can't be traitors.
-	auto callsTraitor = [&](int callerIdx, Player* caller, const BattleLeaderChoice& opponentLeader) {
-		if (opponentLeader.usedCheapHero || opponentLeader.leaderName.empty()) return false;
-		const auto& traitors = caller->getTraitorCards();
-		if (std::find(traitors.begin(), traitors.end(), opponentLeader.leaderName) == traitors.end()) {
-			return false;
+	// Alliance power (#107): Harkonnen may call a traitor they hold against
+	// their ally's opponent; the ally wins (and collects the spice).
+	// Returns the index of the player who revealed the traitor, or -1.
+	auto callsTraitor = [&](int sideIdx, Player* side, const BattleLeaderChoice& opponentLeader) {
+		if (opponentLeader.usedCheapHero || opponentLeader.leaderName.empty()) return -1;
+		auto holds = [&](const Player* p) {
+			const auto& traitors = p->getTraitorCards();
+			return std::find(traitors.begin(), traitors.end(), opponentLeader.leaderName) != traitors.end();
+		};
+		int callerIdx = -1;
+		if (holds(side)) {
+			callerIdx = sideIdx;
+		} else {
+			const int ally = view.map.allyOf(sideIdx);
+			if (ally >= 0 && view.players[ally]->getFactionName() == "Harkonnen" && holds(view.players[ally])) {
+				callerIdx = ally;
+			}
 		}
+		if (callerIdx < 0) return -1;
+		Player* caller = view.players[callerIdx];
 		if (IInteractionAdapter* adapter = ctx.adapterFor(callerIdx)) {
 			DecisionRequest req;
 			req.kind = "yn";
 			req.actor_index = callerIdx;
 			req.topic = "battle.traitor";
 			req.prompt = "Traitor! " + opponentLeader.leaderName + " leads the opposing forces and secretly works for " +
-				caller->getFactionName() + ". Reveal the traitor and win this battle?";
+				caller->getFactionName() + ". Reveal the traitor and " +
+				(callerIdx == sideIdx ? std::string("win this battle?")
+					: "make your ally " + side->getFactionName() + " win this battle?");
+			if (callerIdx != sideIdx) req.context = {{"ally", side->getFactionName()}};
 			auto resp = adapter->requestDecision(req);
-			return resp && resp->valid && resp->payload_json == "y";
+			if (!resp || !resp->valid || resp->payload_json != "y") return -1;
 		}
-		return true;
+		return callerIdx;
 	};
-	const bool attackerCallsTraitor = callsTraitor(attackerIdx, attacker, defenderChoice);
-	const bool defenderCallsTraitor = callsTraitor(defenderIdx, defender, attackerChoice);
+	const int attackerTraitorCaller = callsTraitor(attackerIdx, attacker, defenderChoice);
+	const int defenderTraitorCaller = callsTraitor(defenderIdx, defender, attackerChoice);
+	const bool attackerCallsTraitor = attackerTraitorCaller >= 0;
+	const bool defenderCallsTraitor = defenderTraitorCaller >= 0;
 
 	if (attackerCallsTraitor || defenderCallsTraitor) {
 		auto revealEvent = [&](Player* caller, const std::string& leaderName) {
@@ -1165,8 +1216,8 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 		};
 
 		if (attackerCallsTraitor && defenderCallsTraitor) {
-			revealEvent(attacker, defenderChoice.leaderName);
-			revealEvent(defender, attackerChoice.leaderName);
+			revealEvent(view.players[attackerTraitorCaller], defenderChoice.leaderName);
+			revealEvent(view.players[defenderTraitorCaller], attackerChoice.leaderName);
 			loseEverything(attackerIdx, attacker, attackerChoice, attackerWeapon, attackerDefense);
 			loseEverything(defenderIdx, defender, defenderChoice, defenderWeapon, defenderDefense);
 			if (ctx.logger) {
@@ -1188,7 +1239,7 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 		const BattleLeaderChoice& betrayed = attackerWins ? defenderChoice : attackerChoice;
 		const BattleLeaderChoice& winnerLeader = attackerWins ? attackerChoice : defenderChoice;
 
-		revealEvent(winner, betrayed.leaderName);
+		revealEvent(view.players[attackerWins ? attackerTraitorCaller : defenderTraitorCaller], betrayed.leaderName);
 		const int reward = betrayed.leaderPower;
 		loseEverything(loserIdx, loser, betrayed,
 			attackerWins ? defenderWeapon : attackerWeapon,
