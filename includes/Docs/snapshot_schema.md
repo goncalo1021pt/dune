@@ -185,7 +185,7 @@ Harkonnen capturing a leader).
 |---|---|
 | `BATTLE_STARTED` | `attacker`, `defender` (faction names), `attacker_forces`, `defender_forces` (forces in the territory) |
 | `BATTLE_PLANS_REVEALED` | for `attacker_` and `defender_`: `leader` (or `"Cheap Hero"`), `leader_power`, `weapon`, `defense` (`""` = none), `dial` (strength dialled) |
-| `BATTLE_RESOLVED` | `outcome`: `normal`, `tie` (the attacker wins ties), `traitor`, `double_traitor`, `lasgun_shield`, `no_defender_leader` (no plans revealed). `winner`, `loser` except for `double_traitor` / `lasgun_shield`. `normal` / `tie` add `attacker_value`, `defender_value`, `attacker_leader_killed`, `defender_leader_killed`. `traitor` adds `traitor` (the leader) and `reward` (spice) |
+| `BATTLE_RESOLVED` | `outcome`: `normal`, `tie` (the attacker wins ties), `traitor`, `double_traitor`, `lasgun_shield`. A player with no leader or Cheap Hero still fights, with an empty `*_leader` and no cards. `winner`, `loser` except for `double_traitor` / `lasgun_shield`. `normal` / `tie` add `attacker_value`, `defender_value`, `attacker_leader_killed`, `defender_leader_killed`. `traitor` adds `traitor` (the leader) and `reward` (spice) |
 
 The visibility tag is the seam the multiplayer server uses to redact events.
 v1 sites all emit `visibility: "public"`; private events will appear in
@@ -257,6 +257,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `nexus.break` | yn | break your alliance (context `ally`) |
 | `nexus.propose` | select | propose an alliance: options are the factions without an ally; `allow_none` = don't |
 | `nexus.accept` | yn | accept a proposed alliance (context `from`) |
+| `battle.opponent` | select | Battle: the aggressor shares a territory (context `territory`) with several opponents and picks whom to fight first (options = faction names) |
 | `revival.leader` | select | Revival: a player with no leader left to fight picks one dead leader to revive for its strength in spice (options = affordable leader names, then `Don't revive a leader`; context `spice`) |
 | `ally.free_revival` | yn | Fremen: let the ally (context `ally`) revive up to 3 forces free this turn |
 | `ally.revival` | int | Emperor: how many extra forces of the ally (context `ally`, `cost_each`) to pay to revive, 0..3 |

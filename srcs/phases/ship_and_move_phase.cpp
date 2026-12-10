@@ -950,6 +950,11 @@ std::vector<std::string> ShipAndMovePhase::getReachableTerritories(
 				visited.insert(neighbor->name);
 				continue;  // Blocked — do not explore through this territory.
 			}
+			// Nor through a stronghold that already holds two other factions.
+			if (view.map.strongholdFull(neighbor->name, factionIndex)) {
+				visited.insert(neighbor->name);
+				continue;
+			}
 			visited.insert(neighbor->name);
 			queue.push({neighbor, distance + 1});
 		}

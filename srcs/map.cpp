@@ -112,11 +112,13 @@ bool GameMap::canLeaveSector(int unitSector, int stormSector) {
 	return unitSector != stormSector;
 }
 
+// Rulebook: "no force may move into, out of, or through a sector in storm"
+// and "no player may ship into a sector in storm", whatever the terrain;
+// rock and cities only protect forces from storm damage. Only the Polar
+// Sink is never in storm.
 bool GameMap::canEnterTerritory(const territory* dest, int stormSector) {
 	if (dest == nullptr) return false;
 	if (dest->terrain == terrainType::northPole) return true;
-	if (dest->terrain == terrainType::rock)      return true;
-	if (dest->terrain == terrainType::city)      return true;
 	for (int s : dest->sectors) {
 		if (s != stormSector) return true;
 	}
@@ -125,7 +127,7 @@ bool GameMap::canEnterTerritory(const territory* dest, int stormSector) {
 
 int GameMap::firstSafeSector(const territory* dest, int stormSector) {
 	if (dest == nullptr) return -1;
-	if (dest->terrain != terrainType::desert) {
+	if (dest->terrain == terrainType::northPole) {
 		return dest->sectors.empty() ? -1 : dest->sectors[0];
 	}
 	for (int s : dest->sectors) {
@@ -836,11 +838,20 @@ bool GameMap::canAddFactionToTerritory(const std::string& territoryName, int fac
 	// Allies may not enter a territory where their ally has forces.
 	if (allyHasForcesIn(territoryName, factionIndex)) return false;
 
-	for (const auto& stack : terr->unitsPresent) {
-		if (stack.factionOwner == factionIndex && !stack.advisor) return true;
-	}
+	return !strongholdFull(territoryName, factionIndex);
+}
 
-	return countCombatFactionsInTerritory(territoryName) < 2;
+// Rulebook: "No player may ship into a stronghold already occupied by two
+// other players", and forces "cannot be moved into or through a stronghold if
+// forces of two other players are already there". Other territories hold any
+// number of factions (#120).
+bool GameMap::strongholdFull(const std::string& territoryName, int factionIndex) const {
+	const territory* terr = getTerritory(territoryName);
+	if (terr == nullptr || terr->terrain != terrainType::city) return false;
+	for (const auto& stack : terr->unitsPresent) {
+		if (stack.factionOwner == factionIndex && !stack.advisor) return false;
+	}
+	return countCombatFactionsInTerritory(territoryName) >= 2;
 }
 
 bool GameMap::canAddAdvisorToTerritory(const std::string& territoryName, int factionIndex) const {

@@ -76,7 +76,7 @@ TEST_CASE("details serialize only when present") {
 
 TEST_CASE("every battle starts, reveals plans, and resolves with an outcome") {
 	const std::set<std::string> outcomes = {
-		"normal", "tie", "traitor", "double_traitor", "lasgun_shield", "no_defender_leader"};
+		"normal", "tie", "traitor", "double_traitor", "lasgun_shield"};
 	int battles = 0;
 	int revealed = 0;
 	for (unsigned int seed : {1u, 42u, 777u, 2024u}) {
@@ -107,7 +107,11 @@ TEST_CASE("every battle starts, reveals plans, and resolves with an outcome") {
 				CHECK(e["territory"] == open["territory"]);
 				for (const char* side : {"attacker", "defender"}) {
 					CAPTURE(side);
-					CHECK_FALSE(d[std::string(side) + "_leader"].get<std::string>().empty());
+					// No leader (none left, no Cheap Hero) means no cards either.
+					if (d[std::string(side) + "_leader"].get<std::string>().empty()) {
+						CHECK(d.value(std::string(side) + "_weapon", "").empty());
+						CHECK(d.value(std::string(side) + "_defense", "").empty());
+					}
 					CHECK(std::stoi(d[std::string(side) + "_dial"].get<std::string>()) >= 0);
 				}
 			} else if (type == "BATTLE_RESOLVED" && !open.is_null()) {
@@ -116,7 +120,7 @@ TEST_CASE("every battle starts, reveals plans, and resolves with an outcome") {
 				CAPTURE(outcome);
 				CHECK(outcomes.count(outcome) == 1);
 				CHECK(e["territory"] == open["territory"]);
-				if (outcome != "no_defender_leader") CHECK(plans);
+				CHECK(plans);
 				if (outcome == "normal" || outcome == "tie" || outcome == "traitor") {
 					CHECK(e["details"]["winner"] == e["player_faction"]);
 				}

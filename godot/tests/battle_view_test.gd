@@ -126,28 +126,33 @@ func _test() -> Variant:
 	_check(_texts(view).has("Feyd-Rautha was a traitor working for Atreides!"), "the traitor reveal is shown")
 	view.queue_free()
 
-	# A real game: you play Atreides against the AI (seed 42 has a battle
-	# for you even with naive answers); every battle question
-	# reaches the battle screen and every battle result is acknowledged.
-	router.go("game", {"seed": 42, "players": 6, "mode": "play", "faction": 0}, false)
-	await _until(func(): return current_scene != null and current_scene.has_method("results_params"), 60)
-	var game = current_scene
+	# A real game: you play Atreides against the AI, on the first seed of
+	# these where the naive answers lead you into a battle; every battle
+	# question reaches the battle screen and every battle result is
+	# acknowledged.
 	var stats := {"battle_questions": 0, "results": 0, "side_battle": 0}
-	var done := await _until(func():
-		if game.is_game_over():
-			return true
-		var bv = game.battle_view
-		if bv.is_open() and bv.primary != null:
-			if bv.awaiting_continue():
-				stats.results += 1
-			else:
-				stats.battle_questions += 1
-			bv.press_primary()
-		elif game.asking() != null:
-			if game.asking() == game.decision_panel and str(game.last_request.get("topic", "")) in BattleView.TOPICS:
-				stats.side_battle += 1
-			game.answer_default()
-		return false, 20000)
+	var done := false
+	for seed in [42, 44, 41, 40, 43]:
+		router.go("game", {"seed": seed, "players": 6, "mode": "play", "faction": 0}, false)
+		await _until(func(): return current_scene != null and current_scene.has_method("results_params"), 60)
+		var game = current_scene
+		done = await _until(func():
+			if game.is_game_over():
+				return true
+			var bv = game.battle_view
+			if bv.is_open() and bv.primary != null:
+				if bv.awaiting_continue():
+					stats.results += 1
+				else:
+					stats.battle_questions += 1
+				bv.press_primary()
+			elif game.asking() != null:
+				if game.asking() == game.decision_panel and str(game.last_request.get("topic", "")) in BattleView.TOPICS:
+					stats.side_battle += 1
+				game.answer_default()
+			return false, 20000)
+		if not done or stats.battle_questions > 0:
+			break
 	_check(done, "the game reaches game over")
 	_check(stats.battle_questions > 0, "you fought on the battle screen (%d questions)" % stats.battle_questions)
 	_check(stats.results > 0, "and read battle results (%d)" % stats.results)

@@ -94,7 +94,11 @@ A force is always in one place: reserves, the board, or the Tleilaxu Tanks. Anyt
 
 ### Storm (#119)
 
-`StormPhase` moves the storm by two random 1-3 dials (0-20 each for the first storm, from `kStormStartSector`); only with the Fremen advanced advantage (`usesStormDeck`) does the 1-6 Storm Deck move it, and then the Fremen learn the next card in secret (the snapshot's `next_card` stays 0). Storm damage removes spice only from the sectors it hits. `BattlePhase::canBattle` is the one check for whether two players fight in a territory: forces in the storm sector, or on opposite sides of it, don't.
+`StormPhase` moves the storm by two random 1-3 dials (0-20 each for the first storm, from `kStormStartSector`); only with the Fremen advanced advantage (`usesStormDeck`) does the 1-6 Storm Deck move it, and then the Fremen learn the next card in secret (the snapshot's `next_card` stays 0). Storm damage removes spice only from the sectors it hits. `BattlePhase::canBattle` is the one check for whether two players fight in a territory: forces in the storm sector, or on opposite sides of it, don't. Nothing moves or ships into a sector in storm, whatever the terrain (`GameMap::canEnterTerritory` / `firstSafeSector`); only the Polar Sink is never in storm.
+
+### Battles (#120)
+
+Only strongholds hold at most two factions (`GameMap::strongholdFull`, also checked when moving through); any other territory takes any number. `BattlePhase::resolveBattle` makes the aggressor fight every opponent there (topic `battle.opponent`; the AI takes the weakest first), each fight being `resolveDuel`. A leader fights in one territory per phase (`Leader::battleTerritory`); a player with no leader or Cheap Hero still fights, with `noLeader`, an empty leader and no cards.
 
 ### Alliances (#73)
 
