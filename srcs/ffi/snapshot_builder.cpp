@@ -156,7 +156,7 @@ std::string buildSnapshotJson(const Game& game) {
 	out["storm"] = {
 		{"sector",          game.getStormSector()},
 		{"last_card",       game.getLastStormCard()},
-		{"next_card",       game.getNextStormCard()},
+		{"next_card",       0},   // secret: only the Fremen see it (their log)
 	};
 
 	json players = json::array();

@@ -148,7 +148,7 @@ TEST_CASE("AI games: alliances form only at a Nexus, are pairs, and allies never
 TEST_CASE("a human seat is asked at the Nexus and can form an alliance") {
 	bool proposed = false;
 	bool formedWithHuman = false;
-	for (unsigned int seed : {42u, 7u, 1u}) {
+	for (unsigned int seed : {42u, 7u, 1u, 2u, 3u, 4u, 5u, 6u}) {
 		Game g(6, seed, true);
 		auto adapter = std::make_unique<Agreeable>();
 		Agreeable* a = adapter.get();

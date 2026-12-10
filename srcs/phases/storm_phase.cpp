@@ -20,6 +20,10 @@ int StormPhase::drawStormCard(std::vector<int>& stormDeck, std::mt19937& rng) {
 	return card;
 }
 
+bool StormPhase::usesStormDeck(const PhaseContext& ctx) {
+	return ctx.featureSettings.advancedFactionAbilities && ctx.playerOf("Fremen") >= 0;
+}
+
 void StormPhase::moveStorm(int sectorsToMove, int& stormSector) {
 	stormSector += sectorsToMove;
 	while (stormSector > TOTAL_SECTORS) stormSector -= TOTAL_SECTORS;
@@ -113,13 +117,13 @@ void StormPhase::applyStormDamage(PhaseContext& ctx, int prevSector, int move) {
 
 		terr->unitsPresent = survivors;
 
-		// Remove spice from any territory that had at least one damaged sector.
-		// Rulebook: spice in a sector the storm passes through is removed.
-		// Since spice now tracks sectors, we remove spice from damaged sectors.
-		int spiceLost = ctx.map.getSpiceInTerritory(terr->name);
+		// Rulebook: "any spice in a sector over which a storm passes or stops
+		// is removed". Only the hit sectors lose their spice (#119).
+		int spiceLost = 0;
+		for (int s : damagedSectors) {
+			spiceLost += ctx.map.removeSpiceFromSector(terr->name, ctx.map.getSpiceInSector(terr->name, s), s);
+		}
 		if (spiceLost > 0) {
-			ctx.map.removeAllSpiceFromTerritory(terr->name);
-
 			if (ctx.logger) {
 				Event e(EventType::SPICE_BLOWN,
 					"The storm destroys " + std::to_string(spiceLost) + " spice in " + terr->name,
@@ -159,14 +163,24 @@ void StormPhase::execute(PhaseContext& ctx) {
 		}
 	};
 
+	// Storm movement (#119). Basic game: two players each dial 1-3 (0-20 for
+	// the first storm, counted from the Storm Start sector); a digital
+	// table rolls both dials. With the Fremen advanced advantage, the Fremen
+	// draw the next move from the Storm Deck (1-6) a turn ahead, in secret.
+	const bool deck = usesStormDeck(ctx);
+	std::uniform_int_distribution<> firstDial(0, 20);
+	std::uniform_int_distribution<> dial(1, 3);
+
 	if (view.turnNumber == 1) {
-		// Turn 1: place storm at a random starting sector.
-		// No units have been placed yet so damage application is skipped.
-		std::uniform_int_distribution<> startSectorDist(1, 18);
-		view.stormSector     = startSectorDist(view.rng);
-		view.lastStormCard   = 0;
-		view.nextStormCard   = drawStormCard(view.stormDeck, view.rng);
-		view.hasNextStormCard = true;
+		const int move = firstDial(view.rng) + firstDial(view.rng);
+		view.stormSector = kStormStartSector;
+		moveStorm(move, view.stormSector);
+		view.lastStormCard = move;
+		view.hasNextStormCard = false;
+		if (deck) {
+			view.nextStormCard    = drawStormCard(view.stormDeck, view.rng);
+			view.hasNextStormCard = true;
+		}
 
 		if (ctx.logger) {
 			Event e(EventType::STORM_PLACED,
@@ -180,27 +194,31 @@ void StormPhase::execute(PhaseContext& ctx) {
 		return;
 	}
 
-	// Subsequent turns: draw card, move storm, apply damage to swept sectors.
-	if (!view.hasNextStormCard) {
-		view.nextStormCard    = drawStormCard(view.stormDeck, view.rng);
-		view.hasNextStormCard = true;
+	int prevSector = view.stormSector;
+	if (deck) {
+		if (!view.hasNextStormCard) {
+			view.nextStormCard    = drawStormCard(view.stormDeck, view.rng);
+			view.hasNextStormCard = true;
+		}
+		view.lastStormCard = view.nextStormCard;
+	} else {
+		view.lastStormCard = dial(view.rng) + dial(view.rng);
 	}
-
-	int prevSector        = view.stormSector;
-	view.lastStormCard    = view.nextStormCard;
 	view.hasNextStormCard = false;
 
 	int weatherController = -1;
-	if (view.turnNumber > 1 && ctx.reactions) {
+	if (ctx.reactions) {
 		view.lastStormCard = ctx.reactions->dispatchBeforeStormMove(
 			ctx, view.lastStormCard, weatherController);
 	}
 
 	moveStorm(view.lastStormCard, view.stormSector);
 
-	// Pre-fetch next card for the next turn.
-	view.nextStormCard    = drawStormCard(view.stormDeck, view.rng);
-	view.hasNextStormCard = true;
+	// The Fremen draw next turn's card now.
+	if (deck) {
+		view.nextStormCard    = drawStormCard(view.stormDeck, view.rng);
+		view.hasNextStormCard = true;
+	}
 
 	if (ctx.logger) {
 		std::string movementMsg;

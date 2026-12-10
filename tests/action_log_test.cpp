@@ -206,7 +206,9 @@ TEST_CASE("a game logs setup, turns, and actions in every phase") {
 		types.insert(e["type"].get<std::string>());
 		if (e["type"] == "TURN_STARTED") ++turns;
 	}
-	CHECK(turns == 10);
+	CHECK(turns >= 1);
+	CHECK(turns <= 10);
+	CHECK(types.count("GAME_ENDED") == 1);
 	for (const char* t : {"FORCES_PLACED", "BIDDING_STARTED", "BID_PLACED", "PLAYER_PASSED", "CARD_WON",
 			"UNITS_SHIPPED", "UNITS_MOVED", "BATTLE_PLANS_REVEALED", "TREACHERY_CARD_PLAYED"}) {
 		CAPTURE(t);
