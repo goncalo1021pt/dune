@@ -29,7 +29,7 @@ const PHASES := [
 	["Spice Blow", "Spice appears in a desert territory, or a sandworm appears and devours what's there (devoured forces go to the Tleilaxu Tanks)."],
 	["CHOAM Charity", "Factions with 0 or 1 spice can collect charity to get back up to 2."],
 	["Bidding", "Treachery cards are auctioned face down: bid spice for weapons, defenses and special cards. The bidding screen shows the high bid, who is still in and the bids so far; Pass, a quick bid, or any amount on the slider."],
-	["Revival", "Bring forces and leaders back from the Tleilaxu Tanks: your free forces, then 2 spice each, at most 3 a turn."],
+	["Revival", "Bring forces and leaders back from the Tleilaxu Tanks: your free forces, then 2 spice each, at most 3 a turn. When none of your own leaders is left to fight, you may revive one leader a turn for its strength in spice, until all are back."],
 	["Shipment & Movement", "Ship forces onto Arrakis (paying spice), then move them across the board."],
 	["Battle", "Factions sharing a territory fight with a leader, dialled forces and treachery cards. If your traitor card names the opposing leader, you can reveal it and win outright."],
 	["Spice Collection", "Forces in a territory with spice collect it."],

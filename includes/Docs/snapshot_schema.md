@@ -257,6 +257,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `nexus.break` | yn | break your alliance (context `ally`) |
 | `nexus.propose` | select | propose an alliance: options are the factions without an ally; `allow_none` = don't |
 | `nexus.accept` | yn | accept a proposed alliance (context `from`) |
+| `revival.leader` | select | Revival: a player with no leader left to fight picks one dead leader to revive for its strength in spice (options = affordable leader names, then `Don't revive a leader`; context `spice`) |
 | `ally.free_revival` | yn | Fremen: let the ally (context `ally`) revive up to 3 forces free this turn |
 | `ally.revival` | int | Emperor: how many extra forces of the ally (context `ally`, `cost_each`) to pay to revive, 0..3 |
 | `ally.worm_protect` | yn | Fremen: protect the ally's forces (context `ally`, `territory`) from the worm |

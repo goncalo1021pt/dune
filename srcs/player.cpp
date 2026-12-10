@@ -253,6 +253,15 @@ void Player::reviveLeader(size_t deadIndex) {
 	}
 }
 
+bool Player::canReviveLeader() {
+	if (deadLeaders.empty()) {
+		leaderRevivalOpen = false;
+	} else if (aliveLeaders.empty()) {
+		leaderRevivalOpen = true;
+	}
+	return leaderRevivalOpen;
+}
+
 const std::vector<Leader>& Player::getAliveLeaders() const {
 	return aliveLeaders;
 }

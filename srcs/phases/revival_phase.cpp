@@ -6,6 +6,48 @@
 #include "settings.hpp"
 #include "map.hpp"
 
+// Leader revival (rulebook p. 9, #118): a player with none of their own
+// leaders left to fight (all in the Tanks, or captured by the Harkonnen)
+// may revive one leader per turn, paying its strength in spice, until all
+// their leaders are back.
+void RevivalPhase::reviveLeader(PhaseContext& ctx, int playerIdx) {
+	Player* player = ctx.players[playerIdx];
+	if (!player->canReviveLeader()) return;
+	const auto& dead = player->getDeadLeaders();
+	std::vector<std::string> options;
+	std::vector<int> deadIndex;
+	int aiChoice = -1;
+	for (size_t d = 0; d < dead.size(); ++d) {
+		if (dead[d].power > player->getSpice()) continue;
+		// The AI revives the strongest leader it can afford.
+		if (aiChoice < 0 || dead[d].power > dead[deadIndex[aiChoice]].power) {
+			aiChoice = static_cast<int>(options.size());
+		}
+		options.push_back(dead[d].name);
+		deadIndex.push_back(static_cast<int>(d));
+	}
+	if (options.empty()) return;
+	std::string costs;
+	for (size_t o = 0; o < options.size(); ++o) {
+		if (!costs.empty()) costs += ", ";
+		costs += options[o] + " " + std::to_string(dead[deadIndex[o]].power);
+	}
+	options.push_back(kNoLeaderRevival);
+	const int pick = ctx.askChoice(playerIdx, "revival.leader",
+		"Revive a leader for its strength in spice (" + costs + "; you have " +
+			std::to_string(player->getSpice()) + " spice)?",
+		options, aiChoice, {{"spice", std::to_string(player->getSpice())}});
+	if (pick < 0 || pick >= static_cast<int>(deadIndex.size())) return;
+	const Leader leader = dead[deadIndex[pick]];
+	player->removeSpice(leader.power);
+	player->reviveLeader(static_cast<size_t>(deadIndex[pick]));
+	player->getAliveLeadersMutable().back().hasBattled = false;
+	ctx.announce(EventType::LEADER_REVIVED,
+		player->getFactionName() + " revive " + leader.name + " for " + std::to_string(leader.power) + " spice",
+		player->getFactionName(), "",
+		{{"leader", leader.name}, {"spice", std::to_string(leader.power)}});
+}
+
 // Force revival (rulebook p. 9): each faction revives its free forces, then
 // may pay 2 spice per force for more, never more than 3 in all per turn.
 // Alliance powers (#107):
@@ -24,6 +66,7 @@ void RevivalPhase::execute(PhaseContext& ctx) {
 	for (size_t i = 0; i < view.players.size(); ++i) {
 		Player* player = view.players[i];
 		const std::string name = player->getFactionName();
+		reviveLeader(ctx, static_cast<int>(i));
 		int destroyedNormal = player->getUnitsDestroyed();
 		int destroyedElite = player->getEliteUnitsDestroyed();
 		int destroyedTotal = destroyedNormal + destroyedElite;
