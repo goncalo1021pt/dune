@@ -5,6 +5,7 @@
 #include "logger/event_logger.hpp"
 #include "settings.hpp"
 #include "map.hpp"
+#include "factions/atreides_ability.hpp"
 
 // Leader revival (rulebook p. 9, #118): a player with none of their own
 // leaders left to fight (all in the Tanks, or captured by the Harkonnen)
@@ -14,38 +15,51 @@ void RevivalPhase::reviveLeader(PhaseContext& ctx, int playerIdx) {
 	Player* player = ctx.players[playerIdx];
 	if (!player->canReviveLeader()) return;
 	const auto& dead = player->getDeadLeaders();
-	std::vector<std::string> options;
-	std::vector<int> deadIndex;
-	int aiChoice = -1;
+	// Candidates: dead leaders, and a dead Kwisatz Haderach (#94, "revived
+	// like any other leader"; it doesn't count for opening revival).
+	struct Candidate { std::string name; int power; int deadIndex; };
+	std::vector<Candidate> candidates;
 	for (size_t d = 0; d < dead.size(); ++d) {
-		if (dead[d].power > player->getSpice()) continue;
+		candidates.push_back({dead[d].name, dead[d].power, static_cast<int>(d)});
+	}
+	auto* atreides = ctx.featureSettings.atreidesKwisatzHaderach
+		? dynamic_cast<AtreidesAbility*>(ctx.getAbility(playerIdx)) : nullptr;
+	if (atreides && atreides->khActive() && !atreides->khAlive()) {
+		candidates.push_back({AtreidesAbility::kKwisatzHaderachName, AtreidesAbility::kKwisatzHaderachStrength, -1});
+	}
+	std::vector<std::string> options;
+	std::vector<Candidate> affordable;
+	int aiChoice = -1;
+	std::string costs;
+	for (const Candidate& c : candidates) {
+		if (c.power > player->getSpice()) continue;
 		// The AI revives the strongest leader it can afford.
-		if (aiChoice < 0 || dead[d].power > dead[deadIndex[aiChoice]].power) {
-			aiChoice = static_cast<int>(options.size());
+		if (aiChoice < 0 || c.power > affordable[static_cast<size_t>(aiChoice)].power) {
+			aiChoice = static_cast<int>(affordable.size());
 		}
-		options.push_back(dead[d].name);
-		deadIndex.push_back(static_cast<int>(d));
+		costs += (costs.empty() ? "" : ", ") + c.name + " " + std::to_string(c.power);
+		options.push_back(c.name);
+		affordable.push_back(c);
 	}
 	if (options.empty()) return;
-	std::string costs;
-	for (size_t o = 0; o < options.size(); ++o) {
-		if (!costs.empty()) costs += ", ";
-		costs += options[o] + " " + std::to_string(dead[deadIndex[o]].power);
-	}
 	options.push_back(kNoLeaderRevival);
 	const int pick = ctx.askChoice(playerIdx, "revival.leader",
 		"Revive a leader for its strength in spice (" + costs + "; you have " +
 			std::to_string(player->getSpice()) + " spice)?",
 		options, aiChoice, {{"spice", std::to_string(player->getSpice())}});
-	if (pick < 0 || pick >= static_cast<int>(deadIndex.size())) return;
-	const Leader leader = dead[deadIndex[pick]];
-	player->removeSpice(leader.power);
-	player->reviveLeader(static_cast<size_t>(deadIndex[pick]));
-	player->getAliveLeadersMutable().back().hasBattled = false;
+	if (pick < 0 || pick >= static_cast<int>(affordable.size())) return;
+	const Candidate chosen = affordable[static_cast<size_t>(pick)];
+	player->removeSpice(chosen.power);
+	if (chosen.deadIndex < 0) {
+		atreides->khRevive();
+	} else {
+		player->reviveLeader(static_cast<size_t>(chosen.deadIndex));
+		player->getAliveLeadersMutable().back().hasBattled = false;
+	}
 	ctx.announce(EventType::LEADER_REVIVED,
-		player->getFactionName() + " revive " + leader.name + " for " + std::to_string(leader.power) + " spice",
+		player->getFactionName() + " revive " + chosen.name + " for " + std::to_string(chosen.power) + " spice",
 		player->getFactionName(), "",
-		{{"leader", leader.name}, {"spice", std::to_string(leader.power)}});
+		{{"leader", chosen.name}, {"spice", std::to_string(chosen.power)}});
 }
 
 // Force revival (rulebook p. 9): each faction revives its free forces, then

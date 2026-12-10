@@ -38,6 +38,9 @@ to clients.
     "increased_spice_flow": <bool>, "fremen_storm_deck": <bool>, ..., "alliance_strongholds": 4
   },                              // keys, names and presets: dune_rules_catalog()
   "rules_preset": "basic" | "advanced" | "custom",
+  // players[] of the Atreides, with the Kwisatz Haderach rule (#94):
+  //   "kwisatz_haderach": {"losses": <int>, "needed": 7, "active": <bool>, "alive": <bool>}
+  //   (losses is the Atreides' secret; the UI shows it only on their panel)
 
   "storm": {
     "sector":    <int>,   // 0 before turn 1, otherwise 1..18
@@ -183,7 +186,7 @@ Harkonnen capturing a leader).
 |---|---|
 | `BATTLE_STARTED` | `attacker`, `defender` (faction names), `attacker_forces`, `defender_forces` (forces in the territory) |
 | `BATTLE_PLANS_REVEALED` | for `attacker_` and `defender_`: `leader` (or `"Cheap Hero"`), `leader_power`, `weapon`, `defense` (`""` = none), `dial` (strength dialled) |
-| `BATTLE_RESOLVED` | `outcome`: `normal`, `tie` (the attacker wins ties), `traitor`, `double_traitor`, `lasgun_shield`. A player with no leader or Cheap Hero still fights, with an empty `*_leader` and no cards. `winner`, `loser` except for `double_traitor` / `lasgun_shield`. `normal` / `tie` add `attacker_value`, `defender_value`, `attacker_leader_killed`, `defender_leader_killed`. `traitor` adds `traitor` (the leader) and `reward` (spice) |
+| `BATTLE_RESOLVED` | `outcome`: `normal`, `tie` (the attacker wins ties), `traitor`, `double_traitor`, `lasgun_shield`. A player with no leader or Cheap Hero still fights, with an empty `*_leader` and no cards. `BATTLE_PLANS_REVEALED` adds `attacker_kwisatz_haderach` / `defender_kwisatz_haderach` = `"1"` when it joins a plan (#94); the `*_value` then includes its +2. `winner`, `loser` except for `double_traitor` / `lasgun_shield`. `normal` / `tie` add `attacker_value`, `defender_value`, `attacker_leader_killed`, `defender_leader_killed`. `traitor` adds `traitor` (the leader) and `reward` (spice) |
 
 The visibility tag is the seam the multiplayer server uses to redact events.
 v1 sites all emit `visibility: "public"`; private events will appear in
@@ -256,7 +259,8 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `nexus.propose` | select | propose an alliance: options are the factions without an ally; `allow_none` = don't |
 | `nexus.accept` | yn | accept a proposed alliance (context `from`) |
 | `battle.opponent` | select | Battle: the aggressor shares a territory (context `territory`) with several opponents and picks whom to fight first (options = faction names) |
-| `revival.leader` | select | Revival: a player with no leader left to fight picks one dead leader to revive for its strength in spice (options = affordable leader names, then `Don't revive a leader`; context `spice`) |
+| `battle.kwisatz_haderach` | yn | Atreides with the Kwisatz Haderach rule (#94): send it with the chosen leader (context `leader`, `territory`): +2, and that leader can't turn traitor |
+| `revival.leader` | select | Revival: a player with no leader left to fight picks one dead leader to revive for its strength in spice (options = affordable leader names, plus `Kwisatz Haderach` if it was killed, then `Don't revive a leader`; context `spice`) |
 | `ally.free_revival` | yn | Fremen: let the ally (context `ally`) revive up to 3 forces free this turn |
 | `ally.revival` | int | Emperor: how many extra forces of the ally (context `ally`, `cost_each`) to pay to revive, 0..3 |
 | `ally.worm_protect` | yn | Fremen: protect the ally's forces (context `ally`, `territory`) from the worm |

@@ -93,6 +93,14 @@ func show_player(player: Dictionary, skin = null) -> void:
 	var ally := str(player.get("ally", ""))
 	if not ally.is_empty():
 		extras.append("Allied with " + ally + ": 4 strongholds between you win")
+	var kh: Dictionary = player.get("kwisatz_haderach", {})
+	if not kh.is_empty():
+		if not bool(kh.get("active", false)):
+			extras.append("Kwisatz Haderach: %d of %d forces lost in battle" % [int(kh.get("losses", 0)), int(kh.get("needed", 7))])
+		elif bool(kh.get("alive", true)):
+			extras.append("Kwisatz Haderach: ready to join a leader (+2)")
+		else:
+			extras.append("Kwisatz Haderach: killed; revive it like a leader")
 	var pred: Dictionary = player.get("prediction", {})
 	if bool(pred.get("set", false)):
 		extras.append("You predicted %s wins on turn %d" % [str(pred.get("faction", "?")), int(pred.get("turn", 0))])

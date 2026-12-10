@@ -106,7 +106,7 @@ A force is always in one place: reserves, the board, or the Tleilaxu Tanks. Anyt
 
 ### Battles (#120)
 
-Only strongholds hold at most two factions (`GameMap::strongholdFull`, also checked when moving through); any other territory takes any number. `BattlePhase::resolveBattle` makes the aggressor fight every opponent there (topic `battle.opponent`; the AI takes the weakest first), each fight being `resolveDuel`. A leader fights in one territory per phase (`Leader::battleTerritory`); a player with no leader or Cheap Hero still fights, with `noLeader`, an empty leader and no cards.
+Only strongholds hold at most two factions (`GameMap::strongholdFull`, also checked when moving through); any other territory takes any number. `BattlePhase::resolveBattle` makes the aggressor fight every opponent there (topic `battle.opponent`; the AI takes the weakest first), each fight being `resolveDuel`. A leader fights in one territory per phase (`Leader::battleTerritory`); a player with no leader or Cheap Hero still fights, with `noLeader`, an empty leader and no cards. The Kwisatz Haderach (#94, rule `atreidesKwisatzHaderach`) lives on `AtreidesAbility`: `killForces` and the Lasgun/Shield explosion count Atreides battle losses (`noteBattleLosses`), the plan asks `battle.kwisatz_haderach`, it adds 2 after weapons, blocks traitor calls on its leader, dies only in the explosion, and `RevivalPhase::reviveLeader` offers it beside dead leaders.
 
 ### Alliances (#73)
 

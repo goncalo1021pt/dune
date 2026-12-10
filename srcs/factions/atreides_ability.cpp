@@ -38,6 +38,23 @@ void AtreidesAbility::placeStartingForces(PhaseContext& ctx) {
 	}
 }
 
+bool AtreidesAbility::addBattleLosses(int n) {
+	if (n <= 0) return false;
+	khLosses += n;
+	if (khIsActive || khLosses < kKwisatzHaderachLosses) return false;
+	khIsActive = true;
+	return true;
+}
+
+bool AtreidesAbility::khAvailable(int turn, const std::string& territory) const {
+	return khIsActive && khIsAlive && (khUsedTurn != turn || khUsedTerritory == territory);
+}
+
+void AtreidesAbility::khUse(int turn, const std::string& territory) {
+	khUsedTurn = turn;
+	khUsedTerritory = territory;
+}
+
 int AtreidesAbility::getFreeRevivalsPerTurn() const {
 	return 2;
 }

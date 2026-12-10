@@ -27,7 +27,9 @@ const CardArt := preload("res://scripts/ui/card_art.gd")
 const GameData := preload("res://scripts/game/game_data.gd")
 const BattleWheel := preload("res://scenes/game/battle_wheel.gd")
 
-const TOPICS := ["battle.leader", "battle.weapon", "battle.defense", "battle.dial", "battle.traitor", "battle.keep_card"]
+const TOPICS := ["battle.leader", "battle.kwisatz_haderach", "battle.weapon", "battle.defense", "battle.dial",
+	"battle.traitor", "battle.keep_card"]
+const KH_STRENGTH := 2   # the Kwisatz Haderach adds 2 to its leader (#94)
 
 const SAND := Color("#d9a75b")
 const MUTED := Color("#8f8778")
@@ -287,10 +289,16 @@ func _fill_side(box: VBoxContainer, faction: String, own: bool) -> void:
 		Vector2(SLOT_CARD.x, SLOT_CARD.y), hidden or plan.has("dial"))
 	dial.tooltip_text = "Strength dialled on the battle wheel"
 	slots.add_child(dial)
+	if bool(plan.get("kwisatz_haderach", false)):
+		box.add_child(_label("With the Kwisatz Haderach: +%d, and this leader can't turn traitor" % KH_STRENGTH, 15, SAND))
 	if plan.has("dial") and plan.has("leader"):
-		var power := 0 if _leader_killed(faction) else int(plan.get("leader_power", 0))
-		box.add_child(_label("Battle strength %d = dial %d + leader %d" % [int(plan.dial) + power, int(plan.dial), power],
-			15, TEXT))
+		var killed := _leader_killed(faction)
+		var power := 0 if killed else int(plan.get("leader_power", 0))
+		var kh := 0 if killed or not bool(plan.get("kwisatz_haderach", false)) else KH_STRENGTH
+		var text := "Battle strength %d = dial %d + leader %d" % [int(plan.dial) + power + kh, int(plan.dial), power]
+		if kh > 0:
+			text += " + Kwisatz Haderach %d" % kh
+		box.add_child(_label(text, 15, TEXT))
 
 ## A side's plan as far as this screen may show it: the revealed plan, or
 ## (for the side being asked) its own choices so far.
@@ -303,6 +311,7 @@ func _plan_of(faction: String, own: bool) -> Dictionary:
 			"weapon": str(revealed.get(pre + "weapon", "")),
 			"defense": str(revealed.get(pre + "defense", "")),
 			"dial": int(revealed.get(pre + "dial", 0)),
+			"kwisatz_haderach": str(revealed.get(pre + "kwisatz_haderach", "")) == "1",
 		}
 	return _plans.get(faction, {}) if own else {}
 
@@ -316,6 +325,7 @@ func _fill_question() -> void:
 	var topic := str(_req.get("topic", ""))
 	var prompt: String = {
 		"battle.leader": "Choose your leader",
+		"battle.kwisatz_haderach": "The Kwisatz Haderach",
 		"battle.weapon": "Choose a weapon",
 		"battle.defense": "Choose a defense",
 		"battle.dial": "Dial your strength",
@@ -331,6 +341,8 @@ func _fill_question() -> void:
 			_ask_card(topic.trim_prefix("battle."))
 		"battle.dial":
 			_ask_dial()
+		"battle.kwisatz_haderach":
+			_ask_kwisatz_haderach()
 		"battle.traitor":
 			_ask_traitor()
 		"battle.keep_card":
@@ -416,6 +428,21 @@ func _ask_dial() -> void:
 	ok.pressed.connect(func(): _answer(str(wheel.value), {"dial": wheel.value}))
 	side.add_child(ok)
 	primary = ok
+
+func _ask_kwisatz_haderach() -> void:
+	var leader := str(_req.get("context", {}).get("leader", "your leader"))
+	_question.add_child(_label("Send the Kwisatz Haderach with %s: +%d strength, and %s can't turn traitor. It joins one territory a turn." % [leader, KH_STRENGTH, leader], 18, TEXT, true))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	_question.add_child(row)
+	var send := _button("Send the Kwisatz Haderach")
+	send.custom_minimum_size = Vector2(300, 54)
+	send.pressed.connect(func(): _answer("y", {"kwisatz_haderach": true}))
+	row.add_child(send)
+	var stay := _button("Not this battle")
+	stay.pressed.connect(func(): _answer("n", {"kwisatz_haderach": false}))
+	row.add_child(stay)
+	primary = send
 
 func _ask_traitor() -> void:
 	var text := _label(str(_req.get("prompt", "")), 18, TEXT, true)

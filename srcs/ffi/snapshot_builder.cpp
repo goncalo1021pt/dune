@@ -1,4 +1,5 @@
 #include "rules.hpp"
+#include "factions/atreides_ability.hpp"
 #include "ffi/snapshot_builder.hpp"
 
 #include "game.hpp"
@@ -51,7 +52,7 @@ json buildLeaderJson(const Leader& l) {
 	};
 }
 
-json buildPlayerJson(const Player& p) {
+json buildPlayerJson(const Player& p, bool kwisatzHaderachRule) {
 	json leadersAlive = json::array();
 	for (const Leader& l : p.getAliveLeaders()) leadersAlive.push_back(buildLeaderJson(l));
 	json leadersDead = json::array();
@@ -81,6 +82,17 @@ json buildPlayerJson(const Player& p) {
 		json captured = json::array();
 		for (const Leader& l : hark->getCapturedLeaders()) captured.push_back(buildLeaderJson(l));
 		out["captured_leaders"] = captured;
+	}
+	// Kwisatz Haderach (#94), with its rule on: the Atreides' secret loss
+	// count and whether it is active and alive.
+	auto* atreides = dynamic_cast<const AtreidesAbility*>(ability);
+	if (atreides && kwisatzHaderachRule) {
+		out["kwisatz_haderach"] = {
+			{"losses", atreides->battleLosses()},
+			{"needed", AtreidesAbility::kKwisatzHaderachLosses},
+			{"active", atreides->khActive()},
+			{"alive",  atreides->khAlive()},
+		};
 	}
 	if (auto* bg = dynamic_cast<const BeneGesseritAbility*>(ability)) {
 		out["prediction"] = {
@@ -160,7 +172,7 @@ std::string buildSnapshotJson(const Game& game) {
 	for (int i = 0; i < game.getPlayerCount(); ++i) {
 		const Player* p = game.getPlayer(i);
 		if (p) {
-			json pj = buildPlayerJson(*p);
+			json pj = buildPlayerJson(*p, game.getFeatureSettings().atreidesKwisatzHaderach);
 			pj["human"] = game.isHumanSeat(i);   // #53: decided by a person
 			// #73: the ally's faction name, or "" (alliances are public).
 			const int ally = game.getMap().allyOf(i);
