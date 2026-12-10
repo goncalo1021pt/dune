@@ -21,7 +21,7 @@ int StormPhase::drawStormCard(std::vector<int>& stormDeck, std::mt19937& rng) {
 }
 
 bool StormPhase::usesStormDeck(const PhaseContext& ctx) {
-	return ctx.featureSettings.advancedFactionAbilities && ctx.playerOf("Fremen") >= 0;
+	return ctx.featureSettings.fremenStormDeck && ctx.playerOf("Fremen") >= 0;
 }
 
 void StormPhase::moveStorm(int sectorsToMove, int& stormSector) {
@@ -69,7 +69,7 @@ void StormPhase::applyStormDamage(PhaseContext& ctx, int prevSector, int move) {
 
 			FactionAbility* ability = ctx.getAbility(stack.factionOwner);
 
-			if (ctx.featureSettings.advancedFactionAbilities && ability && ability->hasReducedStormLosses()) {
+			if (ctx.featureSettings.fremenStormLosses && ability && ability->hasReducedStormLosses()) {
 				// Fremen: kill half (round up), survivors stay in same sector.
 				int killedNormal = (stack.normal_units + 1) / 2;
 				int killedElite  = (stack.elite_units  + 1) / 2;

@@ -12,7 +12,10 @@ void SpiceCollectionPhase::execute(PhaseContext& ctx) {
 
 	auto view = ctx.getSpiceCollectionView();
 	// Step 1: Add spice from three special cities
-	addCitySpiceProduction(view, ctx);
+	// Increased Spice Flow (advanced game): the cities pay their occupants.
+	if (ctx.featureSettings.increasedSpiceFlow) {
+		addCitySpiceProduction(view, ctx);
+	}
 
 	// Step 2: Collect spice from territories
 	collectSpiceFromTerritories(view, ctx);

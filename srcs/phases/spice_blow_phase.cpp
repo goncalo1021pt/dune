@@ -189,7 +189,7 @@ void SpiceBlowPhase::execute(PhaseContext& ctx) {
 				const spiceCard& topDiscardCard = targetDiscardPile.back();
 				if (topDiscardCard.type != spiceCardType::LOCATION) {
 					bool handledAdvancedDoubleWorm = false;
-					if (ctx.featureSettings.advancedFactionAbilities && topDiscardCard.type == spiceCardType::WORM) {
+					if (ctx.featureSettings.fremenExtraWorms && topDiscardCard.type == spiceCardType::WORM) {
 						const int fremenIdx = findFremenPlayerIndex(ctx);
 						if (fremenIdx >= 0) {
 							std::string chosenTerritory = chooseFremenWormDestination(ctx);

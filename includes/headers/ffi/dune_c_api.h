@@ -18,6 +18,12 @@
  *     - dune_session_create_seats
  *   and the snapshot field players[].human. Additive only.
  *
+ * v2.2 (#122, api version "1.2"): rules settings. Adds:
+ *     - dune_session_create_config (seed, players, seats and rules as JSON)
+ *     - dune_rules_catalog (every rule, with names and the presets)
+ *   and the snapshot fields feature_settings (every rule) and rules_preset.
+ *   The older create calls play the Basic game.
+ *
  * String ownership: every char* returned via an out-pointer is heap-allocated
  * by the engine. Callers MUST free it with dune_free(). Strings returned by
  * value (const char* from dune_api_version etc.) are static and not freed.
@@ -140,6 +146,23 @@ DUNE_API dune_session_t* dune_session_create_interactive(unsigned int seed, int 
  * failure (num_players outside 2-6). */
 DUNE_API dune_session_t* dune_session_create_seats(unsigned int seed, int num_players,
 	unsigned int human_mask);
+
+/* v2.2 (#122): creates a session from a JSON config. Returns NULL on any
+ * error (bad JSON, players outside 2-6, unknown rule).
+ *   {"seed": <uint>, "players": 2-6,
+ *    "interactive": <bool>,            // false (default): run_to_end session
+ *    "human_mask": <uint>,             // interactive only; absent = every seat human
+ *    "rules": {"<rule key>": <bool or int>, ...}}   // absent keys: Basic game
+ * Rule keys and values are listed by dune_rules_catalog. */
+DUNE_API dune_session_t* dune_session_create_config(const char* config_json);
+
+/* v2.2 (#122): every rule the engine knows, for building a rules screen.
+ * *out_json (free with dune_free):
+ *   {"rules": [{"key", "group", "name", "description", "implemented",
+ *               "type": "bool" | "choice", "options": [..] (choice only)}],
+ *    "presets": {"basic": {<key>: value}, "advanced": {<key>: value}}}
+ * Returns DUNE_OK, DUNE_ERR_ARG (NULL out_json) or DUNE_ERR_INTERNAL. */
+DUNE_API int dune_rules_catalog(char** out_json);
 
 /* Advance the engine until the next decision request or game completion.
  * Behaviour by current state:

@@ -1,0 +1,157 @@
+#include "rules.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <stdexcept>
+#include <vector>
+
+using json = nlohmann::json;
+
+namespace {
+
+struct BoolRule {
+	const char* key;
+	const char* group;
+	const char* name;
+	const char* description;
+	bool GameFeatureSettings::*flag;
+	bool implemented;
+};
+
+// Display order. Descriptions follow the 2019 rulebook, in our own words.
+const std::vector<BoolRule>& boolRules() {
+	static const std::vector<BoolRule> rules = {
+		{"advanced_combat", "advanced", "Advanced combat",
+			"Each force in battle counts fully only if you spend 1 spice on it; otherwise it counts half.",
+			&GameFeatureSettings::advancedCombat, false},
+		{"increased_spice_flow", "advanced", "Increased spice flow",
+			"At Collection, whoever occupies Arrakeen or Carthag gets 2 spice, and Tuek's Sietch 1.",
+			&GameFeatureSettings::increasedSpiceFlow, true},
+		{"double_spice_blow", "advanced", "Double spice blow",
+			"Two spice cards are revealed every Spice Blow, on discard piles A and B.",
+			&GameFeatureSettings::advancedDoubleSpiceBlow, true},
+		{"advanced_karama", "advanced", "Advanced Karama",
+			"A Karama card can unleash its faction's special power (Emperor revival, Fremen worm, Harkonnen hand swap, Guild stopping a shipment).",
+			&GameFeatureSettings::advancedKarama, true},
+		{"atreides_kwisatz_haderach", "factions", "Atreides: Kwisatz Haderach",
+			"After losing 7 forces in battle the Atreides gain the Kwisatz Haderach: +2 to a leader, who can't turn traitor.",
+			&GameFeatureSettings::atreidesKwisatzHaderach, false},
+		{"harkonnen_capture", "factions", "Harkonnen: capture leaders",
+			"After winning a battle the Harkonnen capture one of the loser's leaders, or kill it for 2 spice.",
+			&GameFeatureSettings::harkonnenCapture, true},
+		{"fremen_storm_deck", "factions", "Fremen: Storm Deck",
+			"The Storm Deck (1-6) moves the storm instead of two dials, and the Fremen see next turn's card.",
+			&GameFeatureSettings::fremenStormDeck, true},
+		{"fremen_storm_losses", "factions", "Fremen: half storm losses",
+			"The Fremen lose only half their forces caught in the storm.",
+			&GameFeatureSettings::fremenStormLosses, true},
+		{"fremen_extra_worms", "factions", "Fremen: send Shai-Hulud",
+			"The Fremen place every sandworm after the first in a Spice Blow wherever they like.",
+			&GameFeatureSettings::fremenExtraWorms, true},
+		{"fremen_fedaykin", "factions", "Fremen: Fedaykin",
+			"3 of the Fremen forces are Fedaykin, worth 2 in battle.",
+			&GameFeatureSettings::fremenFedaykin, true},
+		{"emperor_sardaukar", "factions", "Emperor: Sardaukar",
+			"5 of the Emperor's forces are Sardaukar, worth 2 in battle (1 against the Fremen).",
+			&GameFeatureSettings::emperorSardaukar, true},
+		{"guild_out_of_turn", "factions", "Guild: ship and move out of turn",
+			"The Spacing Guild ship and move whenever they choose in Ship and Move.",
+			&GameFeatureSettings::guildOutOfTurn, true},
+		{"bene_gesserit_charity", "factions", "Bene Gesserit: charity",
+			"The Bene Gesserit always receive 2 spice of CHOAM charity.",
+			&GameFeatureSettings::beneGesseritCharity, true},
+		{"bene_gesserit_worthless_karama", "factions", "Bene Gesserit: worthless cards as Karama",
+			"The Bene Gesserit may play any worthless card as a Karama.",
+			&GameFeatureSettings::beneGesseritWorthlessKarama, true},
+		{"bene_gesserit_advisors", "factions", "Bene Gesserit: advisors",
+			"Bene Gesserit forces can be peaceful advisors that share territories without fighting.",
+			&GameFeatureSettings::beneGesseritAdvisors, true},
+	};
+	return rules;
+}
+
+const char* kAllianceStrongholds = "alliance_strongholds";
+
+GameFeatureSettings advancedRules() {
+	GameFeatureSettings s;
+	for (const BoolRule& r : boolRules()) {
+		if (r.implemented) s.*(r.flag) = true;
+	}
+	return s;
+}
+
+json toObject(const GameFeatureSettings& s) {
+	json out = json::object();
+	for (const BoolRule& r : boolRules()) out[r.key] = s.*(r.flag);
+	out[kAllianceStrongholds] = s.allianceStrongholds;
+	return out;
+}
+
+bool sameRules(const GameFeatureSettings& a, const GameFeatureSettings& b) {
+	return toObject(a) == toObject(b);
+}
+
+} // namespace
+
+GameFeatureSettings advancedFeatureSettings() {
+	return advancedRules();
+}
+
+namespace Rules {
+
+std::string toJson(const GameFeatureSettings& s) {
+	return toObject(s).dump();
+}
+
+GameFeatureSettings fromJson(const std::string& text, const GameFeatureSettings& base) {
+	json in;
+	try {
+		in = json::parse(text);
+	} catch (const json::exception& e) {
+		throw std::invalid_argument(std::string("rules: ") + e.what());
+	}
+	if (!in.is_object()) throw std::invalid_argument("rules: expected an object");
+	GameFeatureSettings s = base;
+	for (auto it = in.begin(); it != in.end(); ++it) {
+		if (it.key() == kAllianceStrongholds) {
+			if (!it->is_number_integer() || (it->get<int>() != 3 && it->get<int>() != 4)) {
+				throw std::invalid_argument("rules: alliance_strongholds must be 3 or 4");
+			}
+			s.allianceStrongholds = it->get<int>();
+			continue;
+		}
+		bool found = false;
+		for (const BoolRule& r : boolRules()) {
+			if (it.key() != r.key) continue;
+			if (!it->is_boolean()) throw std::invalid_argument(std::string("rules: ") + r.key + " must be true or false");
+			// A rule that isn't implemented yet stays off.
+			s.*(r.flag) = r.implemented && it->get<bool>();
+			found = true;
+			break;
+		}
+		if (!found) throw std::invalid_argument("rules: unknown rule " + it.key());
+	}
+	return s;
+}
+
+std::string presetName(const GameFeatureSettings& s) {
+	if (sameRules(s, GameFeatureSettings())) return "basic";
+	if (sameRules(s, advancedRules())) return "advanced";
+	return "custom";
+}
+
+std::string catalogJson() {
+	json rules = json::array();
+	for (const BoolRule& r : boolRules()) {
+		rules.push_back({{"key", r.key}, {"group", r.group}, {"name", r.name},
+			{"description", r.description}, {"implemented", r.implemented}, {"type", "bool"}});
+	}
+	rules.push_back({{"key", kAllianceStrongholds}, {"group", "alliances"},
+		{"name", "Strongholds for an alliance to win"},
+		{"description", "An alliance wins holding 4 strongholds between them (rulebook), or 3 for a shorter game."},
+		{"implemented", true}, {"type", "choice"}, {"options", json::array({4, 3})}});
+	return json{{"rules", rules},
+		{"presets", {{"basic", toObject(GameFeatureSettings())}, {"advanced", toObject(advancedRules())}}}}.dump();
+}
+
+}

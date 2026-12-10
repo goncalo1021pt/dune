@@ -12,7 +12,7 @@ void ChoamCharityPhase::execute(PhaseContext& ctx) {
 		int currentSpice = view.players[i]->getSpice();
 		FactionAbility* ability = ctx.getAbility(i);
 		const bool advancedAlwaysCharity =
-			ctx.featureSettings.advancedFactionAbilities && ability && ability->alwaysReceivesCharity();
+			ctx.featureSettings.beneGesseritCharity && ability && ability->alwaysReceivesCharity();
 
 		int charityAmount = 0;
 		if (advancedAlwaysCharity) {

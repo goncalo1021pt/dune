@@ -209,7 +209,7 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 
 	int beneIndex = -1;
 	BeneGesseritAbility* beneAbility = nullptr;
-	if (ctx.featureSettings.advancedFactionAbilities) {
+	if (ctx.featureSettings.beneGesseritAdvisors) {
 		for (size_t i = 0; i < ctx.players.size(); ++i) {
 			auto* bg = dynamic_cast<BeneGesseritAbility*>(ctx.getAbility(static_cast<int>(i)));
 			if (bg) {
@@ -308,7 +308,7 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 	};
 
 	int guildIndex = -1;
-	if (ctx.featureSettings.advancedFactionAbilities) {
+	if (ctx.featureSettings.guildOutOfTurn) {
 		for (int playerIndex : view.turnOrder) {
 			FactionAbility* ability = ctx.getAbility(playerIndex);
 			if (ability && ability->canMoveOutOfTurnOrder()) {
@@ -620,7 +620,7 @@ std::vector<std::string> ShipAndMovePhase::getValidDeploymentTargets(
 	auto view = ctx.getShipAndMoveView();
 	std::vector<std::string> validTargets;
 	bool beneAdvanced = false;
-	if (ctx.featureSettings.advancedFactionAbilities) {
+	if (ctx.featureSettings.beneGesseritAdvisors) {
 		beneAdvanced = (dynamic_cast<BeneGesseritAbility*>(ctx.getAbility(factionIndex)) != nullptr);
 	}
 	
@@ -656,7 +656,7 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 
 	int totalUnits = normalUnits + eliteUnits;
 	bool asAdvisor = false;
-	if (ctx.featureSettings.advancedFactionAbilities) {
+	if (ctx.featureSettings.beneGesseritAdvisors) {
 		auto* bg = dynamic_cast<BeneGesseritAbility*>(player->getFactionAbility());
 		if (bg) {
 			bg->beginTurn(ctx.turnNumber);
@@ -721,7 +721,7 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 		}
 	}
 
-	if (ctx.featureSettings.advancedFactionAbilities) {
+	if (ctx.featureSettings.beneGesseritAdvisors) {
 		for (size_t i = 0; i < ctx.players.size(); ++i) {
 			auto* bg = dynamic_cast<BeneGesseritAbility*>(ctx.getAbility(static_cast<int>(i)));
 			if (!bg) continue;
@@ -973,7 +973,7 @@ bool ShipAndMovePhase::moveUnits(PhaseContext& ctx, int factionIndex,
 	int unitsInSector = view.map.getUnitsInTerritorySector(fromTerritory, factionIndex, fromSector);
 	int combatUnitsInSector = view.map.getCombatUnitsInTerritorySector(fromTerritory, factionIndex, fromSector);
 	int advisorUnitsInSector = view.map.getAdvisorUnitsInTerritorySector(fromTerritory, factionIndex, fromSector);
-	bool beneAdvanced = ctx.featureSettings.advancedFactionAbilities &&
+	bool beneAdvanced = ctx.featureSettings.beneGesseritAdvisors &&
 		(dynamic_cast<BeneGesseritAbility*>(ctx.getAbility(factionIndex)) != nullptr);
 
 	if (unitsInSector < totalUnits) {
@@ -1022,7 +1022,7 @@ bool ShipAndMovePhase::moveUnits(PhaseContext& ctx, int factionIndex,
 	}
 	
 	bool movingAsAdvisor = false;
-	if (ctx.featureSettings.advancedFactionAbilities) {
+	if (ctx.featureSettings.beneGesseritAdvisors) {
 		auto* bene = dynamic_cast<BeneGesseritAbility*>(ctx.getAbility(factionIndex));
 		if (bene) {
 			bene->beginTurn(ctx.turnNumber);
@@ -1063,7 +1063,7 @@ bool ShipAndMovePhase::moveUnits(PhaseContext& ctx, int factionIndex,
 		                              normalUnits, eliteUnits, toSector, false);
 	}
 
-	if (ctx.featureSettings.advancedFactionAbilities) {
+	if (ctx.featureSettings.beneGesseritAdvisors) {
 		for (size_t i = 0; i < ctx.players.size(); ++i) {
 			auto* bg = dynamic_cast<BeneGesseritAbility*>(ctx.getAbility(static_cast<int>(i)));
 			if (!bg) continue;
@@ -1152,12 +1152,12 @@ int strongholdsHeldBySide(PhaseContext& ctx, int p) {
 }
 
 // True if an enemy holding `t` is one stronghold short of winning (3 alone,
-// 4 with an ally): taking it from them blocks the win.
+// 4 or 3 with an ally, per the rules): taking it from them blocks the win.
 bool blocksAWin(PhaseContext& ctx, const std::string& t, int me) {
 	const int myAlly = ctx.map.allyOf(me);
 	for (int p = 0; p < ctx.playerCount; ++p) {
 		if (p == me || p == myAlly || !ctx.map.isControlled(t, p)) continue;
-		const int need = ctx.map.allyOf(p) >= 0 ? 4 : 3;
+		const int need = ctx.map.allyOf(p) >= 0 ? ctx.featureSettings.allianceStrongholds : 3;
 		if (strongholdsHeldBySide(ctx, p) >= need - 1) return true;
 	}
 	return false;

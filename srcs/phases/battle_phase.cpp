@@ -909,12 +909,15 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 	const std::string defenderFaction = defender->getFactionName();
 	int attackerEliteStrength = 1;
 	int defenderEliteStrength = 1;
-	if (ctx.featureSettings.advancedFactionAbilities) {
-		attackerEliteStrength =
-			(attackerFaction == "Emperor" && defenderFaction == "Fremen") ? 1 : 2;
-		defenderEliteStrength =
-			(defenderFaction == "Emperor" && attackerFaction == "Fremen") ? 1 : 2;
-	}
+	// Sardaukar and Fedaykin count 2 when their advanced rule is on;
+	// Sardaukar count 1 against the Fremen.
+	auto eliteStrength = [&](const std::string& self, const std::string& other) {
+		if (self == "Emperor") return (ctx.featureSettings.emperorSardaukar && other != "Fremen") ? 2 : 1;
+		if (self == "Fremen") return ctx.featureSettings.fremenFedaykin ? 2 : 1;
+		return 1;
+	};
+	attackerEliteStrength = eliteStrength(attackerFaction, defenderFaction);
+	defenderEliteStrength = eliteStrength(defenderFaction, attackerFaction);
 	// Precedence when both are present: Bene Voice first, then Atreides question, then normal flow.
 	if (ctx.reactions) {
 		ctx.reactions->dispatchBeforeBattlePlanReveal(ctx, attackerIdx, defenderIdx);

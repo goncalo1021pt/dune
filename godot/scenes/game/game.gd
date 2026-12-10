@@ -3,11 +3,13 @@ extends Control
 # Game screen: the board, the decision panel, the game state and the log.
 # Opened by Game Setup with
 #   Router.go("game", {"seed": int, "players": int,
-#                      "mode": "play" | "hotseat" | "watch", "faction": int})
+#                      "mode": "play" | "hotseat" | "watch", "faction": int,
+#                      "rules": {<rule key>: value}})
 #
-#   play     you play `faction`, the AI plays the rest (create_seats, #53):
+# The session is created with create_config (session_config(), #122):
+#   play     you play `faction`, the AI plays the rest (human_mask, #53):
 #            step -> get_pending_decision -> submit, asked only for your seat
-#   hotseat  every seat is human (create_interactive)
+#   hotseat  every seat is human
 #   watch    AI plays to the end in one call; the final board is shown
 #
 # Battles involving a human seat open the battle screen (battle_view.gd) over
@@ -22,7 +24,8 @@ const BoardArt := preload("res://scripts/ui/board_art.gd")
 const DuneSkin := preload("res://scripts/dune_skin.gd")
 const BoardHighlights := preload("res://scripts/board_highlights.gd")
 
-const DEFAULT_CONFIG := {"seed": 42, "players": 6, "mode": "play", "faction": 0, "preview": false}
+const DEFAULT_CONFIG := {"seed": 42, "players": 6, "mode": "play", "faction": 0, "preview": false, "rules": {}}
+const GameRules := preload("res://scripts/game/game_rules.gd")
 const FACTIONS := ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"]
 const LOG_LINES := 2000   # a whole 10-turn game, so you can scroll back to the start
 ## Events the battle screen follows.
@@ -190,16 +193,27 @@ func results_params() -> Dictionary:
 		"players": int(config.players),
 		"mode": str(config.mode),
 		"faction": int(config.faction),
+		"rules": config.get("rules", {}),
 		"you": your_faction(),
 	}
 
 # --- Running the engine ---
 
+## What the engine session is created with (DuneSession.create_config):
+## watch runs to the end; play makes only your seat human (the AI plays the
+## others inside step/submit); hot-seat makes every seat human.
+func session_config() -> Dictionary:
+	var c := {"seed": int(config.seed), "players": int(config.players),
+		"interactive": str(config.mode) != "watch", "rules": config.get("rules", {})}
+	if str(config.mode) == "play":
+		c["human_mask"] = 1 << int(config.faction)
+	return c
+
 func _run_ai() -> void:
 	_status_label.text = "The AI is playing…"
 	await get_tree().process_frame   # let the status paint before blocking
 	_session = DuneSession.new()
-	if not _session.create(int(config.seed), int(config.players)):
+	if not _session.create_config(JSON.stringify(session_config())):
 		_status_label.text = "Could not start the engine session."
 		return
 	var rc: int = _session.run_to_end()
@@ -212,14 +226,7 @@ func _run_ai() -> void:
 
 func _run_interactive() -> void:
 	_session = DuneSession.new()
-	var ok := false
-	if str(config.mode) == "play":
-		# Only your seat is human; the AI plays every other faction inside
-		# step/submit, between your decisions.
-		ok = _session.create_seats(int(config.seed), int(config.players), 1 << int(config.faction))
-	else:
-		ok = _session.create_interactive(int(config.seed), int(config.players))
-	if not ok:
+	if not _session.create_config(JSON.stringify(session_config())):
 		_status_label.text = "Could not start the engine session."
 		return
 	_running = true
@@ -508,8 +515,9 @@ func _refresh_snapshot() -> void:
 	traitor_pick.faction_names = names
 	_turn_label.text = "Turn %d · %s" % [int(game.get("turn", 0)), str(game.get("phase", "")).capitalize()]
 	var storm: Dictionary = map_view.storm_position()
-	var detail := "%s   ·   Seed %d" % [
-		("Storm in sector %d" % storm.sector) if storm.placed else "Storm at Storm Start", int(config.seed)]
+	var detail := "%s   ·   %s rules   ·   Seed %d" % [
+		("Storm in sector %d" % storm.sector) if storm.placed else "Storm at Storm Start",
+		GameRules.preset_name(str(_snapshot.get("rules_preset", "basic"))), int(config.seed)]
 	if not your_faction().is_empty():
 		detail = "You are %s   ·   %s" % [your_faction(), detail]
 	_detail_label.text = detail

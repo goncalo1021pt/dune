@@ -3,6 +3,8 @@
 #include "ffi/dune_c_api.h"
 
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/classes/json.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
 
 namespace godot_dune {
 
@@ -21,6 +23,8 @@ void DuneSession::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("create", "seed", "num_players"), &DuneSession::create);
 	ClassDB::bind_method(D_METHOD("create_interactive", "seed", "num_players"), &DuneSession::create_interactive);
 	ClassDB::bind_method(D_METHOD("create_seats", "seed", "num_players", "human_mask"), &DuneSession::create_seats);
+	ClassDB::bind_method(D_METHOD("create_config", "config_json"), &DuneSession::create_config);
+	ClassDB::bind_static_method("DuneSession", D_METHOD("rules_catalog"), &DuneSession::rules_catalog);
 	ClassDB::bind_method(D_METHOD("destroy"), &DuneSession::destroy);
 	ClassDB::bind_method(D_METHOD("is_open"), &DuneSession::is_open);
 	ClassDB::bind_method(D_METHOD("is_interactive"), &DuneSession::is_interactive);
@@ -86,6 +90,26 @@ bool DuneSession::create_seats(uint32_t seed, int num_players, int64_t human_mas
 	handle = dune_session_create_seats(seed, num_players, static_cast<unsigned int>(human_mask));
 	interactive = true;
 	return handle != nullptr;
+}
+
+bool DuneSession::create_config(const String &config_json) {
+	if (handle != nullptr) {
+		return false;
+	}
+	const CharString utf8 = config_json.utf8();
+	handle = dune_session_create_config(utf8.get_data());
+	const Variant parsed = JSON::parse_string(config_json);
+	interactive = parsed.get_type() == Variant::DICTIONARY &&
+		bool(Dictionary(parsed).get("interactive", false));
+	return handle != nullptr;
+}
+
+String DuneSession::rules_catalog() {
+	char *out = nullptr;
+	if (dune_rules_catalog(&out) != DUNE_OK) {
+		return String();
+	}
+	return take_owned_cstring(out);
 }
 
 void DuneSession::destroy() {

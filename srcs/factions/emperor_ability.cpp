@@ -63,7 +63,7 @@ void EmperorAbility::placeStartingForces(PhaseContext& ctx) {
 	
 	Player* emperor = ctx.players[emperorIndex];
 
-	if (ctx.featureSettings.advancedFactionAbilities) {
+	if (ctx.featureSettings.emperorSardaukar) {
 		// Advanced faction rules: 15 normal + 5 Sardaukar.
 		emperor->setUnitsReserve(15);
 		emperor->setEliteUnitsReserve(5);

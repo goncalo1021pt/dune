@@ -34,12 +34,10 @@ to clients.
     "interactive":  <bool>        // false for FFI v1; true for the TTY CLI
   },
 
-  "feature_settings": {
-    "advanced_faction_abilities": <bool>,
-    "increased_spice_flow":       <bool>,
-    "advanced_combat":            <bool>,
-    "advanced_double_spice_blow": <bool>
-  },
+  "feature_settings": {          // every rule (#122): key -> bool, or int for "alliance_strongholds"
+    "increased_spice_flow": <bool>, "fremen_storm_deck": <bool>, ..., "alliance_strongholds": 4
+  },                              // keys, names and presets: dune_rules_catalog()
+  "rules_preset": "basic" | "advanced" | "custom",
 
   "storm": {
     "sector":    <int>,   // 0 before turn 1, otherwise 1..18

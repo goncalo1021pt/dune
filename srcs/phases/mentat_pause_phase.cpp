@@ -27,7 +27,8 @@ int MentatPausePhase::countCitiesControlled(PhaseContext& ctx, int factionIndex)
 bool MentatPausePhase::checkVictory(PhaseContext& ctx) {
 	auto view = ctx.getMentatPauseView();
 
-	const std::vector<int> side = winningSide(view.map, static_cast<int>(view.players.size()));
+	const std::vector<int> side = winningSide(view.map, static_cast<int>(view.players.size()),
+		ctx.featureSettings.allianceStrongholds);
 	if (side.empty()) return false;
 	int held = 0;
 	for (int p : side) held += countCitiesControlled(ctx, p);
@@ -65,7 +66,7 @@ bool MentatPausePhase::checkVictory(PhaseContext& ctx) {
 	return true;
 }
 
-std::vector<int> MentatPausePhase::winningSide(const GameMap& map, int playerCount) {
+std::vector<int> MentatPausePhase::winningSide(const GameMap& map, int playerCount, int allianceStrongholds) {
 	auto held = [&](int p) {
 		int n = 0;
 		for (const auto& t : map.getTerritories()) {
@@ -78,7 +79,7 @@ std::vector<int> MentatPausePhase::winningSide(const GameMap& map, int playerCou
 		if (ally < 0) {
 			if (held(p) >= 3) return {p};
 		} else if (ally > p) {
-			if (held(p) + held(ally) >= 4) return {p, ally};
+			if (held(p) + held(ally) >= allianceStrongholds) return {p, ally};
 		}
 	}
 	return {};
