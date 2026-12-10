@@ -11,6 +11,11 @@ class BattlePhase : public Phase {
 
 		void execute(PhaseContext& ctx) override;
 
+		// Whether players a and b can fight in this territory: both have
+		// forces there that are out of the storm and not split by it (#119).
+		static bool canBattle(const GameMap& map, const std::string& territoryName, int a, int b,
+			int stormSector);
+
 	private:
 		struct BattleOutcomeInputs {
 			int attackerIdx = -1;
