@@ -8,6 +8,7 @@
 #include "reactions/reaction_engine.hpp"
 #include <iostream>
 #include <algorithm>
+#include <set>
 #include <sstream>
 #include <cctype>
 #include <random>
@@ -710,6 +711,43 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 
 }
 
+namespace {
+
+// Storm and battles (#119, rulebook): "Forces may not battle if either force
+// is in storm", and players "cannot battle one another in a territory if
+// their forces are separated by a sector in storm". The storm splits a
+// territory it covers into the sectors on either side of it; a stack's side
+// is found by walking clockwise until the storm or the territory's edge.
+int stormSide(const territory& terr, int sector, int storm) {
+	if (sector == storm) return -1;
+	auto inTerr = [&](int s) { return std::find(terr.sectors.begin(), terr.sectors.end(), s) != terr.sectors.end(); };
+	if (!inTerr(storm)) return 0;
+	for (int s = sector % TOTAL_SECTORS + 1; inTerr(s); s = s % TOTAL_SECTORS + 1) {
+		if (s == storm) return 1;
+		if (s == sector) break;
+	}
+	return 2;
+}
+
+} // namespace
+
+bool BattlePhase::canBattle(const GameMap& map, const std::string& territoryName, int a, int b, int stormSector) {
+	const territory* terr = map.getTerritory(territoryName);
+	if (terr == nullptr) return false;
+	std::set<int> sidesA, sidesB;
+	for (const auto& stack : terr->unitsPresent) {
+		if (stack.advisor || stack.normal_units + stack.elite_units <= 0) continue;
+		const int side = stormSide(*terr, stack.sector, stormSector);
+		if (side < 0) continue;
+		if (stack.factionOwner == a) sidesA.insert(side);
+		if (stack.factionOwner == b) sidesB.insert(side);
+	}
+	for (int side : sidesA) {
+		if (sidesB.count(side)) return true;
+	}
+	return false;
+}
+
 BattlePhase::BattlePhase() {
 }
 
@@ -746,8 +784,7 @@ void BattlePhase::execute(PhaseContext& ctx) {
 			for (size_t i = 0; i < view.players.size(); ++i) {
 				// Allies never battle each other.
 				if (i != (size_t)playerIdx && static_cast<int>(i) != view.map.allyOf(playerIdx)) {
-					int otherUnits = view.map.getCombatUnitsInTerritory(terr.name, i);
-					if (otherUnits > 0) {
+					if (canBattle(view.map, terr.name, playerIdx, static_cast<int>(i), ctx.stormSector)) {
 						contested = true;
 						break;
 					}
@@ -808,8 +845,7 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 	std::vector<int> defenderIndices;
 	for (size_t i = 0; i < view.players.size(); ++i) {
 		if (i != (size_t)attackerIdx && static_cast<int>(i) != view.map.allyOf(attackerIdx)) {
-			int units = view.map.getCombatUnitsInTerritory(territoryName, i);
-			if (units > 0) {
+			if (canBattle(view.map, territoryName, attackerIdx, static_cast<int>(i), ctx.stormSector)) {
 				defenderIndices.push_back(i);
 			}
 		}

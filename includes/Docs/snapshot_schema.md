@@ -43,8 +43,8 @@ to clients.
 
   "storm": {
     "sector":    <int>,   // 0 before turn 1, otherwise 1..18
-    "last_card": <int>,   // movement value used last turn
-    "next_card": <int>    // value drawn for the upcoming move
+    "last_card": <int>,   // sectors the storm moved last (two 1-3 dials, or the Fremen Storm Deck card)
+    "next_card": <int>    // always 0: the next Storm Deck card is the Fremen's secret (announced only to them)
   },
 
   "players": [

@@ -25,7 +25,7 @@ Six factions take part, each with its own abilities: Atreides, Harkonnen, Fremen
 At the start every faction draws four [b]traitor[/b] cards and secretly keeps one: an enemy leader who works for them (Harkonnen keep all four). The other three leave the game, so those leaders are safe. Your faction panel shows your traitor and the leaders you know are not traitors. You may keep one of your own leaders, but it never helps."""
 
 const PHASES := [
-	["Storm", "The storm moves around the board. Forces and spice in the desert sectors it passes are destroyed."],
+	["Storm", "The storm moves 2 to 6 sectors around the board (two random 1-3 dials; the first storm is placed anywhere). Forces and spice in the desert sectors it passes or stops on are destroyed. Nobody can move through the storm, and forces in it, or split by it within a territory, do not battle."],
 	["Spice Blow", "Spice appears in a desert territory, or a sandworm appears and devours what's there (devoured forces go to the Tleilaxu Tanks)."],
 	["CHOAM Charity", "Factions with 0 or 1 spice can collect charity to get back up to 2."],
 	["Bidding", "Treachery cards are auctioned face down: bid spice for weapons, defenses and special cards. The bidding screen shows the high bid, who is still in and the bids so far; Pass, a quick bid, or any amount on the slider."],
