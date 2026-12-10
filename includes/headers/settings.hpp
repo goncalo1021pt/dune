@@ -49,7 +49,7 @@ struct GameFeatureSettings {
 	bool advancedKarama = false;            // each faction's special Karama power
 
 	// Advanced faction advantages.
-	bool atreidesKwisatzHaderach = false;   // #94, not implemented yet
+	bool atreidesKwisatzHaderach = false;   // +2 to a leader after 7 battle losses (#94)
 	bool harkonnenCapture = false;          // capture or kill a leader after a win
 	bool fremenStormDeck = false;           // the Storm Deck moves the storm; Fremen see it first
 	bool fremenStormLosses = false;         // half losses in the storm

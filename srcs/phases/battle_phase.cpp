@@ -5,6 +5,7 @@
 #include <map.hpp>
 #include <cards/treachery_deck.hpp>
 #include "interaction/interaction_adapter.hpp"
+#include "factions/atreides_ability.hpp"
 #include "reactions/reaction_engine.hpp"
 #include <iostream>
 #include <algorithm>
@@ -17,6 +18,24 @@
 
 namespace {
 
+// Kwisatz Haderach (#94): the Atreides ability, when the rule is on.
+AtreidesAbility* kwisatzHaderachOf(PhaseContext& ctx, int playerIdx) {
+	if (!ctx.featureSettings.atreidesKwisatzHaderach) return nullptr;
+	return dynamic_cast<AtreidesAbility*>(ctx.getAbility(playerIdx));
+}
+
+// The Atreides secretly count forces lost in battles; at 7 the Kwisatz
+// Haderach awakens.
+void noteBattleLosses(PhaseContext& ctx, int playerIdx, int n) {
+	AtreidesAbility* a = kwisatzHaderachOf(ctx, playerIdx);
+	if (a && a->addBattleLosses(n)) {
+		ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
+			"The Kwisatz Haderach awakens: the Atreides have lost " + std::to_string(a->battleLosses()) +
+				" forces in battle",
+			{playerIdx}, "Atreides", "", {{"ability", "kwisatz_haderach"}});
+	}
+}
+
 // Forces killed in battle leave the board for the Tleilaxu Tanks (#110), from
 // where they can be revived.
 void killForces(PhaseContext& ctx, GameMap& map, const std::string& territoryName, int playerIdx,
@@ -27,6 +46,7 @@ void killForces(PhaseContext& ctx, GameMap& map, const std::string& territoryNam
 	map.removeUnitsFromTerritory(territoryName, playerIdx, normalUnits, eliteUnits);
 	if (normalUnits > 0) ctx.players[playerIdx]->destroyUnits(normalUnits);
 	if (eliteUnits > 0) ctx.players[playerIdx]->destroyEliteUnits(eliteUnits);
+	noteBattleLosses(ctx, playerIdx, normalUnits + eliteUnits);
 }
 
 treacheryCardType getTreacheryTypeFromName(const std::string& cardName) {
@@ -949,6 +969,8 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 	BattleLeaderChoice attackerChoice;
 	int defenderLeaderPower = 0;
 	int attackerLeaderPower = 0;
+	bool attackerKH = false;   // the Kwisatz Haderach accompanies the leader (#94)
+	bool defenderKH = false;
 	std::string defenderWeapon;
 	std::string defenderDefense;
 	std::string attackerWeapon;
@@ -958,7 +980,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 
 	auto commitPlanForPlayer = [&](int playerIdx, Player* player, int eliteStrength,
 		BattleLeaderChoice& outChoice, int& outLeaderPower, std::string& outWeapon,
-		std::string& outDefense, int& outDialValue) -> bool {
+		std::string& outDefense, int& outDialValue, bool& outKH) -> bool {
 		if (ctx.logger) {
 			ctx.logger->logDebug("--- Battle Plan: " + player->getFactionName() + " ---");
 		}
@@ -986,6 +1008,17 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			}
 		}
 		outLeaderPower = outChoice.leaderPower;
+
+		// The Kwisatz Haderach can join a leader or Cheap Hero (never alone),
+		// in one territory per turn. The AI always sends it.
+		outKH = false;
+		AtreidesAbility* kh = outChoice.noLeader ? nullptr : kwisatzHaderachOf(ctx, playerIdx);
+		if (kh && kh->khAvailable(ctx.turnNumber, territoryName)) {
+			outKH = ctx.askYesNo(playerIdx, "battle.kwisatz_haderach",
+				"Send the Kwisatz Haderach with " + outChoice.leaderName + " (+2, and it can't turn traitor)?",
+				true, {{"territory", territoryName}, {"leader", outChoice.leaderName}});
+			if (outKH) kh->khUse(ctx.turnNumber, territoryName);
+		}
 
 		// Without a leader or Cheap Hero: no treachery cards (rulebook).
 		if (outChoice.noLeader) {
@@ -1080,7 +1113,8 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			(atreidesPeek.sideIdx == attackerIdx ? attackerLeaderPower : defenderLeaderPower),
 			(atreidesPeek.sideIdx == attackerIdx ? attackerWeapon : defenderWeapon),
 			(atreidesPeek.sideIdx == attackerIdx ? attackerDefense : defenderDefense),
-			(atreidesPeek.sideIdx == attackerIdx ? wheelValue : defWheelValue))) {
+			(atreidesPeek.sideIdx == attackerIdx ? wheelValue : defWheelValue),
+			(atreidesPeek.sideIdx == attackerIdx ? attackerKH : defenderKH))) {
 			return;
 		}
 
@@ -1089,16 +1123,17 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			(atreidesPeek.opponentIdx == attackerIdx ? attackerLeaderPower : defenderLeaderPower),
 			(atreidesPeek.opponentIdx == attackerIdx ? attackerWeapon : defenderWeapon),
 			(atreidesPeek.opponentIdx == attackerIdx ? attackerDefense : defenderDefense),
-			(atreidesPeek.opponentIdx == attackerIdx ? wheelValue : defWheelValue))) {
+			(atreidesPeek.opponentIdx == attackerIdx ? wheelValue : defWheelValue),
+			(atreidesPeek.opponentIdx == attackerIdx ? attackerKH : defenderKH))) {
 			return;
 		}
 	} else {
 		if (!commitPlanForPlayer(defenderIdx, defender, defenderEliteStrength,
-			defenderChoice, defenderLeaderPower, defenderWeapon, defenderDefense, defWheelValue)) {
+			defenderChoice, defenderLeaderPower, defenderWeapon, defenderDefense, defWheelValue, defenderKH)) {
 			return;
 		}
 		if (!commitPlanForPlayer(attackerIdx, attacker, attackerEliteStrength,
-			attackerChoice, attackerLeaderPower, attackerWeapon, attackerDefense, wheelValue)) {
+			attackerChoice, attackerLeaderPower, attackerWeapon, attackerDefense, wheelValue, attackerKH)) {
 			return;
 		}
 	}
@@ -1121,9 +1156,10 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			return calculateUnitStrength(units, n, el, eliteStrength);
 		};
 		auto planText = [&](const std::string& faction, const BattleLeaderChoice& leader,
-				const std::string& weapon, const std::string& defense, int dial) {
+				const std::string& weapon, const std::string& defense, int dial, bool kwisatzHaderach) {
 			std::string t = faction + ": " + (leader.noLeader ? std::string("no leader") : leader.leaderName);
 			if (!leader.usedCheapHero && !leader.noLeader) t += " (" + std::to_string(leader.leaderPower) + ")";
+			if (kwisatzHaderach) t += " with the Kwisatz Haderach (+2)";
 			t += ", " + (weapon.empty() ? std::string("no weapon") : weapon);
 			t += ", " + (defense.empty() ? std::string("no defense") : defense);
 			return t + ", dial " + std::to_string(dial);
@@ -1131,8 +1167,8 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 		const int aDial = dialStrength(attackerIdx, wheelValue, attackerEliteStrength);
 		const int dDial = dialStrength(defenderIdx, defWheelValue, defenderEliteStrength);
 		Event e(EventType::BATTLE_PLANS_REVEALED,
-			planText(attackerFaction, attackerChoice, attackerWeapon, attackerDefense, aDial) + "  vs  " +
-				planText(defenderFaction, defenderChoice, defenderWeapon, defenderDefense, dDial),
+			planText(attackerFaction, attackerChoice, attackerWeapon, attackerDefense, aDial, attackerKH) + "  vs  " +
+				planText(defenderFaction, defenderChoice, defenderWeapon, defenderDefense, dDial, defenderKH),
 			ctx.turnNumber, "BATTLE");
 		e.territory = territoryName;
 		e.details = {
@@ -1149,6 +1185,8 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			{"defender_defense", defenderDefense},
 			{"defender_dial", std::to_string(dDial)},
 		};
+		if (attackerKH) e.details["attacker_kwisatz_haderach"] = "1";
+		if (defenderKH) e.details["defender_kwisatz_haderach"] = "1";
 		ctx.logger->logEvent(e);
 	}
 	// Every treachery card in the plans counts as played (#58). The log
@@ -1176,8 +1214,9 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 	// Alliance power (#107): Harkonnen may call a traitor they hold against
 	// their ally's opponent; the ally wins (and collects the spice).
 	// Returns the index of the player who revealed the traitor, or -1.
-	auto callsTraitor = [&](int sideIdx, Player* side, const BattleLeaderChoice& opponentLeader) {
-		if (opponentLeader.usedCheapHero || opponentLeader.leaderName.empty()) return -1;
+	// A leader with the Kwisatz Haderach can't turn traitor (#94).
+	auto callsTraitor = [&](int sideIdx, Player* side, const BattleLeaderChoice& opponentLeader, bool opponentKH) {
+		if (opponentLeader.usedCheapHero || opponentLeader.leaderName.empty() || opponentKH) return -1;
 		auto holds = [&](const Player* p) {
 			const auto& traitors = p->getTraitorCards();
 			return std::find(traitors.begin(), traitors.end(), opponentLeader.leaderName) != traitors.end();
@@ -1208,8 +1247,8 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 		}
 		return callerIdx;
 	};
-	const int attackerTraitorCaller = callsTraitor(attackerIdx, attacker, defenderChoice);
-	const int defenderTraitorCaller = callsTraitor(defenderIdx, defender, attackerChoice);
+	const int attackerTraitorCaller = callsTraitor(attackerIdx, attacker, defenderChoice, defenderKH);
+	const int defenderTraitorCaller = callsTraitor(defenderIdx, defender, attackerChoice, attackerKH);
 	const bool attackerCallsTraitor = attackerTraitorCaller >= 0;
 	const bool defenderCallsTraitor = defenderTraitorCaller >= 0;
 
@@ -1311,6 +1350,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 				if (stack.elite_units > 0) {
 					ctx.players[stack.factionOwner]->destroyEliteUnits(stack.elite_units);
 				}
+				if (!stack.advisor) noteBattleLosses(ctx, stack.factionOwner, stack.normal_units + stack.elite_units);
 			}
 			terr->unitsPresent.clear();
 			view.map.removeAllSpiceFromTerritory(territoryName);
@@ -1321,6 +1361,14 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 		}
 		if (!defenderChoice.usedCheapHero) {
 			killLeaderByName(defender, defenderChoice.leaderName);
+		}
+		// Only this explosion kills the Kwisatz Haderach (#94).
+		for (const auto& [idx, used] : {std::pair<int, bool>{attackerIdx, attackerKH}, {defenderIdx, defenderKH}}) {
+			AtreidesAbility* kh = used ? kwisatzHaderachOf(ctx, idx) : nullptr;
+			if (!kh) continue;
+			kh->khKill();
+			ctx.announce(EventType::LEADER_KILLED, "The Kwisatz Haderach dies in the explosion", "Atreides",
+				territoryName, {{"leader", AtreidesAbility::kKwisatzHaderachName}});
 		}
 
 		if (!attackerWeapon.empty()) attacker->removeTreacheryCard(attackerWeapon);
@@ -1370,6 +1418,10 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 	} else if (!attackerWeapon.empty() && !defenderDefense.empty() && ctx.logger) {
 		ctx.logger->logDebug("Defense saved " + defender->getFactionName() + " leader from " + attackerWeapon + ".");
 	}
+
+	// The Kwisatz Haderach adds 2, unless its leader was just killed (#94).
+	if (attackerKH && !attackerLeaderKilled) attackerLeaderPower += AtreidesAbility::kKwisatzHaderachStrength;
+	if (defenderKH && !defenderLeaderKilled) defenderLeaderPower += AtreidesAbility::kKwisatzHaderachStrength;
 
 	// Calculate actual unit strength (elite units count as 2x unless faction matchup modifies it)
 	int attackerUnits = view.map.getCombatUnitsInTerritory(territoryName, attackerIdx);
