@@ -700,16 +700,19 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 		return false;
 	}
 	
-	if (player->getUnitsReserve() < totalUnits) {
+	if (player->getUnitsReserve() < normalUnits || player->getEliteUnitsReserve() < eliteUnits) {
 		if (ctx.logger) {
-			ctx.logger->logDebug("Deployment FAILED: Need " + std::to_string(totalUnits) +
-				" units in reserve, have " + std::to_string(player->getUnitsReserve()));
+			ctx.logger->logDebug("Deployment FAILED: Need " + std::to_string(normalUnits) + "+" +
+				std::to_string(eliteUnits) + " units in reserve, have " + std::to_string(player->getUnitsReserve()) +
+				"+" + std::to_string(player->getEliteUnitsReserve()));
 		}
 		return false;
 	}
 
 	allySupport.pay(ctx, player->getFactionIndex(), cost, player->getFactionName() + "'s shipment");
-	player->deployUnits(totalUnits);
+	// Book normal and elite forces apart, as on the board (#110).
+	player->deployUnits(normalUnits);
+	player->deployEliteUnits(eliteUnits);
 	view.map.addUnitsToTerritory(territoryName, player->getFactionIndex(),
 	                              normalUnits, eliteUnits, effectiveSector, asAdvisor);
 

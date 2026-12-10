@@ -18,6 +18,16 @@
 
 namespace {
 
+// A strength in half points as text: "7" or "7.5" (advanced combat, #123).
+std::string halfText(int halves) {
+	return std::to_string(halves / 2) + (halves % 2 ? ".5" : "");
+}
+
+// Advanced combat (#123): Fremen forces count fully without spice.
+bool needsNoSpice(const PhaseContext& ctx, int playerIdx) {
+	return !ctx.featureSettings.advancedCombat || ctx.players[playerIdx]->getFactionName() == "Fremen";
+}
+
 // Kwisatz Haderach (#94): the Atreides ability, when the rule is on.
 AtreidesAbility* kwisatzHaderachOf(PhaseContext& ctx, int playerIdx) {
 	if (!ctx.featureSettings.atreidesKwisatzHaderach) return nullptr;
@@ -902,6 +912,8 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 
 void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderIdx, const std::string& territoryName) {
 	auto view = ctx.getBattleView();
+	planSpice.clear();
+	planHalves.clear();
 	Player* attacker = view.players[attackerIdx];
 	Player* defender = view.players[defenderIdx];
 	if (ctx.logger) {
@@ -1153,7 +1165,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 	if (ctx.logger) {
 		auto dialStrength = [&](int idx, int units, int eliteStrength) {
 			auto [n, el] = view.map.getCombatUnitBreakdown(territoryName, idx);
-			return calculateUnitStrength(units, n, el, eliteStrength);
+			return dialedHalves(ctx, idx, units, n, el, eliteStrength);
 		};
 		auto planText = [&](const std::string& faction, const BattleLeaderChoice& leader,
 				const std::string& weapon, const std::string& defense, int dial, bool kwisatzHaderach) {
@@ -1162,13 +1174,19 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			if (kwisatzHaderach) t += " with the Kwisatz Haderach (+2)";
 			t += ", " + (weapon.empty() ? std::string("no weapon") : weapon);
 			t += ", " + (defense.empty() ? std::string("no defense") : defense);
-			return t + ", dial " + std::to_string(dial);
+			return t + ", dial " + halfText(dial);
 		};
 		const int aDial = dialStrength(attackerIdx, wheelValue, attackerEliteStrength);
 		const int dDial = dialStrength(defenderIdx, defWheelValue, defenderEliteStrength);
+		auto spiceText = [&](int idx) {
+			return ctx.featureSettings.advancedCombat && planSpice[idx] > 0
+				? ", " + std::to_string(planSpice[idx]) + " spice" : std::string();
+		};
 		Event e(EventType::BATTLE_PLANS_REVEALED,
-			planText(attackerFaction, attackerChoice, attackerWeapon, attackerDefense, aDial, attackerKH) + "  vs  " +
-				planText(defenderFaction, defenderChoice, defenderWeapon, defenderDefense, dDial, defenderKH),
+			planText(attackerFaction, attackerChoice, attackerWeapon, attackerDefense, aDial, attackerKH) +
+				spiceText(attackerIdx) + "  vs  " +
+				planText(defenderFaction, defenderChoice, defenderWeapon, defenderDefense, dDial, defenderKH) +
+				spiceText(defenderIdx),
 			ctx.turnNumber, "BATTLE");
 		e.territory = territoryName;
 		e.details = {
@@ -1178,13 +1196,17 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			{"attacker_leader_power", std::to_string(attackerChoice.leaderPower)},
 			{"attacker_weapon", attackerWeapon},
 			{"attacker_defense", attackerDefense},
-			{"attacker_dial", std::to_string(aDial)},
+			{"attacker_dial", halfText(aDial)},
 			{"defender_leader", defenderChoice.leaderName},
 			{"defender_leader_power", std::to_string(defenderChoice.leaderPower)},
 			{"defender_weapon", defenderWeapon},
 			{"defender_defense", defenderDefense},
-			{"defender_dial", std::to_string(dDial)},
+			{"defender_dial", halfText(dDial)},
 		};
+		if (ctx.featureSettings.advancedCombat) {
+			e.details["attacker_spice"] = std::to_string(planSpice[attackerIdx]);
+			e.details["defender_spice"] = std::to_string(planSpice[defenderIdx]);
+		}
 		if (attackerKH) e.details["attacker_kwisatz_haderach"] = "1";
 		if (defenderKH) e.details["defender_kwisatz_haderach"] = "1";
 		ctx.logger->logEvent(e);
@@ -1251,6 +1273,21 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 	const int defenderTraitorCaller = callsTraitor(defenderIdx, defender, attackerChoice, attackerKH);
 	const bool attackerCallsTraitor = attackerTraitorCaller >= 0;
 	const bool defenderCallsTraitor = defenderTraitorCaller >= 0;
+
+	// Advanced combat (#123): the spice in each plan goes to the bank, win or
+	// lose, except for the winner when a traitor decides the battle.
+	if (ctx.featureSettings.advancedCombat) {
+		for (const auto& [idx, wonByTraitor] : {
+				std::pair<int, bool>{attackerIdx, attackerCallsTraitor && !defenderCallsTraitor},
+				{defenderIdx, defenderCallsTraitor && !attackerCallsTraitor}}) {
+			const int paid = std::min(planSpice[idx], view.players[idx]->getSpice());
+			if (paid <= 0 || wonByTraitor) continue;
+			view.players[idx]->removeSpice(paid);
+			ctx.announce(EventType::FACTION_ABILITY_USED,
+				view.players[idx]->getFactionName() + " pay " + std::to_string(paid) + " spice for their battle plan",
+				view.players[idx]->getFactionName(), territoryName, {{"spice", std::to_string(paid)}});
+		}
+	}
 
 	if (attackerCallsTraitor || defenderCallsTraitor) {
 		auto revealEvent = [&](Player* caller, const std::string& leaderName) {
@@ -1432,21 +1469,22 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 	int eliteUnits = attackerBreakdown.second;
 	int defNormalUnits = defenderBreakdown.first;
 	int defEliteUnits = defenderBreakdown.second;
-	int unitStrength = calculateUnitStrength(wheelValue, normalUnits, eliteUnits, attackerEliteStrength);
-	int defUnitStrength = calculateUnitStrength(defWheelValue, defNormalUnits, defEliteUnits, defenderEliteStrength);
+	// Strengths in half points (advanced combat has halves, #123).
+	int unitStrength = dialedHalves(ctx, attackerIdx, wheelValue, normalUnits, eliteUnits, attackerEliteStrength);
+	int defUnitStrength = dialedHalves(ctx, defenderIdx, defWheelValue, defNormalUnits, defEliteUnits, defenderEliteStrength);
 
 	// Leader contributes 0 power if killed by weapon this battle.
-	int attackerValue = unitStrength + attackerLeaderPower;
-	int defenderValue = defUnitStrength + defenderLeaderPower;
+	int attackerValue = unitStrength + 2 * attackerLeaderPower;
+	int defenderValue = defUnitStrength + 2 * defenderLeaderPower;
 	if (ctx.logger) {
-		ctx.logger->logDebug(attacker->getFactionName() + " battle value: " + std::to_string(unitStrength)
+		ctx.logger->logDebug(attacker->getFactionName() + " battle value: " + halfText(unitStrength)
 			+ " (units: " + std::to_string(wheelValue) + " committed from " + std::to_string(normalUnits)
 			+ "N+" + std::to_string(eliteUnits) + "E) + " + std::to_string(attackerLeaderPower)
-			+ " (leader) = " + std::to_string(attackerValue));
-		ctx.logger->logDebug(defender->getFactionName() + " battle value: " + std::to_string(defUnitStrength)
+			+ " (leader) = " + halfText(attackerValue));
+		ctx.logger->logDebug(defender->getFactionName() + " battle value: " + halfText(defUnitStrength)
 			+ " (units: " + std::to_string(defWheelValue) + " committed from " + std::to_string(defNormalUnits)
 			+ "N+" + std::to_string(defEliteUnits) + "E) + " + std::to_string(defenderLeaderPower)
-			+ " (leader) = " + std::to_string(defenderValue));
+			+ " (leader) = " + halfText(defenderValue));
 	}
 
 	auto resolveBattleCardAftermath = [&](int winnerIdx, int loserIdx) {
@@ -1564,8 +1602,10 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 	outcomeInput.eliteUnits = eliteUnits;
 	outcomeInput.defNormalUnits = defNormalUnits;
 	outcomeInput.defEliteUnits = defEliteUnits;
-	outcomeInput.unitStrength = unitStrength;
-	outcomeInput.defUnitStrength = defUnitStrength;
+	outcomeInput.unitStrength = unitStrength / 2;
+	outcomeInput.defUnitStrength = defUnitStrength / 2;
+	outcomeInput.attackerCommitted = wheelValue;
+	outcomeInput.defenderCommitted = defWheelValue;
 	outcomeInput.attackerEliteStrength = attackerEliteStrength;
 	outcomeInput.defenderEliteStrength = defenderEliteStrength;
 	outcomeInput.attackerValue = attackerValue;
@@ -1587,7 +1627,19 @@ void BattlePhase::applyBattleOutcome(PhaseContext& ctx, const BattleOutcomeInput
 	auto [aN, aE] = view.map.getCombatUnitBreakdown(input.territoryName, input.attackerIdx);
 	auto [defN, defE] = view.map.getCombatUnitBreakdown(input.territoryName, input.defenderIdx);
 
-	if (input.winnerIsAttacker) {
+	// Advanced combat (#123): the winner loses the forces they committed,
+	// elites first (the dial is made of them).
+	if (ctx.featureSettings.advancedCombat) {
+		const bool attackerWon = input.winnerIsAttacker;
+		const int winnerIdx = attackerWon ? input.attackerIdx : input.defenderIdx;
+		const int loserIdx = attackerWon ? input.defenderIdx : input.attackerIdx;
+		const int committed = attackerWon ? input.attackerCommitted : input.defenderCommitted;
+		auto [wN, wE] = view.map.getCombatUnitBreakdown(input.territoryName, winnerIdx);
+		auto [lN, lE] = view.map.getCombatUnitBreakdown(input.territoryName, loserIdx);
+		const int eliteLost = std::min(committed, wE);
+		killForces(ctx, view.map, input.territoryName, winnerIdx, std::min(committed - eliteLost, wN), eliteLost);
+		killForces(ctx, view.map, input.territoryName, loserIdx, lN, lE);
+	} else if (input.winnerIsAttacker) {
 		int totalAttackerStrength = calculateUnitStrength(input.attackerUnits, input.normalUnits,
 			input.eliteUnits, input.attackerEliteStrength);
 		int attackerRemainingStrength = std::max(0, totalAttackerStrength - input.unitStrength);
@@ -1611,8 +1663,8 @@ void BattlePhase::applyBattleOutcome(PhaseContext& ctx, const BattleOutcomeInput
 		Player* winner = view.players[input.winnerIdx];
 		Player* loser = view.players[input.loserIdx];
 		Player* attacker = view.players[input.attackerIdx];
-		const std::string score = " (" + std::to_string(input.attackerValue) + " to " +
-			std::to_string(input.defenderValue) + ")";
+		const std::string score = " (" + halfText(input.attackerValue) + " to " +
+			halfText(input.defenderValue) + ")";
 		std::string msg = input.isTie
 			? ("Tie in " + input.territoryName + score + ": " + attacker->getFactionName() + " wins as the attacker")
 			: (winner->getFactionName() + " defeats " + loser->getFactionName() + " in " + input.territoryName + score);
@@ -1623,8 +1675,8 @@ void BattlePhase::applyBattleOutcome(PhaseContext& ctx, const BattleOutcomeInput
 			{"outcome", input.isTie ? "tie" : "normal"},
 			{"winner", winner->getFactionName()},
 			{"loser", loser->getFactionName()},
-			{"attacker_value", std::to_string(input.attackerValue)},
-			{"defender_value", std::to_string(input.defenderValue)},
+			{"attacker_value", halfText(input.attackerValue)},
+			{"defender_value", halfText(input.defenderValue)},
 			{"attacker_leader_killed", input.attackerLeaderKilled ? "1" : "0"},
 			{"defender_leader_killed", input.defenderLeaderKilled ? "1" : "0"},
 		};
@@ -1663,8 +1715,90 @@ int BattlePhase::convertStrengthToUnitCount(int desiredStrength, int normalAvail
 	return eliteToCommit + normalToCommit;
 }
 
+int BattlePhase::strengthHalves(const PhaseContext& ctx, int playerIdx, int units, int normalAvailable,
+	int eliteAvailable, int eliteStrength) {
+	const int eliteC = std::max(0, std::min(units, eliteAvailable));
+	const int normalC = std::max(0, std::min(units - eliteC, normalAvailable));
+	auto it = planSpice.find(playerIdx);
+	const int spice = it == planSpice.end() ? 0 : it->second;
+	const int supported = needsNoSpice(ctx, playerIdx) ? eliteC + normalC : std::min(spice, eliteC + normalC);
+	const int supportedElite = std::min(supported, eliteC);
+	const int supportedNormal = std::min(supported - supportedElite, normalC);
+	return supportedElite * 2 * eliteStrength + (eliteC - supportedElite) * eliteStrength +
+		supportedNormal * 2 + (normalC - supportedNormal);
+}
+
+int BattlePhase::unitsForHalves(const PhaseContext& ctx, int playerIdx, int halves, int normalAvailable,
+	int eliteAvailable, int eliteStrength) {
+	const int total = normalAvailable + eliteAvailable;
+	for (int u = 0; u <= total; ++u) {
+		if (strengthHalves(ctx, playerIdx, u, normalAvailable, eliteAvailable, eliteStrength) >= halves) return u;
+	}
+	return total;
+}
+
+int BattlePhase::advancedWheelChoice(PhaseContext& ctx, int playerIndex, int maxUnits,
+	const std::string& territoryName, int eliteStrength) {
+	auto view = ctx.getBattleView();
+	Player* player = view.players[playerIndex];
+	auto [n, e] = view.map.getCombatUnitBreakdown(territoryName, playerIndex);
+	const int forces = std::max(0, std::min(maxUnits, n + e));
+	const territory* terr = view.map.getTerritory(territoryName);
+	const bool stronghold = terr && terr->terrain == terrainType::city;
+
+	// Spice first: it decides what each force is worth. The AI supports most
+	// of its forces in a stronghold and about half elsewhere, keeping a little.
+	int spice = 0;
+	if (!needsNoSpice(ctx, playerIndex)) {
+		const int maxSpice = std::min(player->getSpice(), forces);
+		if (maxSpice > 0) {
+			const int keep = std::min(3, player->getSpice() / 3);
+			int ai = std::min(maxSpice, std::max(0, player->getSpice() - keep));
+			if (!stronghold) ai /= 2;
+			spice = ctx.askNumber(playerIndex, "battle.spice",
+				player->getFactionName() + ", how much spice do you spend to support your forces? " +
+					"Each spice makes one force count fully; the others count half. It is paid win or lose.",
+				0, maxSpice, ai, {{"territory", territoryName}, {"forces", std::to_string(forces)},
+					{"spice", std::to_string(player->getSpice())}});
+		}
+	}
+	planSpice[playerIndex] = spice;
+
+	// Then the strength, in half points. Halves exist only when some forces
+	// go unsupported; otherwise the dial is in whole points.
+	const int maxHalves = strengthHalves(ctx, playerIndex, forces, n, e, eliteStrength);
+	const bool halfSteps = !needsNoSpice(ctx, playerIndex) && spice < forces;
+	int halves = 0;
+	if (ctx.adapterFor(playerIndex)) {
+		const int step = halfSteps ? 1 : 2;
+		halves = step * ctx.askNumber(playerIndex, "battle.dial",
+			player->getFactionName() + ", dial your strength (0-" + halfText(maxHalves) + ")" +
+				(halfSteps ? ", in steps of 1/2:" : ":"),
+			0, maxHalves / step, 0, {{"half_steps", halfSteps ? "1" : "0"}, {"spice", std::to_string(spice)}});
+	} else {
+		// The AI commits a number of forces (half to all in a stronghold, a
+		// quarter to two thirds elsewhere) and dials exactly what they're worth.
+		const int lo = stronghold ? (forces + 1) / 2 : forces / 4;
+		const int hi = stronghold ? forces : (forces * 2 + 2) / 3;
+		std::uniform_int_distribution<int> dist(std::min(lo, hi), hi);
+		halves = strengthHalves(ctx, playerIndex, dist(ctx.rng), n, e, eliteStrength);
+	}
+	planHalves[playerIndex] = halves;
+	return unitsForHalves(ctx, playerIndex, halves, n, e, eliteStrength);
+}
+
+int BattlePhase::dialedHalves(const PhaseContext& ctx, int playerIdx, int units, int normalAvailable,
+	int eliteAvailable, int eliteStrength) {
+	const int worth = strengthHalves(ctx, playerIdx, units, normalAvailable, eliteAvailable, eliteStrength);
+	auto it = planHalves.find(playerIdx);
+	return (ctx.featureSettings.advancedCombat && it != planHalves.end()) ? std::min(it->second, worth) : worth;
+}
+
 int BattlePhase::getBattleWheelChoice(PhaseContext& ctx, int playerIndex, int maxUnits,
 									  const std::string& territoryName, int eliteStrength) {
+	if (ctx.featureSettings.advancedCombat) {
+		return advancedWheelChoice(ctx, playerIndex, maxUnits, territoryName, eliteStrength);
+	}
 	auto view = ctx.getBattleView();
 	Player* player = view.players[playerIndex];
 	
