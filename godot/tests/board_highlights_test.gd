@@ -70,8 +70,9 @@ func _test() -> Variant:
 	hl.show_event({"type": "BATTLE_STARTED", "territory": "Arrakeen",
 		"details": {"attacker": "Harkonnen", "defender": "Atreides"}})
 	_check(hl.pending()[0].label == "Harkonnen vs Atreides" and hl.pending()[0].open, "a battle is marked while it lasts")
+	_check(hl.settled(), "an open battle marker doesn't hold the next question")
 	hl.show_event({"type": "BATTLE_RESOLVED", "territory": "Arrakeen", "details": {"winner": "Atreides"}})
-	_check(not hl.pending()[0].open and hl.pending()[0].label == "Atreides win", "then shows who won")
+	_check(not hl.pending()[0].open and hl.pending()[0].label == "Atreides wins", "then shows who won")
 
 	# Highlights play by themselves and go away; a long backlog plays at once.
 	hl.clear()
@@ -85,6 +86,15 @@ func _test() -> Variant:
 	while hl.is_busy() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	_check(not hl.is_busy(), "highlights fade out by themselves")
+
+	# The game waits for highlights to settle before the next question; a
+	# click skips them.
+	settings.set_value("ui", "board_highlights", "normal")
+	hl.show_event({"type": "SPICE_BLOWN", "territory": "The Great Flat"})
+	hl.show_event({"type": "UNITS_SHIPPED", "player_faction": "Emperor", "territory": "Carthag"})
+	_check(not hl.settled(), "queued highlights aren't settled")
+	hl.skip()
+	_check(hl.settled() and not hl.is_busy(), "skipping clears them")
 
 	# Off means off, except a click on a log line.
 	settings.set_value("ui", "board_highlights", "off")
