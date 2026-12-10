@@ -38,7 +38,8 @@ static std::string getPhaseName(gamePhase phase) {
 	}
 }
 
-Game::Game(int numPlayers, unsigned int seed, bool interactive, GameFeatureSettings featureSettings)
+Game::Game(int numPlayers, unsigned int seed, bool interactive, GameFeatureSettings featureSettings,
+	std::vector<std::string> factions)
 	: turnNumber(0), currentPhase(gamePhase::STORM), turnOrder(), currentPlayerIndex(0),
 	  players(), playerCount(numPlayers), stormSector(0), lastStormCard(0),
 	  nextStormCard(0), hasNextStormCard(false), stormDeck(),
@@ -59,11 +60,31 @@ Game::Game(int numPlayers, unsigned int seed, bool interactive, GameFeatureSetti
 			std::to_string(MIN_PLAYERS) + " and " + std::to_string(MAX_PLAYERS));
 	}
 	
+	// Seat i plays factions[i] (#121). Seats are player indices everywhere
+	// else; faction powers follow the faction, never the seat.
+	if (factions.empty()) {
+		for (int i = 0; i < playerCount; ++i) factions.push_back(FACTION_NAMES[i]);
+	}
+	if (static_cast<int>(factions.size()) != playerCount) {
+		throw std::invalid_argument("Expected one faction per player");
+	}
+	std::vector<int> factionIds;
+	for (const std::string& name : factions) {
+		auto it = std::find(FACTION_NAMES.begin(), FACTION_NAMES.end(), name);
+		if (it == FACTION_NAMES.end()) throw std::invalid_argument("Unknown faction: " + name);
+		const int id = static_cast<int>(it - FACTION_NAMES.begin());
+		if (std::find(factionIds.begin(), factionIds.end(), id) != factionIds.end()) {
+			throw std::invalid_argument("Faction chosen twice: " + name);
+		}
+		factionIds.push_back(id);
+	}
+
 	for (int i = 0; i < playerCount; ++i) {
-		players.push_back(new Player(i, FACTION_NAMES[i]));
+		const int f = factionIds[static_cast<size_t>(i)];
+		players.push_back(new Player(i, FACTION_NAMES[f]));
 		
 		// Initialize faction-specific leaders from CSV data
-		switch (i) {
+		switch (f) {
 			case (int)faction::ATREIDES:
 				players.back()->addLeader(Leader("Thufir Hawat", 5));
 				players.back()->addLeader(Leader("Lady Jessica", 5));
@@ -109,7 +130,7 @@ Game::Game(int numPlayers, unsigned int seed, bool interactive, GameFeatureSetti
 		}
 		
 		// Assign faction ability
-		switch (i) {
+		switch (f) {
 			case (int)faction::ATREIDES: players.back()->setFactionAbility(std::make_unique<AtreidesAbility>()); break;
 			case (int)faction::HARKONNEN: players.back()->setFactionAbility(std::make_unique<HarkonnenAbility>()); break;
 			case (int)faction::FREMEN: players.back()->setFactionAbility(std::make_unique<FremenAbility>()); break;
@@ -569,25 +590,59 @@ void Game::runGame() {
 		);
 		ctx.humanSeats = humanSeatsForContext();
 
-		for (int i = 0; i < playerCount; ++i) {
-			FactionAbility* ability = players[i]->getFactionAbility();
-			if (ability && ability->checkSpecialVictory(ctx)) {
-				gameEnded = true;
-				// The ally wins with them (#73, #107). Players are created in
-				// faction order, so a Fremen victory is found before the Guild's.
-				const int ally = _map.allyOf(i);
-				const std::string name = players[i]->getFactionName();
-				std::string winners = name;
-				if (ally >= 0) winners += "," + players[ally]->getFactionName();
-				const std::string reason = (name == "Fremen")
-					? " because their plans to alter Dune succeeded: they hold the sietches and no invader holds Tuek's Sietch!"
-					: " because no faction claimed victory before the turn limit!";
-				ctx.announce(EventType::GAME_ENDED,
-					"SPECIAL VICTORY! " + name +
-						(ally >= 0 ? " and their ally " + players[ally]->getFactionName() + " win" : " wins") + reason,
-					name, "", {{"winners", winners}});
-				break;
+		// Nobody won by the end of the last turn (rulebook): the Fremen win
+		// if their special condition holds, otherwise the Spacing Guild. Q&A:
+		// without the Guild the Fremen win; without either, whoever occupies
+		// the most strongholds wins, all of them if tied. Looked up by
+		// faction, since any faction can sit in any seat (#121).
+		const int fremen = ctx.playerOf("Fremen");
+		const int guild = ctx.playerOf("Spacing Guild");
+		auto announceWin = [&](int winner, const std::string& reason) {
+			gameEnded = true;
+			// The ally wins with them (#73, #107).
+			const int ally = _map.allyOf(winner);
+			const std::string name = players[winner]->getFactionName();
+			std::string winners = name;
+			if (ally >= 0) winners += "," + players[ally]->getFactionName();
+			ctx.announce(EventType::GAME_ENDED,
+				"SPECIAL VICTORY! " + name +
+					(ally >= 0 ? " and their ally " + players[ally]->getFactionName() + " win" : " wins") + reason,
+				name, "", {{"winners", winners}});
+		};
+		auto special = [&](int i) {
+			FactionAbility* ability = i >= 0 ? players[i]->getFactionAbility() : nullptr;
+			return ability && ability->checkSpecialVictory(ctx);
+		};
+		if (special(fremen)) {
+			announceWin(fremen, " because their plans to alter Dune succeeded: they hold the sietches and no invader holds Tuek's Sietch!");
+		} else if (special(guild)) {
+			announceWin(guild, " because no faction claimed victory before the turn limit!");
+		} else if (fremen >= 0 && guild < 0) {
+			announceWin(fremen, " because no faction claimed victory before the turn limit and the Spacing Guild are not in play!");
+		} else if (fremen < 0 && guild < 0) {
+			std::vector<int> held(static_cast<size_t>(playerCount), 0);
+			int best = 0;
+			for (int i = 0; i < playerCount; ++i) {
+				for (const auto& t : _map.getTerritories()) {
+					if (t.terrain == terrainType::city && _map.isControlled(t.name, i)) ++held[static_cast<size_t>(i)];
+				}
+				best = std::max(best, held[static_cast<size_t>(i)]);
 			}
+			std::string winners, first;
+			std::vector<std::string> names;
+			for (int i = 0; i < playerCount; ++i) {
+				if (held[static_cast<size_t>(i)] != best) continue;
+				names.push_back(players[i]->getFactionName());
+				winners += (winners.empty() ? "" : ",") + players[i]->getFactionName();
+			}
+			std::string who = names[0];
+			for (size_t k = 1; k < names.size(); ++k) who += (k + 1 == names.size() ? " and " : ", ") + names[k];
+			gameEnded = true;
+			ctx.announce(EventType::GAME_ENDED,
+				"No faction claimed victory before the turn limit, and neither the Spacing Guild nor the Fremen are in play: " +
+					who + (names.size() > 1 ? " share the win, each holding " : " wins, holding ") +
+					countOf(best, "stronghold", "strongholds") + "!",
+				names[0], "", {{"winners", winners}});
 		}
 
 		if (!gameEnded && eventLogger) {

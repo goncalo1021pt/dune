@@ -22,6 +22,7 @@
 #include <deque>
 #include <exception>
 #include <memory>
+#include <string>
 #include <vector>
 #include <mutex>
 #include <new>
@@ -116,12 +117,13 @@ const char* dune_api_build_info(void) {
 
 namespace {
 
-dune_session_t* createRunSession(unsigned int seed, int num_players, const GameFeatureSettings& rules) {
+dune_session_t* createRunSession(unsigned int seed, int num_players, const GameFeatureSettings& rules,
+		const std::vector<std::string>& factions = {}) {
 	if (num_players < 2 || num_players > 6) return nullptr;
 	try {
 		auto session = std::make_unique<dune_session>();
 		// Non-interactive (AI) mode: the host calls run_to_end.
-		session->game = std::make_unique<Game>(num_players, seed, /*interactive=*/false, rules);
+		session->game = std::make_unique<Game>(num_players, seed, /*interactive=*/false, rules, factions);
 
 		// Subscribe to the engine's event bus. The callback runs on the same
 		// thread that called publish() (i.e., the run_to_end caller's thread
@@ -237,7 +239,8 @@ namespace {
 // Shared by create_interactive (every seat human) and create_seats (#53).
 // `seats` empty = every seat human; otherwise seats[i] = player i is human.
 dune_session_t* createInteractiveSession(unsigned int seed, int num_players,
-		const std::vector<bool>& seats, const GameFeatureSettings& rules = defaultFeatureSettings()) {
+		const std::vector<bool>& seats, const GameFeatureSettings& rules = defaultFeatureSettings(),
+		const std::vector<std::string>& factions = {}) {
 	if (num_players < 2 || num_players > 6) return nullptr;
 	try {
 		auto session = std::make_unique<dune_session>();
@@ -248,7 +251,7 @@ dune_session_t* createInteractiveSession(unsigned int seed, int num_players,
 		// shares the session's DecisionChannel. Replacement must happen
 		// before initializeGame() / runGame() is called so starting-force
 		// placement (Fremen, etc.) sees the right adapter.
-		session->game = std::make_unique<Game>(num_players, seed, /*interactive=*/true, rules);
+		session->game = std::make_unique<Game>(num_players, seed, /*interactive=*/true, rules, factions);
 		session->game->setInteractionAdapter(
 			std::make_unique<FFIAsync::FFIAsyncAdapter>(&session->channel));
 		if (!seats.empty()) session->game->setHumanSeats(seats);
@@ -286,18 +289,21 @@ dune_session_t* dune_session_create_config(const char* config_json) {
 		const nlohmann::json c = nlohmann::json::parse(config_json);
 		if (!c.is_object()) return nullptr;
 		const unsigned int seed = c.value("seed", 0u);
-		const int players = c.value("players", 6);
+		std::vector<std::string> factions;
+		if (c.contains("factions")) factions = c["factions"].get<std::vector<std::string>>();
+		const int players = c.value("players", factions.empty() ? 6 : static_cast<int>(factions.size()));
 		if (players < 2 || players > 6) return nullptr;
+		if (!factions.empty() && static_cast<int>(factions.size()) != players) return nullptr;
 		GameFeatureSettings rules = defaultFeatureSettings();
 		if (c.contains("rules")) rules = Rules::fromJson(c["rules"].dump());
-		if (!c.value("interactive", false)) return createRunSession(seed, players, rules);
+		if (!c.value("interactive", false)) return createRunSession(seed, players, rules, factions);
 		std::vector<bool> seats;
 		if (c.contains("human_mask")) {
 			const unsigned int mask = c["human_mask"].get<unsigned int>();
 			seats.assign(static_cast<size_t>(players), false);
 			for (int i = 0; i < players; ++i) seats[static_cast<size_t>(i)] = (mask >> i) & 1u;
 		}
-		return createInteractiveSession(seed, players, seats, rules);
+		return createInteractiveSession(seed, players, seats, rules, factions);
 	} catch (...) {
 		return nullptr;
 	}

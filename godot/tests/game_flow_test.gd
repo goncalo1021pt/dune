@@ -40,29 +40,36 @@ func _test() -> Variant:
 	_check(await _wait_for("game_setup"), "Local Game opens Game Setup")
 	var setup = current_scene
 	var cfg: Dictionary = setup.get_config()
-	_check(cfg.players == 6 and cfg.mode == "play" and cfg.faction == 0, "setup defaults: 6 players, play as Atreides (%s)" % [cfg])
+	_check(cfg.players == 6 and cfg.factions.size() == 6 and cfg.mode == "play", "setup defaults: 6 factions, Play (%s)" % [cfg])
+	# Random by default, drawn from the seed: the same seed gives the same faction.
+	_check(cfg.faction >= 0 and cfg.faction < 6 and setup.get_config().faction == cfg.faction,
+		"your faction is drawn from the seed")
 	_check(cfg.seed >= 1, "setup picks a seed")
 
 	# Watch an AI game: seed 42, 6 players (the engine's smoke baseline).
 	setup.get_node("Panel/Box/Columns/Rows/SeedRow/Seed").value = 42
 	var mode: OptionButton = setup.get_node("Panel/Box/Columns/Rows/Mode")
-	# Fewer players limit the faction list to the factions in the game.
-	var players_opt: OptionButton = setup.get_node("Panel/Box/Columns/Rows/Players")
+	# Any factions can play; yours is one of them (or Random).
 	var faction_opt: OptionButton = setup.get_node("Panel/Box/Columns/Rows/Faction")
-	players_opt.select(1)          # 3 players
-	players_opt.item_selected.emit(1)
-	_check(faction_opt.item_count == 3, "3 players offer 3 factions (%d)" % faction_opt.item_count)
-	players_opt.select(4)          # back to 6
-	players_opt.item_selected.emit(4)
-	faction_opt.select(4)          # Spacing Guild
-	_check(setup.get_config().faction == 4, "the chosen faction is in the config")
+	setup.set_factions(["Fremen", "Spacing Guild", "Bene Gesserit"])
+	_check(faction_opt.item_count == 4, "3 factions offer Random + 3 (%d)" % faction_opt.item_count)
+	_check(setup.get_config().factions == ["Fremen", "Spacing Guild", "Bene Gesserit"]
+		and setup.get_config().players == 3, "the ticked factions are the game's")
+	setup.set_factions(["Fremen"])
+	_check(setup.get_config().players >= 2, "at least two factions stay in")
+	setup.set_factions(["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"])
+	faction_opt.select(5)          # Spacing Guild (after Random)
+	faction_opt.item_selected.emit(5)
+	_check(setup.get_config().faction == 4, "the chosen faction's seat is in the config")
 	mode.select(2)                 # watch
 	mode.item_selected.emit(2)
 	_check(not faction_opt.visible, "the faction picker hides outside Play mode")
 	var chosen: Dictionary = setup.get_config()
 	var rules: Dictionary = chosen.rules
 	chosen.erase("rules")
-	_check(chosen == {"seed": 42, "players": 6, "mode": "watch", "faction": 4}, "setup config reflects the choices")
+	_check(chosen == {"seed": 42, "players": 6, "mode": "watch", "faction": 4,
+		"factions": ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"]},
+		"setup config reflects the choices")
 	_check(rules == GameRules.preset_values("basic"), "the rules start as the Basic game")
 	# Advanced sets every implemented advanced rule; one change makes it Custom.
 	var preset: OptionButton = setup.get_node("Panel/Box/Columns/Rules/Header/Preset")

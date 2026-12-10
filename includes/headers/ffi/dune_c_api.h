@@ -21,6 +21,7 @@
  * v2.2 (#122, api version "1.2"): rules settings. Adds:
  *     - dune_session_create_config (seed, players, seats and rules as JSON)
  *     - dune_rules_catalog (every rule, with names and the presets)
+ *   and (#121) any 2-6 factions in any seats through create_config's "factions".
  *   and the snapshot fields feature_settings (every rule) and rules_preset.
  *   The older create calls play the Basic game.
  *
@@ -150,6 +151,8 @@ DUNE_API dune_session_t* dune_session_create_seats(unsigned int seed, int num_pl
 /* v2.2 (#122): creates a session from a JSON config. Returns NULL on any
  * error (bad JSON, players outside 2-6, unknown rule).
  *   {"seed": <uint>, "players": 2-6,
+ *    "factions": ["Fremen", ...],     // seat i plays factions[i] (#121); absent = the
+ *                                     // first `players` factions; sets players if absent
  *    "interactive": <bool>,            // false (default): run_to_end session
  *    "human_mask": <uint>,             // interactive only; absent = every seat human
  *    "rules": {"<rule key>": <bool or int>, ...}}   // absent keys: Basic game

@@ -1,9 +1,11 @@
 extends Control
 
-# Game Setup: choose players, mode, your faction and the seed, then Start
-# opens the game screen with that config:
+# Game Setup: choose the mode, the factions in play, your faction, the seed
+# and the rules, then Start opens the game screen with that config:
 #   Router.go("game", {"seed": int, "players": int,
-#                      "mode": "play" | "hotseat" | "watch", "faction": int,
+#                      "factions": [name, ...],   # seat i plays factions[i]
+#                      "mode": "play" | "hotseat" | "watch",
+#                      "faction": int,            # your seat in "play"
 #                      "rules": {<rule key>: bool | int}})
 #
 #   play     you play `faction`, the AI plays everyone else (#53)
@@ -14,10 +16,13 @@ extends Control
 # engine lists (game_rules.gd) is its own switch. The last choice is kept in
 # Settings (game/rules_preset, game/rules).
 #
-# Seats are faction indices in the engine's fixed order (FACTIONS); a game
-# with N players uses the first N factions.
+# Factions (#121): tick any 2 to 6; the player count follows. Your faction
+# is one of them or Random, drawn from the seed (the same seed gives the same
+# faction). Seats follow the FACTIONS order. Kept in Settings
+# (game/factions, game/your_faction).
 
-const PLAYER_COUNTS := [2, 3, 4, 5, 6]
+const MIN_FACTIONS := 2
+const RANDOM_FACTION := "Random"
 const MODES := [
 	{"id": "play", "label": "Play against the AI"},
 	{"id": "hotseat", "label": "Hot-seat (everyone at this computer)"},
@@ -28,7 +33,7 @@ const FACTIONS := ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild"
 const MAX_SEED := 999999
 const GameRules := preload("res://scripts/game/game_rules.gd")
 
-@onready var _players: OptionButton = $Panel/Box/Columns/Rows/Players
+@onready var _factions_grid: GridContainer = $Panel/Box/Columns/Rows/Factions
 @onready var _mode: OptionButton = $Panel/Box/Columns/Rows/Mode
 @onready var _faction_label: Label = $Panel/Box/Columns/Rows/FactionLabel
 @onready var _faction: OptionButton = $Panel/Box/Columns/Rows/Faction
@@ -44,12 +49,19 @@ const GameRules := preload("res://scripts/game/game_rules.gd")
 ## The rules Start would use: every rule's value.
 var rules: Dictionary = {}
 var _rule_controls: Dictionary = {}   # key -> CheckButton or OptionButton
+var _faction_toggles: Dictionary = {}   # faction name -> CheckButton
 
 func _ready() -> void:
-	for n in PLAYER_COUNTS:
-		_players.add_item("%d players" % n, n)
-	_players.select(PLAYER_COUNTS.find(6))
-	_players.item_selected.connect(func(_i): _refresh_factions())
+	var chosen: Array = Settings.get_value("game", "factions")
+	for f in FACTIONS:
+		var t := CheckButton.new()
+		t.text = f
+		t.button_pressed = chosen.has(f) or chosen.size() < MIN_FACTIONS
+		t.toggled.connect(func(_on): _on_factions_changed(f))
+		_factions_grid.add_child(t)
+		_faction_toggles[f] = t
+	_faction.item_selected.connect(func(_i):
+		Settings.set_value("game", "your_faction", _faction.get_item_text(_faction.selected)))
 	for m in MODES:
 		_mode.add_item(m.label)
 	_mode.item_selected.connect(func(_i): _refresh())
@@ -70,19 +82,56 @@ func _ready() -> void:
 	else:
 		_apply_rules(GameRules.preset_values(saved if saved in GameRules.PRESETS else "basic"),
 			saved if saved in GameRules.PRESETS else "basic", false)
-	_refresh_factions()
+	_refresh_factions(Settings.get_value("game", "your_faction"))
 	_refresh()
 	_start.grab_focus.call_deferred()
 
 ## The config Start would use right now.
 func get_config() -> Dictionary:
+	var factions := factions_in_play()
 	return {
 		"seed": int(_seed.value),
-		"players": _player_count(),
+		"players": factions.size(),
+		"factions": factions,
 		"mode": MODES[_mode.selected].id,
-		"faction": _faction.get_item_id(_faction.selected),
+		"faction": factions.find(your_faction()),
 		"rules": rules.duplicate(),
 	}
+
+## The ticked factions, in seat order.
+func factions_in_play() -> Array:
+	var out := []
+	for f in FACTIONS:
+		if _faction_toggles[f].button_pressed:
+			out.append(f)
+	return out
+
+## Your faction: the one picked, or for Random one drawn from the seed.
+func your_faction() -> String:
+	var factions := factions_in_play()
+	var picked := _faction.get_item_text(_faction.selected) if _faction.item_count > 0 else RANDOM_FACTION
+	if picked != RANDOM_FACTION and factions.has(picked):
+		return picked
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(_seed.value)
+	return factions[rng.randi_range(0, factions.size() - 1)]
+
+## Ticks exactly these factions (tests).
+func set_factions(names: Array) -> void:
+	for f in FACTIONS:
+		_faction_toggles[f].set_pressed_no_signal(names.has(f))
+	_on_factions_changed("")
+
+# At least two factions stay ticked; the choice is remembered.
+func _on_factions_changed(last: String) -> void:
+	if factions_in_play().size() < MIN_FACTIONS and _faction_toggles.has(last):
+		_faction_toggles[last].set_pressed_no_signal(true)
+	for f in FACTIONS:
+		if factions_in_play().size() >= MIN_FACTIONS:
+			break
+		_faction_toggles[f].set_pressed_no_signal(true)
+	Settings.set_value("game", "factions", factions_in_play())
+	_refresh_factions(_faction.get_item_text(_faction.selected) if _faction.item_count > 0 else RANDOM_FACTION)
 
 ## Basic or Advanced sets every switch; Custom keeps the current ones.
 func set_preset(preset: String) -> void:
@@ -163,17 +212,17 @@ func _build_rules() -> void:
 func start() -> void:
 	Router.go("game", get_config())
 
-func _player_count() -> int:
-	return _players.get_item_id(_players.selected)
-
-# Only the factions in an N-player game can be chosen; keep the choice if it
-# still fits.
-func _refresh_factions() -> void:
-	var keep := _faction.get_item_id(_faction.selected) if _faction.item_count > 0 else 0
+# Your faction is Random or one of the factions in play; keep the choice if
+# it still fits.
+func _refresh_factions(keep: String) -> void:
 	_faction.clear()
-	for i in _player_count():
-		_faction.add_item(FACTIONS[i], i)
-	_faction.select(mini(keep, _player_count() - 1))
+	_faction.add_item(RANDOM_FACTION)
+	for f in factions_in_play():
+		_faction.add_item(f)
+	_faction.select(0)
+	for i in _faction.item_count:
+		if _faction.get_item_text(i) == keep:
+			_faction.select(i)
 	_refresh()
 
 func _refresh() -> void:
@@ -182,7 +231,7 @@ func _refresh() -> void:
 	_faction_label.visible = mode == "play"
 	match mode:
 		"play":
-			_mode_hint.text = "You play one faction; the AI plays the others. With fewer than 6 players, the game uses the first factions in the list."
+			_mode_hint.text = "You play one faction (Random: drawn from the seed); the AI plays the others."
 		"hotseat":
 			_mode_hint.text = "Every faction is played by a person at this computer, taking turns."
 		_:

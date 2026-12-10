@@ -522,14 +522,14 @@ func _draw_units_and_spice() -> void:
 			_draw_centred_text(spice_pos, str(amt), 9, Color.BLACK)
 			unit_offset += 1
 
-func _draw_unit_chip(pos: Vector2, faction_idx: int, faction_name: String,
+func _draw_unit_chip(pos: Vector2, _faction_idx: int, faction_name: String,
 		normal: int, elite: int, advisor: bool) -> void:
 	# Skin sprite first, color chip otherwise.
 	var tex: Texture2D = null
 	if _skin != null and not faction_name.is_empty():
 		tex = _skin.faction_force_texture(faction_name, elite > 0)
-	var bg := DuneMapData.faction_color(faction_idx)
-	var fg := DuneMapData.faction_text_color(faction_idx)
+	var bg := DuneMapData.faction_color(DuneMapData.faction_id(faction_name))
+	var fg := DuneMapData.faction_text_color(DuneMapData.faction_id(faction_name))
 	if _skin != null and not faction_name.is_empty():
 		bg = _skin.faction_color(faction_name, bg)
 		fg = _skin.faction_text_color(faction_name, fg)
@@ -638,7 +638,7 @@ func _draw_force_token(pos: Vector2, r: float, u: Dictionary) -> void:
 	var fac_name := _faction_name_for_index(f)
 	var normal := int(u.get("normal", 0))
 	var elite := int(u.get("elite", 0))
-	var bg := _skin.faction_color(fac_name, DuneMapData.faction_color(f))
+	var bg := _skin.faction_color(fac_name, DuneMapData.faction_color(DuneMapData.faction_id(fac_name)))
 	draw_circle(pos + Vector2(1.5, 2), r, Color(0, 0, 0, 0.45))       # shadow
 	draw_circle(pos, r, bg)
 	var tex := _skin.faction_force_texture(fac_name, elite > 0 and normal == 0)
@@ -726,11 +726,7 @@ func storm_wedge(sector: int) -> PackedVector2Array:
 
 ## A faction's colour (the skin's, if it has one).
 func faction_color_of(faction_name: String) -> Color:
-	var idx := -1
-	for p in _snapshot.get("players", []):
-		if str(p.get("faction_name", "")) == faction_name:
-			idx = int(p.get("faction_index", -1))
-	var c := DuneMapData.faction_color(idx)
+	var c := DuneMapData.faction_color(DuneMapData.faction_id(faction_name))
 	return _skin.faction_color(faction_name, c) if _skin != null else c
 
 func _sectors_of(territory_name: String) -> Array:

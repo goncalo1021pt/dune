@@ -76,8 +76,9 @@ const TERRAIN_COLOR := {
 	"northPole": Color("4a7896"),
 }
 
-# Faction palette. Indices match the Game's player_count loop:
+# Faction palette, by faction (not seat: any faction can sit anywhere, #121):
 #   0 Atreides, 1 Harkonnen, 2 Fremen, 3 Emperor, 4 Spacing Guild, 5 Bene Gesserit.
+const FACTION_NAMES := ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"]
 const FACTION_COLOR := [
 	Color("2e5cb8"),   # Atreides    — blue
 	Color("1a1a1a"),   # Harkonnen   — black
@@ -106,6 +107,10 @@ static func ring_for(territory_name: String) -> int:
 
 static func terrain_color(terrain: String) -> Color:
 	return TERRAIN_COLOR.get(terrain, Color.MAGENTA)
+
+## Palette index of a faction name, -1 if unknown.
+static func faction_id(faction_name: String) -> int:
+	return FACTION_NAMES.find(faction_name)
 
 static func faction_color(idx: int) -> Color:
 	if idx >= 0 and idx < FACTION_COLOR.size():

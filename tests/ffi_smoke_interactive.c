@@ -298,6 +298,18 @@ int main(void) {
 		if (!s) return fail("test7: interactive create_config returned NULL");
 		if (dune_session_step(s) != DUNE_DONE) { dune_session_destroy(s); return fail("test7: all-AI interactive game should finish"); }
 		dune_session_destroy(s);
+		/* #121: any factions in any seats. */
+		s = dune_session_create_config("{\"seed\":7,\"factions\":[\"Spacing Guild\",\"Fremen\",\"Bene Gesserit\"]}");
+		if (!s) return fail("test7: create_config with factions returned NULL");
+		if (dune_session_run_to_end(s) != DUNE_DONE) { dune_session_destroy(s); return fail("test7: factions run_to_end"); }
+		snap = NULL;
+		dune_session_get_snapshot(s, &snap);
+		ok = snap && strstr(snap, "\"faction_name\":\"Spacing Guild\"") && !strstr(snap, "\"faction_name\":\"Atreides\"");
+		if (snap) dune_free(snap);
+		dune_session_destroy(s);
+		if (!ok) return fail("test7: the snapshot should list the chosen factions");
+		if (dune_session_create_config("{\"seed\":7,\"factions\":[\"Fremen\",\"Fremen\"]}") != NULL)
+			return fail("test7: a repeated faction should be rejected");
 		printf("[ffi_smoke_interactive] create_config and rules catalog: OK\n");
 	}
 

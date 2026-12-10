@@ -3,8 +3,9 @@ extends Control
 # Game screen: the board, the decision panel, the game state and the log.
 # Opened by Game Setup with
 #   Router.go("game", {"seed": int, "players": int,
-#                      "mode": "play" | "hotseat" | "watch", "faction": int,
-#                      "rules": {<rule key>: value}})
+#                      "factions": [name, ...] (seat order; default the first
+#                      `players`), "mode": "play" | "hotseat" | "watch",
+#                      "faction": int (your seat), "rules": {<rule key>: value}})
 #
 # The session is created with create_config (session_config(), #122):
 #   play     you play `faction`, the AI plays the rest (human_mask, #53):
@@ -24,7 +25,7 @@ const BoardArt := preload("res://scripts/ui/board_art.gd")
 const DuneSkin := preload("res://scripts/dune_skin.gd")
 const BoardHighlights := preload("res://scripts/board_highlights.gd")
 
-const DEFAULT_CONFIG := {"seed": 42, "players": 6, "mode": "play", "faction": 0, "preview": false, "rules": {}}
+const DEFAULT_CONFIG := {"seed": 42, "players": 6, "factions": [], "mode": "play", "faction": 0, "preview": false, "rules": {}}
 const GameRules := preload("res://scripts/game/game_rules.gd")
 const FACTIONS := ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"]
 const LOG_LINES := 2000   # a whole 10-turn game, so you can scroll back to the start
@@ -176,7 +177,14 @@ func your_faction() -> String:
 	if str(config.mode) != "play":
 		return ""
 	var i := int(config.faction)
-	return FACTIONS[i] if i >= 0 and i < FACTIONS.size() else ""
+	var seats := seat_factions()
+	return seats[i] if i >= 0 and i < seats.size() else ""
+
+## The faction of each seat: config.factions, or the first `players`
+## factions when it's not given.
+func seat_factions() -> Array:
+	var given: Array = config.get("factions", [])
+	return given if not given.is_empty() else FACTIONS.slice(0, int(config.players))
 
 func results_params() -> Dictionary:
 	var game: Dictionary = _snapshot.get("game", {})
@@ -193,6 +201,7 @@ func results_params() -> Dictionary:
 		"players": int(config.players),
 		"mode": str(config.mode),
 		"faction": int(config.faction),
+		"factions": seat_factions(),
 		"rules": config.get("rules", {}),
 		"you": your_faction(),
 	}
@@ -204,7 +213,8 @@ func results_params() -> Dictionary:
 ## others inside step/submit); hot-seat makes every seat human.
 func session_config() -> Dictionary:
 	var c := {"seed": int(config.seed), "players": int(config.players),
-		"interactive": str(config.mode) != "watch", "rules": config.get("rules", {})}
+		"interactive": str(config.mode) != "watch", "rules": config.get("rules", {}),
+		"factions": seat_factions()}
 	if str(config.mode) == "play":
 		c["human_mask"] = 1 << int(config.faction)
 	return c

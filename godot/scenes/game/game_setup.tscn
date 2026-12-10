@@ -54,22 +54,27 @@ theme_override_constants/h_separation = 32
 theme_override_constants/v_separation = 22
 columns = 2
 
-[node name="PlayersLabel" type="Label" parent="Panel/Box/Columns/Rows"]
-custom_minimum_size = Vector2(260, 0)
-layout_mode = 2
-text = "Players"
-
-[node name="Players" type="OptionButton" parent="Panel/Box/Columns/Rows"]
-custom_minimum_size = Vector2(460, 48)
-layout_mode = 2
 
 [node name="ModeLabel" type="Label" parent="Panel/Box/Columns/Rows"]
+custom_minimum_size = Vector2(260, 0)
 layout_mode = 2
 text = "Mode"
 
 [node name="Mode" type="OptionButton" parent="Panel/Box/Columns/Rows"]
 custom_minimum_size = Vector2(460, 48)
 layout_mode = 2
+
+[node name="FactionsLabel" type="Label" parent="Panel/Box/Columns/Rows"]
+custom_minimum_size = Vector2(260, 0)
+layout_mode = 2
+size_flags_vertical = 0
+text = "Factions"
+
+[node name="Factions" type="GridContainer" parent="Panel/Box/Columns/Rows"]
+custom_minimum_size = Vector2(460, 0)
+layout_mode = 2
+tooltip_text = "The factions in this game (2 to 6)."
+columns = 2
 
 [node name="FactionLabel" type="Label" parent="Panel/Box/Columns/Rows"]
 layout_mode = 2
