@@ -84,7 +84,9 @@ func _ready() -> void:
 	_apply_skin()
 	Settings.setting_changed.connect(func(section, key, _v):
 		if section == "ui" and key == "skin":
-			_apply_skin())
+			_apply_skin()
+		elif section == "ui" and key == "show_opponent_counts":
+			_fill_spice(_snapshot.get("players", [])))
 	_turn_label.text = "Starting…"
 	if config.preview:
 		# Layout checks: no engine session; show worst-case content (a full
@@ -511,7 +513,6 @@ func _refresh_snapshot() -> void:
 	if not your_faction().is_empty():
 		detail = "You are %s   ·   %s" % [your_faction(), detail]
 	_detail_label.text = detail
-	_fill_spice(_snapshot.get("players", []))
 	_refresh_faction_panel()
 
 ## Whose secrets the faction panel shows (#54): yours in Play mode, the
@@ -526,6 +527,7 @@ func panel_seat() -> int:
 	return -1
 
 func _refresh_faction_panel() -> void:
+	_fill_spice(_snapshot.get("players", []))   # whose numbers show can change with the seat
 	var seat := panel_seat()
 	var players: Array = _snapshot.get("players", [])
 	if seat < 0 or seat >= players.size():
@@ -533,7 +535,25 @@ func _refresh_faction_panel() -> void:
 		return
 	faction_panel.show_player(players[seat], map_view._skin)
 
-# Faction / spice / hand-size rows (hand size is public; the cards aren't).
+const HIDDEN_TIP := "Kept behind their shield. Settings → Gameplay can show it."
+
+## Whose numbers the side table always shows: yours in Play mode, the
+## faction deciding in hot-seat, everyone's (-2) when watching the AI.
+func table_seat() -> int:
+	return SEES_ALL if str(config.mode) == "watch" else panel_seat()
+
+## What the side table shows for player `i` (#81): [spice, hand size]. By the
+## rules spice stays behind each player's shield, and hand sizes must be open
+## only during the Bidding phase; the "ui/show_opponent_counts" setting shows
+## everything (a casual game).
+static func table_counts(p: Dictionary, i: int, seat: int, phase: String, show_all: bool) -> Array:
+	var spice := str(int(p.get("spice", 0)))
+	var hand := str(p.get("treachery_cards", []).size())
+	if show_all or seat == SEES_ALL or i == seat:
+		return [spice, hand]
+	return ["?", hand if phase == "BIDDING" else "?"]
+
+# Faction / spice / hand-size rows: yours, and the rest as the rules allow.
 func _fill_spice(players: Array) -> void:
 	const COLS := 3
 	var cells := _spice_grid.get_children()
@@ -557,8 +577,14 @@ func _fill_spice(players: Array) -> void:
 		row[0].text = name + ("  (you)" if name == you else "") + ("  + " + ally if not ally.is_empty() else "")
 		row[0].tooltip_text = ("Allied with " + ally) if not ally.is_empty() else ""
 		row[0].mouse_filter = Control.MOUSE_FILTER_PASS
-		row[1].text = str(int(players[i].get("spice", 0)))
-		row[2].text = str(players[i].get("treachery_cards", []).size())
+		var shown := table_counts(players[i], i, table_seat(), str(_snapshot.get("game", {}).get("phase", "")),
+			bool(Settings.get_value("ui", "show_opponent_counts")))
+		row[1].text = shown[0]
+		row[2].text = shown[1]
+		row[1].tooltip_text = HIDDEN_TIP if shown[0] == "?" else ""
+		row[2].tooltip_text = HIDDEN_TIP if shown[1] == "?" else ""
+		for c in [row[1], row[2]]:
+			c.mouse_filter = Control.MOUSE_FILTER_PASS
 		for c in row:
 			if name == you:
 				c.add_theme_color_override("font_color", Color("#d9a75b"))

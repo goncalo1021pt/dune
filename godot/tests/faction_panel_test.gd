@@ -111,13 +111,45 @@ func _test() -> Variant:
 			game.answer_default()
 		return game.decisions_made >= 30, 6000)
 	_check(leaks[0] == 0, "the panel never shows another faction (%d frames did)" % leaks[0])
-	# Opponents' hand sizes are public: the side table shows counts only.
+	# The side table (#81): by default (the rules) opponents' spice is "?",
+	# and their hand sizes show only during Bidding; yours always show. The
+	# setting shows everyone's. (Settings are changed in memory only.)
+	var settings: Node = root.get_node("Settings")
 	var grid: GridContainer = game.get_node("Layout/Side/Box/Spice")
-	var counts := []
-	for i in range(2, grid.get_child_count(), 3):
-		counts.append(int(grid.get_child(i).text))
-	var expected: Array = game._snapshot.get("players", []).map(func(p): return p.get("treachery_cards", []).size())
-	_check(counts == expected, "the side table shows every faction's hand size (%s)" % [counts])
+	var table := func(col: int) -> Array:
+		var out := []
+		for i in range(col, grid.get_child_count(), 3):
+			out.append(grid.get_child(i).text)
+		return out
+	var ps: Array = game._snapshot.get("players", [])
+	var bidding: bool = str(game._snapshot.get("game", {}).get("phase", "")) == "BIDDING"
+	settings.set_value("ui", "show_opponent_counts", false, false)
+	game._fill_spice(ps)
+	var spice_col: Array = table.call(1)
+	var hand_col: Array = table.call(2)
+	_check(spice_col[1] == str(int(ps[1].spice)) and hand_col[1] == str(ps[1].treachery_cards.size()),
+		"you always see your own spice and hand size")
+	var hidden_ok := true
+	for i in ps.size():
+		if i == 1:
+			continue
+		hidden_ok = hidden_ok and spice_col[i] == "?"
+		hidden_ok = hidden_ok and hand_col[i] == (str(ps[i].treachery_cards.size()) if bidding else "?")
+	_check(hidden_ok, "opponents' spice is hidden, hand sizes only in Bidding (%s / %s)" % [spice_col, hand_col])
+	settings.set_value("ui", "show_opponent_counts", true, false)
+	game._fill_spice(ps)
+	var counts: Array = table.call(2).map(func(t): return int(t))
+	var expected: Array = ps.map(func(p): return p.get("treachery_cards", []).size())
+	_check(counts == expected and not table.call(1).has("?"), "the setting shows every faction's numbers")
+	settings.set_value("ui", "show_opponent_counts", false, false)
+	# The rule itself, for every mode.
+	var Game := load("res://scenes/game/game.gd")
+	var p0 := {"spice": 7, "treachery_cards": ["Lasgun", "Shield"]}
+	_check(Game.table_counts(p0, 2, 2, "BATTLE", false) == ["7", "2"], "your own row shows")
+	_check(Game.table_counts(p0, 3, 2, "BATTLE", false) == ["?", "?"], "an opponent's is hidden outside Bidding")
+	_check(Game.table_counts(p0, 3, 2, "BIDDING", false) == ["?", "2"], "hand sizes are open during Bidding")
+	_check(Game.table_counts(p0, 3, Game.SEES_ALL, "BATTLE", false) == ["7", "2"], "watching the AI shows everything")
+	_check(Game.table_counts(p0, 3, 2, "BATTLE", true) == ["7", "2"], "the setting shows everything")
 
 	# Watch mode: nobody's secrets.
 	router.go("game", {"seed": 42, "players": 6, "mode": "watch"}, false)

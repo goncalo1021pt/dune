@@ -110,6 +110,12 @@ func _build_gameplay() -> void:
 	_row(grid, "Board highlights", highlights, "ui/board_highlights",
 		"Shows shipments, moves, battles, spice and the storm on the board as they happen.")
 
+	var counts := CheckButton.new()
+	counts.text = "Show"
+	counts.toggled.connect(func(on): Settings.set_value("ui", "show_opponent_counts", on))
+	_row(grid, "Opponents' spice and hand sizes", counts, "ui/show_opponent_counts",
+		"Off follows the rules: spice stays behind each shield, and hand sizes show only during Bidding.")
+
 func _build_controls() -> void:
 	var grid := _new_tab("Controls")
 	for b in ControlsInfo.BINDINGS:
@@ -205,7 +211,7 @@ func _refresh() -> void:
 		match path:
 			"display/fullscreen":
 				(c as OptionButton).select(0 if v else 1)
-			"display/vsync":
+			"display/vsync", "ui/show_opponent_counts":
 				(c as CheckButton).button_pressed = v
 			"ui/board_highlights":
 				var i := 0

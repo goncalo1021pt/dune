@@ -48,6 +48,9 @@ const DEFAULTS := {
 		"skin": "",
 		# What just happened, drawn on the board (#72): "normal", "fast" or "off".
 		"board_highlights": "normal",
+		# Opponents' spice and hand sizes in the side table (#81). Off follows
+		# the rules: spice is secret, hand sizes only show during Bidding.
+		"show_opponent_counts": false,
 	},
 }
 

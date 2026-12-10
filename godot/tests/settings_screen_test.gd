@@ -60,6 +60,11 @@ func _test() -> Variant:
 	vsync.button_pressed = false
 	_check(settings.get_value("display", "vsync") == false, "VSync toggle saves")
 
+	var counts: CheckButton = screen.get_control("ui/show_opponent_counts")
+	_check(counts != null and counts.button_pressed == false, "opponents' counts are hidden by default (the rules)")
+	counts.button_pressed = true
+	_check(settings.get_value("ui", "show_opponent_counts") == true, "the opponents' counts toggle saves")
+
 	var ui_scale: HSlider = screen.get_control("display/ui_scale")
 	_check(is_equal_approx(ui_scale.min_value, settings.UI_SCALE_MIN) and is_equal_approx(ui_scale.max_value, settings.UI_SCALE_MAX),
 		"UI scale slider uses the allowed range")
