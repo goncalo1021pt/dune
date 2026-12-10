@@ -38,7 +38,7 @@ void BeneGesseritAbility::placeStartingForces(PhaseContext& ctx) {
 		return;
 	}
 
-	if (ctx.featureSettings.advancedFactionAbilities) {
+	if (ctx.featureSettings.beneGesseritAdvisors) {
 		std::string chosenTerritory;
 		const auto& territories = ctx.map.getTerritories();
 
@@ -192,7 +192,7 @@ void BeneGesseritAbility::onOtherFactionShipped(PhaseContext& ctx, int shippingF
 	if (shippingFactionIndex < 0 || shippingFactionIndex >= static_cast<int>(ctx.players.size())) {
 		return;
 	}
-	if (!ctx.featureSettings.advancedFactionAbilities || !fromOffPlanet) {
+	if (!ctx.featureSettings.beneGesseritAdvisors || !fromOffPlanet) {
 		return;
 	}
 

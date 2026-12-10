@@ -102,7 +102,8 @@ public:
 	// or "" if they hold none. Honors BG canUseWorthlessAsKarama: a real
 	// Karama in hand always wins; otherwise, for a BG-eligible player, the
 	// first worthless card in hand stands in.
-	static std::string findKaramaCard(const Player& player);
+	// worthlessCounts: the Bene Gesserit advanced rule is on.
+	static std::string findKaramaCard(const Player& player, bool worthlessCounts = true);
 
 	// Apply a Karama play: remove the named card from the player's hand and
 	// push it to the deck's discard pile. Returns false if the card is not

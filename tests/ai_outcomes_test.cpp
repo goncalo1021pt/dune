@@ -22,8 +22,18 @@ struct Outcome {
 	int turn = 0;
 };
 
+// The rules the AI was tuned on (#71): the Basic game plus the cities'
+// spice income (Increased Spice Flow), which every game had before the
+// rules settings (#122). The AI is weaker in the pure Basic game (41% Guild
+// default wins) and the Advanced game (60%): see #128.
+GameFeatureSettings tunedRules() {
+	GameFeatureSettings s;
+	s.increasedSpiceFlow = true;
+	return s;
+}
+
 Outcome play(unsigned int seed) {
-	Game g(6, seed, false);
+	Game g(6, seed, false, tunedRules());
 	EventRecorder rec;
 	rec.attach(g.getEventBus());
 	g.runGame();

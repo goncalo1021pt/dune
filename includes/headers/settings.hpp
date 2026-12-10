@@ -38,33 +38,44 @@ namespace GameConstants {
 	}
 }
 
+// Which rules a game is played with (#122). One flag per rule, so a Custom
+// game can mix them; rules.hpp lists them (names, groups, presets) and
+// reads/writes them as JSON. Defaults = the Basic game.
 struct GameFeatureSettings {
-	// Advanced modules (all disabled in default/basic game).
-	bool advancedFactionAbilities = false;
-	bool increasedSpiceFlow = false;
-	bool advancedCombat = false;
+	// Advanced game modules (2019 rulebook).
+	bool advancedCombat = false;            // spice supports forces (#123, not implemented yet)
+	bool increasedSpiceFlow = false;        // Arrakeen/Carthag pay 2, Tuek's Sietch 1 at Collection
+	bool advancedDoubleSpiceBlow = false;   // two spice cards a turn, piles A and B
+	bool advancedKarama = false;            // each faction's special Karama power
 
-	// Concrete toggle currently implemented under Increased Spice Flow.
-	bool advancedDoubleSpiceBlow = false;
+	// Advanced faction advantages.
+	bool atreidesKwisatzHaderach = false;   // #94, not implemented yet
+	bool harkonnenCapture = false;          // capture or kill a leader after a win
+	bool fremenStormDeck = false;           // the Storm Deck moves the storm; Fremen see it first
+	bool fremenStormLosses = false;         // half losses in the storm
+	bool fremenExtraWorms = false;          // place later Shai-Hulud
+	bool fremenFedaykin = false;            // 3 Fedaykin, worth 2 in battle
+	bool emperorSardaukar = false;          // 5 Sardaukar, worth 2 (1 against Fremen)
+	bool guildOutOfTurn = false;            // ship and move when they choose
+	bool beneGesseritCharity = false;       // always 2 spice of charity
+	bool beneGesseritWorthlessKarama = false;   // worthless cards count as Karama
+	bool beneGesseritAdvisors = false;      // spiritual advisors
+
+	// Alliances.
+	int allianceStrongholds = 4;            // strongholds an alliance needs to win: 4 (rulebook) or 3
 };
 
+// The Basic game.
 inline GameFeatureSettings defaultFeatureSettings() {
-	GameFeatureSettings s;
-	s.advancedFactionAbilities = false;
-	s.increasedSpiceFlow = false;
-	s.advancedCombat = false;
-	s.advancedDoubleSpiceBlow = false;
-	return s;
+	return GameFeatureSettings();
 }
 
-// Testing profile: enable most currently implemented advanced features.
+// The Advanced game: every implemented advanced rule (rules.cpp).
+GameFeatureSettings advancedFeatureSettings();
+
+// What the CLI plays: the Advanced game.
 inline GameFeatureSettings testingFeatureSettings() {
-	GameFeatureSettings s;
-	s.advancedFactionAbilities = true;
-	s.increasedSpiceFlow = true;
-	s.advancedCombat = true;
-	s.advancedDoubleSpiceBlow = true;
-	return s;
+	return advancedFeatureSettings();
 }
 
 using namespace GameConstants;

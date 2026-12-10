@@ -263,6 +263,44 @@ int main(void) {
 		printf("[ffi_smoke_interactive] per-seat sessions (create_seats): OK (%d Guild decisions)\n", asked);
 	}
 
+	/* --- Test 7 (#122): create_config and the rules catalog. --- */
+	{
+		char* catalog = NULL;
+		if (dune_rules_catalog(&catalog) != DUNE_OK || !catalog) return fail("test7: rules_catalog failed");
+		if (!strstr(catalog, "\"fremen_storm_deck\"") || !strstr(catalog, "\"presets\"")) {
+			dune_free(catalog);
+			return fail("test7: catalog should list rules and presets");
+		}
+		dune_free(catalog);
+		if (dune_rules_catalog(NULL) != DUNE_ERR_ARG) return fail("test7: NULL out should be DUNE_ERR_ARG");
+
+		if (dune_session_create_config("not json") != NULL) return fail("test7: bad JSON should be rejected");
+		if (dune_session_create_config("{\"seed\":1,\"players\":6,\"rules\":{\"no_such_rule\":true}}") != NULL)
+			return fail("test7: an unknown rule should be rejected");
+		if (dune_session_create_config("{\"seed\":1,\"players\":9}") != NULL)
+			return fail("test7: 9 players should be rejected");
+
+		/* An AI game with custom rules runs to the end and reports them. */
+		dune_session_t* s = dune_session_create_config(
+			"{\"seed\":42,\"players\":6,\"rules\":{\"increased_spice_flow\":true,\"alliance_strongholds\":3}}");
+		if (!s) return fail("test7: create_config returned NULL");
+		if (dune_session_run_to_end(s) != DUNE_DONE) { dune_session_destroy(s); return fail("test7: run_to_end"); }
+		char* snap = NULL;
+		dune_session_get_snapshot(s, &snap);
+		int ok = snap && strstr(snap, "\"rules_preset\":\"custom\"") && strstr(snap, "\"alliance_strongholds\":3") &&
+			strstr(snap, "\"increased_spice_flow\":true");
+		if (snap) dune_free(snap);
+		dune_session_destroy(s);
+		if (!ok) return fail("test7: snapshot should report the custom rules");
+
+		/* Interactive with one human seat works through create_config too. */
+		s = dune_session_create_config("{\"seed\":42,\"players\":6,\"interactive\":true,\"human_mask\":0}");
+		if (!s) return fail("test7: interactive create_config returned NULL");
+		if (dune_session_step(s) != DUNE_DONE) { dune_session_destroy(s); return fail("test7: all-AI interactive game should finish"); }
+		dune_session_destroy(s);
+		printf("[ffi_smoke_interactive] create_config and rules catalog: OK\n");
+	}
+
 	printf("[ffi_smoke_interactive] PASS\n");
 	return 0;
 }

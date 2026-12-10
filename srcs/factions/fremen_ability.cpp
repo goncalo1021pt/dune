@@ -213,7 +213,7 @@ void FremenAbility::placeStartingForces(PhaseContext& ctx) {
 	
 	Player* fremen = ctx.players[fremenIndex];
 
-	const bool useAdvancedFactionRules = ctx.featureSettings.advancedFactionAbilities;
+	const bool useAdvancedFactionRules = ctx.featureSettings.fremenFedaykin;
 	fremen->setEliteUnitsReserve(useAdvancedFactionRules ? 3 : 0);
 	
 	const std::string territories[] = {"Sietch Tabr", "False Wall South", "False Wall West"};

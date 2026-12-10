@@ -23,14 +23,15 @@ color = Color(0.043, 0.047, 0.063, 1)
 
 [node name="Panel" type="MarginContainer" parent="."]
 layout_mode = 1
-anchor_left = 0.5
-anchor_right = 0.5
+anchors_preset = 15
+anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -480.0
-offset_top = 60.0
-offset_right = 480.0
-offset_bottom = -60.0
 grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 80
+theme_override_constants/margin_top = 50
+theme_override_constants/margin_right = 80
+theme_override_constants/margin_bottom = 50
 
 [node name="Box" type="VBoxContainer" parent="Panel"]
 layout_mode = 2
@@ -41,68 +42,108 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 48
 text = "Local Game"
 
-[node name="Rows" type="GridContainer" parent="Panel/Box"]
+[node name="Columns" type="HBoxContainer" parent="Panel/Box"]
 layout_mode = 2
 size_flags_vertical = 3
+theme_override_constants/separation = 64
+
+[node name="Rows" type="GridContainer" parent="Panel/Box/Columns"]
+layout_mode = 2
+size_flags_vertical = 0
 theme_override_constants/h_separation = 32
 theme_override_constants/v_separation = 22
 columns = 2
 
-[node name="PlayersLabel" type="Label" parent="Panel/Box/Rows"]
+[node name="PlayersLabel" type="Label" parent="Panel/Box/Columns/Rows"]
 custom_minimum_size = Vector2(260, 0)
 layout_mode = 2
 text = "Players"
 
-[node name="Players" type="OptionButton" parent="Panel/Box/Rows"]
+[node name="Players" type="OptionButton" parent="Panel/Box/Columns/Rows"]
 custom_minimum_size = Vector2(460, 48)
 layout_mode = 2
 
-[node name="ModeLabel" type="Label" parent="Panel/Box/Rows"]
+[node name="ModeLabel" type="Label" parent="Panel/Box/Columns/Rows"]
 layout_mode = 2
 text = "Mode"
 
-[node name="Mode" type="OptionButton" parent="Panel/Box/Rows"]
+[node name="Mode" type="OptionButton" parent="Panel/Box/Columns/Rows"]
 custom_minimum_size = Vector2(460, 48)
 layout_mode = 2
 
-[node name="FactionLabel" type="Label" parent="Panel/Box/Rows"]
+[node name="FactionLabel" type="Label" parent="Panel/Box/Columns/Rows"]
 layout_mode = 2
 text = "Your faction"
 
-[node name="Faction" type="OptionButton" parent="Panel/Box/Rows"]
+[node name="Faction" type="OptionButton" parent="Panel/Box/Columns/Rows"]
 custom_minimum_size = Vector2(460, 48)
 layout_mode = 2
 
-[node name="SeedLabel" type="Label" parent="Panel/Box/Rows"]
+[node name="SeedLabel" type="Label" parent="Panel/Box/Columns/Rows"]
 layout_mode = 2
 text = "Seed"
 
-[node name="SeedRow" type="HBoxContainer" parent="Panel/Box/Rows"]
+[node name="SeedRow" type="HBoxContainer" parent="Panel/Box/Columns/Rows"]
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="Seed" type="SpinBox" parent="Panel/Box/Rows/SeedRow"]
+[node name="Seed" type="SpinBox" parent="Panel/Box/Columns/Rows/SeedRow"]
 custom_minimum_size = Vector2(300, 48)
 layout_mode = 2
 size_flags_horizontal = 3
 min_value = 1.0
 rounded = true
 
-[node name="Random" type="Button" parent="Panel/Box/Rows/SeedRow"]
+[node name="Random" type="Button" parent="Panel/Box/Columns/Rows/SeedRow"]
 custom_minimum_size = Vector2(148, 48)
 layout_mode = 2
 tooltip_text = "Pick a new random seed. The same seed and decisions always replay the same game."
 text = "Random"
 
-[node name="Spacer" type="Control" parent="Panel/Box/Rows"]
+[node name="Spacer" type="Control" parent="Panel/Box/Columns/Rows"]
 layout_mode = 2
 
-[node name="ModeHint" type="Label" parent="Panel/Box/Rows"]
+[node name="ModeHint" type="Label" parent="Panel/Box/Columns/Rows"]
 custom_minimum_size = Vector2(460, 0)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.561, 0.529, 0.471, 1)
 theme_override_font_sizes/font_size = 16
 autowrap_mode = 3
+
+[node name="Rules" type="VBoxContainer" parent="Panel/Box/Columns"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Header" type="HBoxContainer" parent="Panel/Box/Columns/Rules"]
+layout_mode = 2
+theme_override_constants/separation = 24
+
+[node name="Label" type="Label" parent="Panel/Box/Columns/Rules/Header"]
+custom_minimum_size = Vector2(160, 0)
+layout_mode = 2
+text = "Rules"
+
+[node name="Preset" type="OptionButton" parent="Panel/Box/Columns/Rules/Header"]
+custom_minimum_size = Vector2(300, 48)
+layout_mode = 2
+tooltip_text = "Basic: the 2019 basic game. Advanced: every advanced rule. Custom: pick each rule below."
+
+[node name="Hint" type="Label" parent="Panel/Box/Columns/Rules"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.561, 0.529, 0.471, 1)
+theme_override_font_sizes/font_size = 16
+autowrap_mode = 3
+
+[node name="Scroll" type="ScrollContainer" parent="Panel/Box/Columns/Rules"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="List" type="VBoxContainer" parent="Panel/Box/Columns/Rules/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
 
 [node name="Footer" type="HBoxContainer" parent="Panel/Box"]
 layout_mode = 2

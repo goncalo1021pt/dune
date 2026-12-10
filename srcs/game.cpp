@@ -1,4 +1,5 @@
 #include "game.hpp"
+#include "rules.hpp"
 #include "leader.hpp"
 #include "logger/console_event_logger.hpp"
 #include "logger/bus_bridge_logger.hpp"
@@ -263,10 +264,7 @@ void Game::initializeGame() {
 		eventLogger->logDebug("=== Initializing Dune Game ===");
 		eventLogger->logDebug("Number of players: " + std::to_string(playerCount));
 		eventLogger->logDebug("Loaded settings:");
-		eventLogger->logDebug("  advancedFactionAbilities: " + std::string(featureSettings.advancedFactionAbilities ? "ON" : "OFF"));
-		eventLogger->logDebug("  increasedSpiceFlow: " + std::string(featureSettings.increasedSpiceFlow ? "ON" : "OFF"));
-		eventLogger->logDebug("  advancedCombat: " + std::string(featureSettings.advancedCombat ? "ON" : "OFF"));
-		eventLogger->logDebug("  advancedDoubleSpiceBlow: " + std::string(featureSettings.advancedDoubleSpiceBlow ? "ON" : "OFF"));
+		eventLogger->logDebug("  rules (" + Rules::presetName(featureSettings) + "): " + Rules::toJson(featureSettings));
 	}
 	
 	_map.initializeMap();

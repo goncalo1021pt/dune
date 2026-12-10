@@ -51,6 +51,10 @@ public:
 	// Interactive session where only the seats in human_mask are human
 	// (bit i = player/faction i); the AI plays the rest (#53).
 	bool create_seats(uint32_t seed, int num_players, int64_t human_mask);
+	// #122: {"seed", "players", "interactive", "human_mask", "rules"} as JSON.
+	bool create_config(const godot::String &config_json);
+	// #122: every rule, its name and the presets (dune_rules_catalog), as JSON.
+	static godot::String rules_catalog();
 
 	// Idempotent — safe on a closed session, safe to call twice.
 	void destroy();

@@ -52,6 +52,12 @@ const DEFAULTS := {
 		# the rules: spice is secret, hand sizes only show during Bidding.
 		"show_opponent_counts": false,
 	},
+	"game": {
+		# Game Setup's last rules (#122): "basic", "advanced" or "custom",
+		# and every rule's value (rule key -> bool or int).
+		"rules_preset": "basic",
+		"rules": {},
+	},
 }
 
 # Bus names in res://default_bus_layout.tres, keyed by the audio setting.

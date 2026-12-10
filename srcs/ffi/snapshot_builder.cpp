@@ -1,3 +1,4 @@
+#include "rules.hpp"
 #include "ffi/snapshot_builder.hpp"
 
 #include "game.hpp"
@@ -146,12 +147,8 @@ std::string buildSnapshotJson(const Game& game) {
 	};
 
 	const GameFeatureSettings& fs = game.getFeatureSettings();
-	out["feature_settings"] = {
-		{"advanced_faction_abilities", fs.advancedFactionAbilities},
-		{"increased_spice_flow",       fs.increasedSpiceFlow},
-		{"advanced_combat",            fs.advancedCombat},
-		{"advanced_double_spice_blow", fs.advancedDoubleSpiceBlow},
-	};
+	out["feature_settings"] = json::parse(Rules::toJson(fs));
+	out["rules_preset"] = Rules::presetName(fs);
 
 	out["storm"] = {
 		{"sector",          game.getStormSector()},

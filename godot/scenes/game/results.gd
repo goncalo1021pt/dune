@@ -79,6 +79,7 @@ func play_again() -> void:
 		"players": int(params.get("players", 6)),
 		"mode": str(params.get("mode", "play")),
 		"faction": int(params.get("faction", 0)),
+		"rules": params.get("rules", {}),
 	}, false)
 
 # Esc from the results goes home rather than back into a finished game.

@@ -209,7 +209,7 @@ void ReactionEngine::dispatchAfterBattleResolution(PhaseContext& ctx,
 
 	WindowGuard guard(*this, ReactionWindow::AfterBattleResolution);
 
-	if (ctx.featureSettings.advancedFactionAbilities) {
+	if (ctx.featureSettings.harkonnenCapture) {
 		FactionAbility* ability = ctx.players[winnerIdx]->getFactionAbility();
 		if (ability) ability->onBattleWon(ctx, loserIdx);
 	}
@@ -303,10 +303,11 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 	// fire here: Tleilaxu Ghola (any faction), or a real Karama in the
 	// hand of a faction with an AnytimeSafe advanced power (Emperor /
 	// Fremen / Harkonnen — BG has no advanced Karama power).
-	auto anyPlayAvailable = [](const std::vector<Player*>& players) {
+	const bool advancedKarama = ctx.featureSettings.advancedKarama;
+	auto anyPlayAvailable = [advancedKarama](const std::vector<Player*>& players) {
 		for (Player* p : players) {
 			if (playerHasCard(p, "Tleilaxu Ghola")) return true;
-			if (playerHasCard(p, "Karama")) {
+			if (advancedKarama && playerHasCard(p, "Karama")) {
 				auto* ability = p->getFactionAbility();
 				if (!ability) continue;
 				const std::string& name = ability->getFactionName();
@@ -391,7 +392,7 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 		if (!ctx.adapterFor(idx)) continue;   // AI seats never play these (see above)
 		Player* player = ctx.players[idx];
 		auto* ability = player->getFactionAbility();
-		if (!ability || ability->getFactionName() != "Emperor") continue;
+		if (!advancedKarama || !ability || ability->getFactionName() != "Emperor") continue;
 		// Faction-specific advanced Karama powers require a real Karama in
 		// hand; BG worthless-as-Karama only triggers the basic block path.
 		if (!playerHasCard(player, "Karama")) continue;
@@ -453,7 +454,7 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 		if (!ctx.adapterFor(idx)) continue;   // AI seats never play these (see above)
 		Player* player = ctx.players[idx];
 		auto* ability = player->getFactionAbility();
-		if (!ability || ability->getFactionName() != "Fremen") continue;
+		if (!advancedKarama || !ability || ability->getFactionName() != "Fremen") continue;
 		if (!playerHasCard(player, "Karama")) continue;
 
 		std::vector<std::string> deserts = SpiceBlowPhase::getDesertTerritories(ctx.map);
@@ -489,7 +490,7 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 		if (!ctx.adapterFor(idx)) continue;   // AI seats never play these (see above)
 		Player* harkonnen = ctx.players[idx];
 		auto* ability = harkonnen->getFactionAbility();
-		if (!ability || ability->getFactionName() != "Harkonnen") continue;
+		if (!advancedKarama || !ability || ability->getFactionName() != "Harkonnen") continue;
 		if (!playerHasCard(harkonnen, "Karama")) continue;
 
 		int swappable = 0;
@@ -606,13 +607,13 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 
 // --- BeforeFactionAdvantage (Karama-block) -------------------------------
 
-std::string ReactionEngine::findKaramaCard(const Player& player) {
+std::string ReactionEngine::findKaramaCard(const Player& player, bool worthlessCounts) {
 	const auto& cards = player.getTreacheryCards();
 	if (std::find(cards.begin(), cards.end(), "Karama") != cards.end()) {
 		return "Karama";
 	}
 	auto* ability = player.getFactionAbility();
-	if (ability && ability->canUseWorthlessAsKarama()) {
+	if (worthlessCounts && ability && ability->canUseWorthlessAsKarama()) {
 		const auto& worthless = worthlessCardNames();
 		for (const auto& c : cards) {
 			if (worthless.count(c)) return c;
@@ -739,7 +740,7 @@ bool ReactionEngine::dispatchKaramaBlock(PhaseContext& ctx, int ownerIdx,
 		if (idx == ownerIdx) continue;
 		if (!ctx.adapterFor(idx)) continue;   // AI seats never spend Karama
 		Player* opp = ctx.players[idx];
-		std::string karamaCard = findKaramaCard(*opp);
+		std::string karamaCard = findKaramaCard(*opp, ctx.featureSettings.beneGesseritWorthlessKarama);
 		if (karamaCard.empty()) continue;
 
 		DecisionRequest req;
@@ -773,6 +774,7 @@ bool ReactionEngine::dispatchBeforeShipment(PhaseContext& ctx, int shipperIdx) {
 
 	// AI default declines, preserving seed-42 regression.
 	if (!ctx.adapter) return false;
+	if (!ctx.featureSettings.advancedKarama) return false;
 
 	// Locate the Spacing Guild player. Only Guild has this advanced power.
 	int guildIdx = -1;

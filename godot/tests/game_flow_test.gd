@@ -1,5 +1,7 @@
 extends SceneTree
 
+const GameRules := preload("res://scripts/game/game_rules.gd")
+
 # End-to-end tests for the game flow (#45):
 #   menu -> Game Setup -> Game -> Results -> menu, both modes, plus Pause.
 #   godot --headless --path godot -s res://tests/game_flow_test.gd
@@ -7,6 +9,8 @@ extends SceneTree
 var _failures := 0
 var _checks := 0
 var router: Node
+var settings: Node
+const TEST_CFG := "user://test_game_flow.cfg"
 
 func _initialize() -> void:
 	_run()
@@ -15,9 +19,15 @@ func _run() -> void:
 	await process_frame   # autoloads join the tree after _initialize
 	router = root.get_node("Router")
 	router.transitions_enabled = false
+	# Game Setup remembers the rules: keep that off the player's settings.
+	settings = root.get_node("Settings")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_CFG))
+	settings.load_from(TEST_CFG)
 	# _test returns true at its very end; a script error inside it aborts it
 	# early (returning null), which must count as a failure.
 	_check(await _test() == true, "game flow tests ran to completion")
+	settings.load_from(settings.DEFAULT_PATH)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_CFG))
 	print("game_flow_test: %d checks, %d failed" % [_checks, _failures])
 	print("PASS" if _failures == 0 else "FAIL")
 	quit(0 if _failures == 0 else 1)
@@ -34,11 +44,11 @@ func _test() -> Variant:
 	_check(cfg.seed >= 1, "setup picks a seed")
 
 	# Watch an AI game: seed 42, 6 players (the engine's smoke baseline).
-	setup.get_node("Panel/Box/Rows/SeedRow/Seed").value = 42
-	var mode: OptionButton = setup.get_node("Panel/Box/Rows/Mode")
+	setup.get_node("Panel/Box/Columns/Rows/SeedRow/Seed").value = 42
+	var mode: OptionButton = setup.get_node("Panel/Box/Columns/Rows/Mode")
 	# Fewer players limit the faction list to the factions in the game.
-	var players_opt: OptionButton = setup.get_node("Panel/Box/Rows/Players")
-	var faction_opt: OptionButton = setup.get_node("Panel/Box/Rows/Faction")
+	var players_opt: OptionButton = setup.get_node("Panel/Box/Columns/Rows/Players")
+	var faction_opt: OptionButton = setup.get_node("Panel/Box/Columns/Rows/Faction")
 	players_opt.select(1)          # 3 players
 	players_opt.item_selected.emit(1)
 	_check(faction_opt.item_count == 3, "3 players offer 3 factions (%d)" % faction_opt.item_count)
@@ -49,11 +59,33 @@ func _test() -> Variant:
 	mode.select(2)                 # watch
 	mode.item_selected.emit(2)
 	_check(not faction_opt.visible, "the faction picker hides outside Play mode")
-	_check(setup.get_config() == {"seed": 42, "players": 6, "mode": "watch", "faction": 4}, "setup config reflects the choices")
+	var chosen: Dictionary = setup.get_config()
+	var rules: Dictionary = chosen.rules
+	chosen.erase("rules")
+	_check(chosen == {"seed": 42, "players": 6, "mode": "watch", "faction": 4}, "setup config reflects the choices")
+	_check(rules == GameRules.preset_values("basic"), "the rules start as the Basic game")
+	# Advanced sets every implemented advanced rule; one change makes it Custom.
+	var preset: OptionButton = setup.get_node("Panel/Box/Columns/Rules/Header/Preset")
+	preset.select(1)
+	preset.item_selected.emit(1)
+	_check(setup.get_config().rules == GameRules.preset_values("advanced"), "Advanced picks the Advanced rules")
+	_check(settings.get_value("game", "rules_preset") == "advanced", "the choice is remembered")
+	setup._on_rule_changed("increased_spice_flow", false)
+	_check(preset.selected == 2 and not setup.get_config().rules.increased_spice_flow, "changing a rule makes it Custom")
+	var soon_disabled := true
+	for key in setup._rule_controls:
+		for r in GameRules.rules():
+			if str(r.key) == key and not bool(r.implemented):
+				soon_disabled = soon_disabled and setup._rule_controls[key].disabled
+	_check(soon_disabled, "rules that aren't implemented yet can't be switched on")
 	setup.get_node("Panel/Box/Footer/Start").pressed.emit()
 	_check(await _wait_for("game"), "Start opens the game screen")
 	var game = current_scene
 	_check(game.config.seed == 42 and game.config.mode == "watch", "game received the setup config")
+	_check(game.config.rules.fremen_storm_deck and not game.config.rules.increased_spice_flow,
+		"game received the custom rules")
+	_check(await _until(func(): return str(game._snapshot.get("rules_preset", "")) == "custom", 600),
+		"the engine plays the custom rules")
 	_check(await _until(func(): return game.is_game_over(), 600), "AI game reaches game over")
 	var res: Dictionary = game.results_params()
 	_check(not res.winner.is_empty(), "the game reports a winner (%s)" % res.winner)

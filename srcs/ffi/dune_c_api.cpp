@@ -14,6 +14,9 @@
 #include "events/event_serialization.hpp"
 #include "events/game_event_bus.hpp"
 #include "game.hpp"
+#include "rules.hpp"
+
+#include <nlohmann/json.hpp>
 
 #include <cstring>
 #include <deque>
@@ -104,21 +107,21 @@ int stableStateToReturnCode(FFIAsync::SessionState state) {
 extern "C" {
 
 const char* dune_api_version(void) {
-	return "1.1";
+	return "1.2";
 }
 
 const char* dune_api_build_info(void) {
-	return "compiler=g++ std=c++17 schema_version=1 ffi_version=1.1";
+	return "compiler=g++ std=c++17 schema_version=1 ffi_version=1.2";
 }
 
-dune_session_t* dune_session_create(unsigned int seed, int num_players) {
+namespace {
+
+dune_session_t* createRunSession(unsigned int seed, int num_players, const GameFeatureSettings& rules) {
 	if (num_players < 2 || num_players > 6) return nullptr;
 	try {
 		auto session = std::make_unique<dune_session>();
-		// Construct the game in non-interactive (AI) mode for v1. PR 4b will
-		// add a constructor variant that injects an FFIAsyncAdapter so the
-		// host can pause/resume.
-		session->game = std::make_unique<Game>(num_players, seed, /*interactive=*/false);
+		// Non-interactive (AI) mode: the host calls run_to_end.
+		session->game = std::make_unique<Game>(num_players, seed, /*interactive=*/false, rules);
 
 		// Subscribe to the engine's event bus. The callback runs on the same
 		// thread that called publish() (i.e., the run_to_end caller's thread
@@ -135,6 +138,12 @@ dune_session_t* dune_session_create(unsigned int seed, int num_players) {
 	} catch (...) {
 		return nullptr;
 	}
+}
+
+} // namespace
+
+dune_session_t* dune_session_create(unsigned int seed, int num_players) {
+	return createRunSession(seed, num_players, defaultFeatureSettings());
 }
 
 void dune_session_destroy(dune_session_t* session) {
@@ -228,7 +237,7 @@ namespace {
 // Shared by create_interactive (every seat human) and create_seats (#53).
 // `seats` empty = every seat human; otherwise seats[i] = player i is human.
 dune_session_t* createInteractiveSession(unsigned int seed, int num_players,
-		const std::vector<bool>& seats) {
+		const std::vector<bool>& seats, const GameFeatureSettings& rules = defaultFeatureSettings()) {
 	if (num_players < 2 || num_players > 6) return nullptr;
 	try {
 		auto session = std::make_unique<dune_session>();
@@ -239,7 +248,7 @@ dune_session_t* createInteractiveSession(unsigned int seed, int num_players,
 		// shares the session's DecisionChannel. Replacement must happen
 		// before initializeGame() / runGame() is called so starting-force
 		// placement (Fremen, etc.) sees the right adapter.
-		session->game = std::make_unique<Game>(num_players, seed, /*interactive=*/true);
+		session->game = std::make_unique<Game>(num_players, seed, /*interactive=*/true, rules);
 		session->game->setInteractionAdapter(
 			std::make_unique<FFIAsync::FFIAsyncAdapter>(&session->channel));
 		if (!seats.empty()) session->game->setHumanSeats(seats);
@@ -269,6 +278,39 @@ dune_session_t* dune_session_create_seats(unsigned int seed, int num_players,
 	std::vector<bool> seats(static_cast<size_t>(num_players), false);
 	for (int i = 0; i < num_players; ++i) seats[static_cast<size_t>(i)] = (human_mask >> i) & 1u;
 	return createInteractiveSession(seed, num_players, seats);
+}
+
+dune_session_t* dune_session_create_config(const char* config_json) {
+	if (!config_json) return nullptr;
+	try {
+		const nlohmann::json c = nlohmann::json::parse(config_json);
+		if (!c.is_object()) return nullptr;
+		const unsigned int seed = c.value("seed", 0u);
+		const int players = c.value("players", 6);
+		if (players < 2 || players > 6) return nullptr;
+		GameFeatureSettings rules = defaultFeatureSettings();
+		if (c.contains("rules")) rules = Rules::fromJson(c["rules"].dump());
+		if (!c.value("interactive", false)) return createRunSession(seed, players, rules);
+		std::vector<bool> seats;
+		if (c.contains("human_mask")) {
+			const unsigned int mask = c["human_mask"].get<unsigned int>();
+			seats.assign(static_cast<size_t>(players), false);
+			for (int i = 0; i < players; ++i) seats[static_cast<size_t>(i)] = (mask >> i) & 1u;
+		}
+		return createInteractiveSession(seed, players, seats, rules);
+	} catch (...) {
+		return nullptr;
+	}
+}
+
+int dune_rules_catalog(char** out_json) {
+	if (!out_json) return DUNE_ERR_ARG;
+	try {
+		*out_json = duplicateForCaller(Rules::catalogJson());
+		return *out_json ? DUNE_OK : DUNE_ERR_INTERNAL;
+	} catch (...) {
+		return DUNE_ERR_INTERNAL;
+	}
 }
 
 int dune_session_step(dune_session_t* session) {
