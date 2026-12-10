@@ -57,6 +57,9 @@ const DEFAULTS := {
 		# and every rule's value (rule key -> bool or int).
 		"rules_preset": "basic",
 		"rules": {},
+		# Factions in play and yours in Play mode, or "Random" (#121).
+		"factions": ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"],
+		"your_faction": "Random",
 	},
 }
 

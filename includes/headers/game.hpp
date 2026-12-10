@@ -152,8 +152,12 @@ class Game {
 		void setTurnOrder();  // Recalculate turn order based on sector positions
 
 	public:
+		// `factions`: the faction of each seat, by name (#121); empty = the
+		// first numPlayers factions in FACTION_NAMES order. Throws
+		// std::invalid_argument for unknown or repeated factions.
 		Game(int numPlayers, unsigned int seed = 42, bool interactive = false,
-		     GameFeatureSettings featureSettings = defaultFeatureSettings());
+		     GameFeatureSettings featureSettings = defaultFeatureSettings(),
+		     std::vector<std::string> factions = {});
 		~Game();
 
 		void initializeGame();

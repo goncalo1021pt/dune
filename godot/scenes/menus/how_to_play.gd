@@ -14,13 +14,13 @@ const GOAL := """[font_size=26]Control three strongholds.[/font_size]
 
 The five strongholds are [color=%s]Arrakeen, Carthag, Sietch Tabr, Habbanya Sietch[/color] and [color=%s]Tuek's Sietch[/color]. A faction that controls three of them at the end of a turn (the Mentat Pause) wins.
 
-The game lasts [b]10 turns[/b]. If nobody has won by then, the [b]Fremen[/b] win if they (or nobody) hold Sietch Tabr and Habbanya Sietch and neither Harkonnen, Atreides nor Emperor hold Tuek's Sietch; otherwise the [color=%s]Spacing Guild[/color] wins (when it's in the game).
+The game lasts [b]10 turns[/b]. If nobody has won by then, the [b]Fremen[/b] win if they (or nobody) hold Sietch Tabr and Habbanya Sietch and neither Harkonnen, Atreides nor Emperor hold Tuek's Sietch; otherwise the [color=%s]Spacing Guild[/color] wins. Without the Guild the Fremen win; without either, whoever holds the most strongholds wins (all of them if tied).
 
 At the start the [color=%s]Bene Gesserit[/color] secretly predict a winner and a turn. If that faction wins on that turn (alone or with an ally), the Bene Gesserit win alone instead.
 
 [b]Alliances.[/b] From turn 2, whenever Shai-Hulud appears in the Spice Blow there is a [b]Nexus[/b]: each faction may break its alliance, then propose one to a faction without an ally, who accepts or declines. An alliance is two factions, and everyone sees it. Allies may not enter a territory where their ally has forces (except the Polar Sink), so they never fight each other, and they [b]win together with 4 strongholds[/b] between them (3 if the rules say so). The Fremen's and the Spacing Guild's allies share their special victories. Some factions also help their ally in battle: Atreides may see one element of the ally's opponent's plan, the Bene Gesserit may Voice that opponent, and Harkonnen may reveal their traitors against it (the ally wins). The Fremen may protect their ally from sandworms and let them revive 3 forces for free; the Emperor may pay for up to 3 extra revivals of their ally's forces and give them spice (once a turn, as bidding starts). At the start of Bidding and of Ship and Move you choose how much of your spice your ally may use; they spend their own first. The Spacing Guild's ally ships at the Guild's half price and may cross-ship from one territory to another.
 
-Six factions take part, each with its own abilities: Atreides, Harkonnen, Fremen, Emperor, Spacing Guild and Bene Gesserit.
+Up to six factions take part, each with its own abilities: Atreides, Harkonnen, Fremen, Emperor, Spacing Guild and Bene Gesserit. Game Setup picks which ones play (any two or more) and yours, or a random one.
 
 [b]Rules.[/b] Game Setup picks the rules: the [b]Basic[/b] game, the [b]Advanced[/b] game (more spice, faction advantages such as Sardaukar, Fedaykin and Bene Gesserit advisors, and special Karama powers), or [b]Custom[/b], where you switch each rule on or off; hover over a rule to read it. The game screen shows which rules are in play.
 
