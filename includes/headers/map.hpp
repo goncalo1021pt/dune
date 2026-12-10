@@ -172,6 +172,8 @@ class GameMap {
 		int countFactionsInTerritory(const std::string& territoryName) const;
 		int countCombatFactionsInTerritory(const std::string& territoryName) const;
 		bool canAddFactionToTerritory(const std::string& territoryName, int factionIndex) const;
+		// A stronghold (city) already holding two other factions' forces.
+		bool strongholdFull(const std::string& territoryName, int factionIndex) const;
 
 		// Alliances (#73). setAlliance(a, b) allies a and b (each leaves any
 		// other alliance); breakAlliance(a) ends a's alliance. allyOf() is -1

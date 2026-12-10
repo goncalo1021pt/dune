@@ -103,6 +103,6 @@ class Player {
 		const std::vector<Leader>& getAliveLeaders() const;
 		std::vector<Leader>& getAliveLeadersMutable();
 		const std::vector<Leader>& getDeadLeaders() const;
-		void markLeaderBattled(size_t aliveLeaderIndex);
+		void markLeaderBattled(size_t aliveLeaderIndex, const std::string& territory = "");
 		void resetLeaderBattleStatus();
 };

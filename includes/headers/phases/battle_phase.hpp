@@ -44,6 +44,8 @@ class BattlePhase : public Phase {
 
 		// Main battle resolution for a contested territory
 		void resolveBattle(PhaseContext& ctx, int attackerIdx, const std::string& territoryName);
+		// One battle between the aggressor and one defender.
+		void resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderIdx, const std::string& territoryName);
 		void applyBattleOutcome(PhaseContext& ctx, const BattleOutcomeInputs& input);
 		
 		// Get player's battle wheel choice (0 to max units)

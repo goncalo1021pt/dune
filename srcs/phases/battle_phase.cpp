@@ -172,91 +172,94 @@ struct BattleLeaderChoice {
 	int aliveLeaderIndex = -1;
 	std::string leaderName;
 	int leaderPower = 0;
+	bool noLeader = false;   // no leader or Cheap Hero to play: no treachery cards either
 };
 
-BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player,
+// Rulebook: "no leader may fight in more than one territory during the same
+// phase", but leaders that survive may fight again in the same territory.
+bool leaderAvailable(const Leader& leader, const std::string& territory) {
+	return !leader.hasBattled || leader.battleTerritory == territory;
+}
+
+// Whether the player has a leader or Cheap Hero to fight with here. A player
+// without one "must still battle, but they cannot play any Treachery Cards".
+bool canFieldLeader(const Player* player, const std::string& territory) {
+	for (const Leader& l : player->getAliveLeaders()) {
+		if (leaderAvailable(l, territory)) return true;
+	}
+	return hasCheapHeroCard(player);
+}
+
+BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player, const std::string& territory,
 	bool forceCheapHero = false, bool forbidCheapHero = false) {
 	BattleLeaderChoice choice;
 	const auto& leaders = player->getAliveLeaders();
-	const bool cheapHeroAvailable = hasCheapHeroCard(player) && !forbidCheapHero;
-
-	if (leaders.empty() && !cheapHeroAvailable) {
-		return choice;
+	std::vector<int> available;
+	for (int i = 0; i < static_cast<int>(leaders.size()); ++i) {
+		if (leaderAvailable(leaders[i], territory)) available.push_back(i);
 	}
-
-	if (forceCheapHero) {
-		if (!hasCheapHeroCard(player)) {
-			return choice;
-		}
+	const bool cheapHeroAvailable = hasCheapHeroCard(player) && !forbidCheapHero;
+	auto useCheapHero = [&]() {
 		choice.valid = true;
 		choice.usedCheapHero = true;
 		choice.leaderName = "Cheap Hero";
 		choice.leaderPower = 0;
 		return choice;
+	};
+	auto useLeader = [&](int i) {
+		choice.valid = true;
+		choice.aliveLeaderIndex = i;
+		choice.leaderName = leaders[i].name;
+		choice.leaderPower = leaders[i].power;
+		return choice;
+	};
+
+	if (forceCheapHero) {
+		return hasCheapHeroCard(player) ? useCheapHero() : choice;
+	}
+	if (available.empty() && !cheapHeroAvailable) {
+		if (forbidCheapHero && hasCheapHeroCard(player)) return choice;
+		// No leader and no Cheap Hero: fight without one (#120).
+		choice.valid = true;
+		choice.noLeader = true;
+		return choice;
 	}
 
 	if (!ctx.adapterFor(player->getFactionIndex())) {
-		if (!leaders.empty()) {
-			int bestIdx = 0;
-			int bestPower = -1;
-			for (int i = 0; i < static_cast<int>(leaders.size()); ++i) {
-				if (leaders[i].power > bestPower) {
-					bestPower = leaders[i].power;
-					bestIdx = i;
-				}
-			}
-			choice.valid = true;
-			choice.aliveLeaderIndex = bestIdx;
-			choice.leaderName = leaders[bestIdx].name;
-			choice.leaderPower = leaders[bestIdx].power;
-		} else {
-			choice.valid = true;
-			choice.usedCheapHero = true;
-			choice.leaderName = "Cheap Hero";
-			choice.leaderPower = 0;
+		if (available.empty()) return useCheapHero();
+		int best = available[0];
+		for (int i : available) {
+			if (leaders[i].power > leaders[best].power) best = i;
 		}
-		return choice;
+		return useLeader(best);
 	}
 
-	if (ctx.adapterFor(player->getFactionIndex())) {
-		std::vector<std::string> options;
-		for (const auto& l : leaders) {
-			options.push_back(l.name + " (power:" + std::to_string(l.power) + ")");
-		}
-		if (cheapHeroAvailable) {
-			options.push_back("Cheap Hero (power:0)");
-		}
+	std::vector<std::string> options;
+	for (int i : available) {
+		options.push_back(leaders[i].name + " (power:" + std::to_string(leaders[i].power) + ")");
+	}
+	if (cheapHeroAvailable) {
+		options.push_back("Cheap Hero (power:0)");
+	}
 
-		DecisionRequest req;
-		req.kind = "select";
-		req.actor_index = player->getFactionIndex();
-		req.topic = "battle.leader";
-		req.prompt = player->getFactionName() + ", select leader for battle:";
-		req.options = options;
-		req.allow_none = false;
-		auto resp = ctx.adapter->requestDecision(req);
-		if (!resp || !resp->valid || resp->payload_json.empty()) {
-			return choice;
-		}
-
-		// The response is the option string; match it back to a leader.
-		for (int i = 0; i < static_cast<int>(leaders.size()); ++i) {
-			const std::string optStr = leaders[i].name + " (power:" + std::to_string(leaders[i].power) + ")";
-			if (resp->payload_json == optStr) {
-				choice.valid = true;
-				choice.aliveLeaderIndex = i;
-				choice.leaderName = leaders[i].name;
-				choice.leaderPower = leaders[i].power;
-				return choice;
-			}
-		}
-		if (cheapHeroAvailable && resp->payload_json == "Cheap Hero (power:0)") {
-			choice.valid = true;
-			choice.usedCheapHero = true;
-			choice.leaderName = "Cheap Hero";
-			choice.leaderPower = 0;
-		}
+	DecisionRequest req;
+	req.kind = "select";
+	req.actor_index = player->getFactionIndex();
+	req.topic = "battle.leader";
+	req.prompt = player->getFactionName() + ", select leader for battle:";
+	req.options = options;
+	req.allow_none = false;
+	auto resp = ctx.adapter->requestDecision(req);
+	if (!resp || !resp->valid || resp->payload_json.empty()) {
 		return choice;
+	}
+	for (int i : available) {
+		if (resp->payload_json == leaders[i].name + " (power:" + std::to_string(leaders[i].power) + ")") {
+			return useLeader(i);
+		}
+	}
+	if (cheapHeroAvailable && resp->payload_json == "Cheap Hero (power:0)") {
+		return useCheapHero();
 	}
 	return choice;
 }
@@ -628,7 +631,10 @@ AtreidesPeekState prepareAtreidesPeekForBattle(PhaseContext& ctx, int attackerId
 bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& peek,
 	Player* opponent,
 	LockedBattleElement& locked,
-	BeneVoiceState& voice) {
+	BeneVoiceState& voice,
+	const std::string& territory) {
+	// Without a leader or Cheap Hero the opponent plays no cards.
+	const bool playsCards = canFieldLeader(opponent, territory);
 	if (!peek.active) {
 		return true;
 	}
@@ -645,7 +651,7 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 		case BattleElementToPeek::LEADER: {
 			const bool voiceApplies = voice.active && peek.opponentIdx == voice.targetIdx &&
 				voice.target == BeneVoiceTarget::CHEAP_HERO;
-			BattleLeaderChoice choice = selectBattleLeaderChoice(ctx, opponent,
+			BattleLeaderChoice choice = selectBattleLeaderChoice(ctx, opponent, territory,
 				voiceApplies && voice.demandPlay,
 				voiceApplies && !voice.demandPlay);
 			if (!choice.valid) {
@@ -654,16 +660,18 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 			locked.leaderChoice = choice;
 			locked.hasLeader = true;
 			if (!choice.usedCheapHero && choice.aliveLeaderIndex >= 0) {
-				opponent->markLeaderBattled(static_cast<size_t>(choice.aliveLeaderIndex));
+				opponent->markLeaderBattled(static_cast<size_t>(choice.aliveLeaderIndex), territory);
 			}
 			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
-				"Atreides foresee " + opponent->getFactionName() + "'s leader: " + choice.leaderName +
-					" (" + std::to_string(choice.leaderPower) + ")",
+				"Atreides foresee " + opponent->getFactionName() + "'s leader: " +
+					(choice.noLeader ? std::string("none")
+						: choice.leaderName + " (" + std::to_string(choice.leaderPower) + ")"),
 				peek.knownBy(), "Atreides");
 			break;
 		}
 		case BattleElementToPeek::WEAPON: {
-			std::vector<std::string> offenseChoices = collectBattleCards(opponent, true);
+			std::vector<std::string> offenseChoices;
+			if (playsCards) offenseChoices = collectBattleCards(opponent, true);
 			if (voice.active && peek.opponentIdx == voice.targetIdx) {
 				bool constraintApplied = false;
 				offenseChoices = applyVoiceConstraintToSlot(offenseChoices, voice, true, constraintApplied);
@@ -681,7 +689,8 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 			break;
 		}
 		case BattleElementToPeek::DEFENSE: {
-			std::vector<std::string> defenseChoices = collectBattleCards(opponent, false);
+			std::vector<std::string> defenseChoices;
+			if (playsCards) defenseChoices = collectBattleCards(opponent, false);
 			if (voice.active && peek.opponentIdx == voice.targetIdx) {
 				bool constraintApplied = false;
 				defenseChoices = applyVoiceConstraintToSlot(defenseChoices, voice, false, constraintApplied);
@@ -837,43 +846,48 @@ void BattlePhase::execute(PhaseContext& ctx) {
 	}
 }
 
+// Rulebook: "If three or more players are in the same territory, the
+// aggressor picks who they will battle first, second, etc. for as long as
+// they survive." The AI fights the weakest first (#120).
 void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::string& territoryName) {
 	auto view = ctx.getBattleView();
 	Player* attacker = view.players[attackerIdx];
-	
-	// Find all defenders in this territory
-	std::vector<int> defenderIndices;
-	for (size_t i = 0; i < view.players.size(); ++i) {
-		if (i != (size_t)attackerIdx && static_cast<int>(i) != view.map.allyOf(attackerIdx)) {
-			if (canBattle(view.map, territoryName, attackerIdx, static_cast<int>(i), ctx.stormSector)) {
-				defenderIndices.push_back(i);
+	// Each battle removes the loser's forces, so this ends; the cap is a guard.
+	for (size_t round = 0; round < view.players.size(); ++round) {
+		std::vector<int> defenders;
+		std::vector<std::string> names;
+		int weakest = 0;
+		for (size_t i = 0; i < view.players.size(); ++i) {
+			const int d = static_cast<int>(i);
+			if (d == attackerIdx || d == view.map.allyOf(attackerIdx)) continue;
+			if (!canBattle(view.map, territoryName, attackerIdx, d, ctx.stormSector)) continue;
+			if (!defenders.empty() && view.map.getCombatUnitsInTerritory(territoryName, d) <
+					view.map.getCombatUnitsInTerritory(territoryName, defenders[weakest])) {
+				weakest = static_cast<int>(defenders.size());
 			}
+			defenders.push_back(d);
+			names.push_back(view.players[i]->getFactionName());
 		}
-	}
-
-	if (defenderIndices.empty()) return; // No defenders
-
-	if (ctx.logger) {
-		std::string defendersStr;
-		for (size_t i = 0; i < defenderIndices.size(); ++i) {
-			defendersStr += view.players[defenderIndices[i]]->getFactionName();
-			if (i < defenderIndices.size() - 1) defendersStr += ", ";
+		if (defenders.empty()) return;
+		int pick = 0;
+		if (defenders.size() > 1) {
+			pick = ctx.askChoice(attackerIdx, "battle.opponent",
+				attacker->getFactionName() + ", who do you battle first in " + territoryName + "?",
+				names, weakest, {{"territory", territoryName}});
 		}
-		ctx.logger->logDebug("=== Battle in " + territoryName + " ===");
-		ctx.logger->logDebug(attacker->getFactionName() + " (attacker) vs " + defendersStr);
+		if (pick < 0) pick = 0;
+		resolveDuel(ctx, attackerIdx, defenders[static_cast<size_t>(pick)], territoryName);
 	}
+}
 
-	// Attacker must have either a real leader or a Cheap Hero.
-	if (attacker->getAliveLeaders().empty() && !hasCheapHeroCard(attacker)) {
-		if (ctx.logger) {
-			ctx.logger->logDebug(attacker->getFactionName() + " has no leader and no Cheap Hero. Battle cannot occur.");
-		}
-		return;
-	}
-
-	// For now, pick first defender (in multi-defender scenarios, could be more complex)
-	int defenderIdx = defenderIndices[0];
+void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderIdx, const std::string& territoryName) {
+	auto view = ctx.getBattleView();
+	Player* attacker = view.players[attackerIdx];
 	Player* defender = view.players[defenderIdx];
+	if (ctx.logger) {
+		ctx.logger->logDebug("=== Battle in " + territoryName + " ===");
+		ctx.logger->logDebug(attacker->getFactionName() + " (attacker) vs " + defender->getFactionName());
+	}
 
 	// The battle screen (#56) reads these details; the message is for the log.
 	if (ctx.logger) {
@@ -913,7 +927,7 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 		Player* opponent = view.players[atreidesPeek.opponentIdx];
 		const int opponentEliteStrength =
 			(atreidesPeek.opponentIdx == attackerIdx) ? attackerEliteStrength : defenderEliteStrength;
-		if (!lockOpponentElementForAtreides(ctx, atreidesPeek, opponent, lockedElement, beneVoice)) {
+		if (!lockOpponentElementForAtreides(ctx, atreidesPeek, opponent, lockedElement, beneVoice, territoryName)) {
 			return;
 		}
 		if (lockedElement.active && lockedElement.element == BattleElementToPeek::DIAL) {
@@ -926,71 +940,6 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 					countOf(lockedElement.dialValue, "force", "forces"),
 				atreidesPeek.knownBy(), "Atreides");
 		}
-	}
-
-	const auto& defenderLeaders = defender->getAliveLeaders();
-
-	if (defenderLeaders.empty() && !hasCheapHeroCard(defender)) {
-		if (ctx.logger) {
-			ctx.logger->logDebug(defender->getFactionName() + " has no alive leaders. "
-		          + attacker->getFactionName() + " wins by default.");
-		}
-
-		BattleLeaderChoice attackerChoice = selectBattleLeaderChoice(ctx, attacker);
-		if (!attackerChoice.valid) return;
-
-		// Mark attacker leader as battled and snapshot for this battle.
-		if (!attackerChoice.usedCheapHero && attackerChoice.aliveLeaderIndex >= 0) {
-			attacker->markLeaderBattled(static_cast<size_t>(attackerChoice.aliveLeaderIndex));
-		}
-		int attackerLeaderPower = attackerChoice.leaderPower;
-
-		// Attacker survives with remaining strength after dialing.
-		int attackerUnits = view.map.getCombatUnitsInTerritory(territoryName, attackerIdx);
-		int wheelValue = getBattleWheelChoice(ctx, attackerIdx, attackerUnits, territoryName, attackerEliteStrength);
-		auto [normalUnits, eliteUnits] = view.map.getCombatUnitBreakdown(territoryName, attackerIdx);
-		int unitStrength = calculateUnitStrength(wheelValue, normalUnits, eliteUnits, attackerEliteStrength);
-
-		if (ctx.logger) {
-			ctx.logger->logDebug(attacker->getFactionName() + " battle value: " + std::to_string(unitStrength)
-				+ " (units: " + std::to_string(wheelValue) + " committed from " + std::to_string(normalUnits)
-				+ "N+" + std::to_string(eliteUnits) + "E) + " + std::to_string(attackerLeaderPower)
-				+ " (leader) = " + std::to_string(unitStrength + attackerLeaderPower));
-		}
-
-		auto [aN, aE] = view.map.getCombatUnitBreakdown(territoryName, attackerIdx);
-		int totalAttackerStrength = calculateUnitStrength(attackerUnits, normalUnits, eliteUnits, attackerEliteStrength);
-		int attackerRemainingStrength = std::max(0, totalAttackerStrength - unitStrength);
-		auto [aNKilled, aEKilled] = askCasualtyDistribution(ctx, attackerIdx, attackerRemainingStrength, aN, aE, attackerEliteStrength);
-		
-		// Attacker loses dialed strength worth of units, defender loses all units
-		killForces(ctx, view.map, territoryName, attackerIdx, aNKilled, aEKilled);
-		
-		// Get defender's breakdown for full removal
-		auto [defN, defE] = view.map.getCombatUnitBreakdown(territoryName, defenderIdx);
-		killForces(ctx, view.map, territoryName, defenderIdx, defN, defE);
-		
-		if (ctx.logger) {
-			Event e(EventType::BATTLE_RESOLVED,
-				attacker->getFactionName() + " wins in " + territoryName,
-				ctx.turnNumber, "BATTLE");
-			e.playerFaction = attacker->getFactionName();
-			e.territory = territoryName;
-			e.details = {
-				{"outcome", "no_defender_leader"},
-				{"winner", attacker->getFactionName()},
-				{"loser", defender->getFactionName()},
-			};
-			ctx.logger->logEvent(e);
-		}
-
-		if (attackerChoice.usedCheapHero) {
-			attacker->removeTreacheryCard("Cheap Hero");
-			if (ctx.logger) {
-				ctx.logger->logDebug(attacker->getFactionName() + " discards \"Cheap Hero\" after battle.");
-			}
-		}
-		return;
 	}
 
 	BattleLeaderChoice defenderChoice;
@@ -1023,78 +972,85 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 				forceCheapHero = beneVoice.demandPlay;
 				forbidCheapHero = !beneVoice.demandPlay;
 			}
-			outChoice = selectBattleLeaderChoice(ctx, player, forceCheapHero, forbidCheapHero);
+			outChoice = selectBattleLeaderChoice(ctx, player, territoryName, forceCheapHero, forbidCheapHero);
 			if (!outChoice.valid && forceCheapHero) {
 				// Cannot comply with "play cheap hero" -> may do as they wish.
-				outChoice = selectBattleLeaderChoice(ctx, player);
+				outChoice = selectBattleLeaderChoice(ctx, player, territoryName);
 			}
 			if (!outChoice.valid) return false;
 			if (!outChoice.usedCheapHero && outChoice.aliveLeaderIndex >= 0) {
-				player->markLeaderBattled(static_cast<size_t>(outChoice.aliveLeaderIndex));
+				player->markLeaderBattled(static_cast<size_t>(outChoice.aliveLeaderIndex), territoryName);
 			}
 		}
 		outLeaderPower = outChoice.leaderPower;
 
-		if (thisIsLockedOpponent && lockedElement.hasWeapon) {
-			outWeapon = lockedElement.weapon;
-			if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
-				isWorthlessCard(outWeapon)) {
-				beneVoice.worthlessSatisfied = true;
-			}
+		// Without a leader or Cheap Hero: no treachery cards (rulebook).
+		if (outChoice.noLeader) {
+			outWeapon.clear();
+			outDefense.clear();
 		} else {
-			std::vector<std::string> offenseChoices = collectBattleCards(player, true);
-			if (thisIsLockedOpponent && lockedElement.hasDefense) {
-				removeOneCardInstance(offenseChoices, lockedElement.defense);
-			}
-			bool offenseAllowNone = true;
-			if (thisIsVoiceTarget) {
-				bool constraintApplied = false;
-				offenseChoices = applyVoiceConstraintToSlot(offenseChoices, beneVoice, true, constraintApplied);
-				if (constraintApplied && beneVoice.demandPlay) {
-					offenseAllowNone = false;
-				}
-			}
-			outWeapon = selectBattleCard(ctx, player, offenseChoices, "offense", offenseAllowNone);
-			if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
-				isWorthlessCard(outWeapon)) {
-				beneVoice.worthlessSatisfied = true;
-			}
-		}
 
-		if (thisIsLockedOpponent && lockedElement.hasDefense) {
-			outDefense = lockedElement.defense;
-			if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
-				isWorthlessCard(outDefense)) {
-				beneVoice.worthlessSatisfied = true;
-			}
-		} else {
-			std::vector<std::string> defenseChoices = collectBattleCards(player, false);
-			removeOneCardInstance(defenseChoices, outWeapon);
-			bool defenseAllowNone = true;
-			if (thisIsVoiceTarget) {
-				bool constraintApplied = false;
-				defenseChoices = applyVoiceConstraintToSlot(defenseChoices, beneVoice, false, constraintApplied);
-				if (constraintApplied && beneVoice.demandPlay) {
-					defenseAllowNone = false;
+			if (thisIsLockedOpponent && lockedElement.hasWeapon) {
+				outWeapon = lockedElement.weapon;
+				if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
+					isWorthlessCard(outWeapon)) {
+					beneVoice.worthlessSatisfied = true;
 				}
-
-				// Worthless command may be satisfied by either slot; if not yet satisfied and possible here, force it.
-				if (beneVoice.target == BeneVoiceTarget::WORTHLESS && beneVoice.demandPlay &&
-					!beneVoice.worthlessSatisfied) {
-					std::vector<std::string> worthlessOnly;
-					for (const std::string& c : defenseChoices) {
-						if (isWorthlessCard(c)) worthlessOnly.push_back(c);
+			} else {
+				std::vector<std::string> offenseChoices = collectBattleCards(player, true);
+				if (thisIsLockedOpponent && lockedElement.hasDefense) {
+					removeOneCardInstance(offenseChoices, lockedElement.defense);
+				}
+				bool offenseAllowNone = true;
+				if (thisIsVoiceTarget) {
+					bool constraintApplied = false;
+					offenseChoices = applyVoiceConstraintToSlot(offenseChoices, beneVoice, true, constraintApplied);
+					if (constraintApplied && beneVoice.demandPlay) {
+						offenseAllowNone = false;
 					}
-					if (!worthlessOnly.empty()) {
-						defenseChoices = worthlessOnly;
+				}
+				outWeapon = selectBattleCard(ctx, player, offenseChoices, "offense", offenseAllowNone);
+				if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
+					isWorthlessCard(outWeapon)) {
+					beneVoice.worthlessSatisfied = true;
+				}
+			}
+
+			if (thisIsLockedOpponent && lockedElement.hasDefense) {
+				outDefense = lockedElement.defense;
+				if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
+					isWorthlessCard(outDefense)) {
+					beneVoice.worthlessSatisfied = true;
+				}
+			} else {
+				std::vector<std::string> defenseChoices = collectBattleCards(player, false);
+				removeOneCardInstance(defenseChoices, outWeapon);
+				bool defenseAllowNone = true;
+				if (thisIsVoiceTarget) {
+					bool constraintApplied = false;
+					defenseChoices = applyVoiceConstraintToSlot(defenseChoices, beneVoice, false, constraintApplied);
+					if (constraintApplied && beneVoice.demandPlay) {
 						defenseAllowNone = false;
 					}
+
+					// Worthless command may be satisfied by either slot; if not yet satisfied and possible here, force it.
+					if (beneVoice.target == BeneVoiceTarget::WORTHLESS && beneVoice.demandPlay &&
+						!beneVoice.worthlessSatisfied) {
+						std::vector<std::string> worthlessOnly;
+						for (const std::string& c : defenseChoices) {
+							if (isWorthlessCard(c)) worthlessOnly.push_back(c);
+						}
+						if (!worthlessOnly.empty()) {
+							defenseChoices = worthlessOnly;
+							defenseAllowNone = false;
+						}
+					}
 				}
-			}
-			outDefense = selectBattleCard(ctx, player, defenseChoices, "defense", defenseAllowNone);
-			if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
-				isWorthlessCard(outDefense)) {
-				beneVoice.worthlessSatisfied = true;
+				outDefense = selectBattleCard(ctx, player, defenseChoices, "defense", defenseAllowNone);
+				if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
+					isWorthlessCard(outDefense)) {
+					beneVoice.worthlessSatisfied = true;
+				}
 			}
 		}
 
@@ -1163,8 +1119,8 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 		};
 		auto planText = [&](const std::string& faction, const BattleLeaderChoice& leader,
 				const std::string& weapon, const std::string& defense, int dial) {
-			std::string t = faction + ": " + leader.leaderName;
-			if (!leader.usedCheapHero) t += " (" + std::to_string(leader.leaderPower) + ")";
+			std::string t = faction + ": " + (leader.noLeader ? std::string("no leader") : leader.leaderName);
+			if (!leader.usedCheapHero && !leader.noLeader) t += " (" + std::to_string(leader.leaderPower) + ")";
 			t += ", " + (weapon.empty() ? std::string("no weapon") : weapon);
 			t += ", " + (defense.empty() ? std::string("no defense") : defense);
 			return t + ", dial " + std::to_string(dial);

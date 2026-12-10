@@ -270,9 +270,10 @@ std::vector<Leader>& Player::getAliveLeadersMutable() {
 	return aliveLeaders;
 }
 
-void Player::markLeaderBattled(size_t aliveLeaderIndex) {
+void Player::markLeaderBattled(size_t aliveLeaderIndex, const std::string& territory) {
 	if (aliveLeaderIndex < aliveLeaders.size()) {
 		aliveLeaders[aliveLeaderIndex].hasBattled = true;
+		aliveLeaders[aliveLeaderIndex].battleTerritory = territory;
 	}
 }
 
@@ -283,5 +284,6 @@ const std::vector<Leader>& Player::getDeadLeaders() const {
 void Player::resetLeaderBattleStatus() {
 	for (auto& leader : aliveLeaders) {
 		leader.hasBattled = false;
+		leader.battleTerritory.clear();
 	}
 }

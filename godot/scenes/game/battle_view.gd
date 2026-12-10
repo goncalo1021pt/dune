@@ -266,7 +266,10 @@ func _fill_side(box: VBoxContainer, faction: String, own: bool) -> void:
 	# Leader
 	if plan.has("leader"):
 		var ln := str(plan.leader)
-		if ln == "Cheap Hero":
+		if ln.is_empty():
+			# No leader or Cheap Hero left: they fight without one, and without cards.
+			slots.add_child(CardArt.blank_tile("No leader", SLOT_LEADER))
+		elif ln == "Cheap Hero":
 			slots.add_child(CardArt.card_tile("Cheap Hero", _skin, SLOT_CARD))
 		else:
 			slots.add_child(CardArt.leader_tile(ln, int(plan.get("leader_power", 0)), _skin, SLOT_LEADER,
@@ -490,8 +493,6 @@ func _fill_result() -> void:
 			lines.append("Both leaders were traitors: both sides lose everything.")
 		"lasgun_shield":
 			lines.append("A Lasgun met a Shield: the explosion destroys every force, leader and spice in %s." % str(battle.get("territory", "")))
-		"no_defender_leader":
-			lines.append("%s had no leader to fight with and loses every force there." % defender())
 	for l in lines:
 		var lab := _label(l, 18, TEXT, true)
 		lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
