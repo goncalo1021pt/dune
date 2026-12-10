@@ -76,6 +76,28 @@ int PhaseContext::askNumber(int playerIndex, const std::string& topic, const std
 	return std::clamp(n, min, max);
 }
 
+int PhaseContext::askChoice(int playerIndex, const std::string& topic, const std::string& prompt,
+	const std::vector<std::string>& options, int aiIndex, const std::map<std::string, std::string>& context) const {
+	if (options.empty()) return -1;
+	const int last = static_cast<int>(options.size()) - 1;
+	IInteractionAdapter* a = adapterFor(playerIndex);
+	if (!a) return std::clamp(aiIndex, 0, last);
+	DecisionRequest req;
+	req.kind = "select";
+	req.actor_index = playerIndex;
+	req.topic = topic;
+	req.prompt = prompt;
+	req.options = options;
+	req.context = context;
+	auto resp = a->requestDecision(req);
+	if (resp && resp->valid) {
+		for (int i = 0; i <= last; ++i) {
+			if (options[i] == resp->payload_json) return i;
+		}
+	}
+	return std::clamp(aiIndex, 0, last);
+}
+
 int PhaseContext::playerOf(const std::string& factionName) const {
 	for (int i = 0; i < playerCount; ++i) {
 		if (players[i] && players[i]->getFactionName() == factionName) return i;

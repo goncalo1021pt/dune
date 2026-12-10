@@ -33,6 +33,9 @@ class Player {
 
 		std::vector<Leader> aliveLeaders;
 		std::vector<Leader> deadLeaders;
+		// Leader revival (#118): opens when none of the player's own leaders
+		// is left to fight, and stays open until every dead leader is back.
+		bool leaderRevivalOpen = false;
 
 		std::vector<std::string> treacheryCards;
 
@@ -95,6 +98,8 @@ class Player {
 		void addLeader(const Leader& leader);
 		void killLeader(size_t aliveIndex);
 		void reviveLeader(size_t deadIndex);
+		// Whether the Revival phase may revive one of this player's leaders.
+		bool canReviveLeader();
 		const std::vector<Leader>& getAliveLeaders() const;
 		std::vector<Leader>& getAliveLeadersMutable();
 		const std::vector<Leader>& getDeadLeaders() const;

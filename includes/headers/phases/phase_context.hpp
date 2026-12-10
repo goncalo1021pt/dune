@@ -124,6 +124,11 @@ struct PhaseContext {
 	int askNumber(int playerIndex, const std::string& topic, const std::string& prompt,
 		int min, int max, int aiAnswer, const std::map<std::string, std::string>& context = {}) const;
 
+	// Returns the index of the chosen option (an AI seat answers `aiIndex`).
+	int askChoice(int playerIndex, const std::string& topic, const std::string& prompt,
+		const std::vector<std::string>& options, int aiIndex,
+		const std::map<std::string, std::string>& context = {}) const;
+
 	// Index of the player of this faction, or -1 if it isn't in the game.
 	int playerOf(const std::string& factionName) const;
 
