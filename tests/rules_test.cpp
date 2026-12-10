@@ -64,7 +64,11 @@ TEST_CASE("JSON round trip, and bad input is refused") {
 	CHECK_THROWS_AS(Rules::fromJson("{\"alliance_strongholds\": 5}"), std::invalid_argument);
 	CHECK_THROWS_AS(Rules::fromJson("[]"), std::invalid_argument);
 	// A rule that isn't implemented yet can't be switched on.
-	CHECK_FALSE(Rules::fromJson("{\"advanced_combat\": true}").advancedCombat);
+	for (const json& r : json::parse(Rules::catalogJson())["rules"]) {
+		if (r["implemented"] || r["type"] != "bool") continue;
+		const GameFeatureSettings on = Rules::fromJson("{\"" + r["key"].get<std::string>() + "\": true}");
+		CHECK(Rules::toJson(on) == Rules::toJson(GameFeatureSettings()));
+	}
 }
 
 TEST_CASE("Increased Spice Flow: the cities pay only with the rule on") {

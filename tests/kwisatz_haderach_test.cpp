@@ -120,7 +120,8 @@ TEST_CASE("AI games: it only appears with its rule, secretly wakes, adds 2 and s
 						if (detail(e, "outcome") == "traitor") CHECK(detail(e, "traitor") != detail(plans, s + "_leader"));
 						if (detail(e, "outcome") == "normal" && detail(e, s + "_leader_killed") != "1" &&
 								!detail(e, s + "_value").empty()) {
-							CHECK(std::stoi(detail(e, s + "_value")) == std::stoi(detail(plans, s + "_dial")) +
+							// Values can have halves with advanced combat (#123).
+							CHECK(std::stod(detail(e, s + "_value")) == std::stod(detail(plans, s + "_dial")) +
 								std::stoi(detail(plans, s + "_leader_power")) + 2);
 							++checkedValues;
 						}

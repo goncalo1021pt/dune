@@ -1,6 +1,7 @@
 #pragma once
 
 #include "phase.hpp"
+#include <map>
 #include <map.hpp>
 #include <leader.hpp>
 
@@ -38,6 +39,10 @@ class BattlePhase : public Phase {
 			// For the BATTLE_RESOLVED details.
 			int attackerValue = 0;
 			int defenderValue = 0;
+			// Advanced combat (#123): forces each side committed (the winner
+			// loses exactly these).
+			int attackerCommitted = 0;
+			int defenderCommitted = 0;
 			bool attackerLeaderKilled = false;
 			bool defenderLeaderKilled = false;
 		};
@@ -52,6 +57,30 @@ class BattlePhase : public Phase {
 		int getBattleWheelChoice(PhaseContext& ctx, int playerIndex, int maxUnits,
 		                         const std::string& territoryName = "", int eliteStrength = 2);
 		
+		// Advanced combat (#123): the spice each player put in their plan this
+		// battle, set by getBattleWheelChoice.
+		std::map<int, int> planSpice;
+		// ... and the strength they dialled, in half points.
+		std::map<int, int> planHalves;
+		// The strength that counts: what was dialled (advanced combat), never
+		// more than the committed forces are worth.
+		int dialedHalves(const PhaseContext& ctx, int playerIdx, int units, int normalAvailable,
+		                 int eliteAvailable, int eliteStrength);
+		// Strength of `units` committed forces, in half points: each force
+		// counts fully when supported by 1 spice (always for the Fremen, and
+		// without advanced combat), half otherwise. Elites are committed and
+		// supported first.
+		int strengthHalves(const PhaseContext& ctx, int playerIdx, int units, int normalAvailable,
+		                   int eliteAvailable, int eliteStrength);
+		// The advanced-combat plan: spice to support forces (battle.spice),
+		// then the strength in half points (battle.dial, context half_steps).
+		// Returns the forces committed.
+		int advancedWheelChoice(PhaseContext& ctx, int playerIndex, int maxUnits,
+		                        const std::string& territoryName, int eliteStrength);
+		// Fewest forces whose strength reaches `halves`.
+		int unitsForHalves(const PhaseContext& ctx, int playerIdx, int halves, int normalAvailable,
+		                   int eliteAvailable, int eliteStrength);
+
 		// Calculate actual unit strength (elite units count as 2x)
 		int calculateUnitStrength(int commitUnits, int normalAvailable, int eliteAvailable, int eliteStrength = 2);
 		

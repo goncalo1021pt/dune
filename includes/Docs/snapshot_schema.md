@@ -186,7 +186,7 @@ Harkonnen capturing a leader).
 |---|---|
 | `BATTLE_STARTED` | `attacker`, `defender` (faction names), `attacker_forces`, `defender_forces` (forces in the territory) |
 | `BATTLE_PLANS_REVEALED` | for `attacker_` and `defender_`: `leader` (or `"Cheap Hero"`), `leader_power`, `weapon`, `defense` (`""` = none), `dial` (strength dialled) |
-| `BATTLE_RESOLVED` | `outcome`: `normal`, `tie` (the attacker wins ties), `traitor`, `double_traitor`, `lasgun_shield`. A player with no leader or Cheap Hero still fights, with an empty `*_leader` and no cards. `BATTLE_PLANS_REVEALED` adds `attacker_kwisatz_haderach` / `defender_kwisatz_haderach` = `"1"` when it joins a plan (#94); the `*_value` then includes its +2. `winner`, `loser` except for `double_traitor` / `lasgun_shield`. `normal` / `tie` add `attacker_value`, `defender_value`, `attacker_leader_killed`, `defender_leader_killed`. `traitor` adds `traitor` (the leader) and `reward` (spice) |
+| `BATTLE_RESOLVED` | `outcome`: `normal`, `tie` (the attacker wins ties), `traitor`, `double_traitor`, `lasgun_shield`. With advanced combat (#123) `battle.dial` carries context `half_steps` (`"1"`: the answer is in half points) and `spice`; `BATTLE_PLANS_REVEALED` adds `attacker_spice` / `defender_spice`, and dials and `BATTLE_RESOLVED` values may end in `.5`. A player with no leader or Cheap Hero still fights, with an empty `*_leader` and no cards. `BATTLE_PLANS_REVEALED` adds `attacker_kwisatz_haderach` / `defender_kwisatz_haderach` = `"1"` when it joins a plan (#94); the `*_value` then includes its +2. `winner`, `loser` except for `double_traitor` / `lasgun_shield`. `normal` / `tie` add `attacker_value`, `defender_value`, `attacker_leader_killed`, `defender_leader_killed`. `traitor` adds `traitor` (the leader) and `reward` (spice) |
 
 The visibility tag is the seam the multiplayer server uses to redact events.
 v1 sites all emit `visibility: "public"`; private events will appear in
@@ -259,6 +259,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `nexus.propose` | select | propose an alliance: options are the factions without an ally; `allow_none` = don't |
 | `nexus.accept` | yn | accept a proposed alliance (context `from`) |
 | `battle.opponent` | select | Battle: the aggressor shares a territory (context `territory`) with several opponents and picks whom to fight first (options = faction names) |
+| `battle.spice` | int | Advanced combat (#123), before the dial: spice in the battle plan, 0..min(spice, forces) (context `territory`, `forces`, `spice`). Each spice makes one force count fully, the others count half; paid win or lose, except by a winner whose traitor decided the battle. Not asked of the Fremen |
 | `battle.kwisatz_haderach` | yn | Atreides with the Kwisatz Haderach rule (#94): send it with the chosen leader (context `leader`, `territory`): +2, and that leader can't turn traitor |
 | `revival.leader` | select | Revival: a player with no leader left to fight picks one dead leader to revive for its strength in spice (options = affordable leader names, plus `Kwisatz Haderach` if it was killed, then `Don't revive a leader`; context `spice`) |
 | `ally.free_revival` | yn | Fremen: let the ally (context `ally`) revive up to 3 forces free this turn |
