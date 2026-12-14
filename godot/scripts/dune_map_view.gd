@@ -25,6 +25,8 @@ signal territory_clicked(territory_name: String)
 signal sector_clicked(sector: int)
 ## A right-click on the board: "back to the previous question".
 signal back_requested
+## A right click on a territory (sent before `back_requested`).
+signal territory_right_clicked(territory_name: String)
 
 # preload() so the classes are available during const-init (class_name lookup
 # is resolved later in the compile pass and breaks the constants below).
@@ -85,6 +87,9 @@ func _gui_input(event: InputEvent) -> void:
 		mouse_default_cursor_shape = CURSOR_POINTING_HAND if _hover_is_choice() else CURSOR_ARROW
 		queue_redraw()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		var rt := _skin.territory_at(_view_to_skin(event.position))
+		if not rt.is_empty():
+			territory_right_clicked.emit(rt)
 		back_requested.emit()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if not sector_choices.is_empty():

@@ -78,7 +78,9 @@ func _ready() -> void:
 	_menu_button.pressed.connect(pause.open)
 	map_view.territory_clicked.connect(_on_board_territory)
 	map_view.sector_clicked.connect(_on_board_sector)
-	map_view.back_requested.connect(decision_panel.go_back)
+	map_view.back_requested.connect(_on_board_back)
+	map_view.territory_right_clicked.connect(_on_board_territory_right)
+	fremen_setup.plan_changed.connect(_show_snapshot)
 	highlights = BoardHighlights.new()
 	highlights.name = "Highlights"
 	highlights.map = map_view
@@ -411,6 +413,42 @@ func territory_names() -> Dictionary:
 		out[str(t.get("name", ""))] = true
 	return out
 
+## Puts the snapshot on the board, with the Fremen's starting forces as
+## planned so far while they place them.
+func _show_snapshot() -> void:
+	map_view.set_snapshot(with_fremen_plan(_snapshot))
+
+## The snapshot with the Fremen setup plan added as board stacks (a copy;
+## the snapshot itself is left alone).
+func with_fremen_plan(snapshot: Dictionary) -> Dictionary:
+	if fremen_setup == null or not fremen_setup.is_placing():
+		return snapshot
+	var fremen := -1
+	for p in snapshot.get("players", []):
+		if str(p.get("faction_name", "")) == "Fremen":
+			fremen = int(p.get("faction_index", -1))
+	var plan: Dictionary = fremen_setup.planned_units()
+	if fremen < 0 or plan.is_empty():
+		return snapshot
+	var out: Dictionary = snapshot.duplicate(true)
+	for t in out.get("map", {}).get("territories", []):
+		var name := str(t.get("name", ""))
+		if plan.has(name):
+			var sectors: Array = t.get("sectors", [])
+			var units: Array = t.get("units", [])
+			units.append({"faction_index": fremen, "normal": plan[name].normal, "elite": plan[name].elite,
+				"advisor": false, "sector": int(sectors[0]) if not sectors.is_empty() else -1})
+			t["units"] = units
+	return out
+
+func _on_board_territory_right(territory_name: String) -> void:
+	if fremen_setup.is_placing():
+		fremen_setup.remove_force(territory_name)
+
+func _on_board_back() -> void:
+	if not fremen_setup.is_placing():   # there a right click takes a force off
+		decision_panel.go_back()
+
 func _on_board_territory(territory_name: String) -> void:
 	if fremen_setup.is_placing():
 		fremen_setup.add_force(territory_name)
@@ -530,7 +568,7 @@ func _refresh_snapshot() -> void:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
 	_snapshot = parsed
-	map_view.set_snapshot(_snapshot)
+	_show_snapshot()
 	var game: Dictionary = _snapshot.get("game", {})
 	var names: Array = []
 	for p in _snapshot.get("players", []):

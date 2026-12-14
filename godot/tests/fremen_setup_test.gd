@@ -30,15 +30,36 @@ func _run() -> void:
 	panel.show_decision(first)
 	_check(panel.visible and panel.is_placing(), "the first question opens the placement panel")
 	_check(panel.places == ["Sietch Tabr", "False Wall South", "False Wall West"], "the three sietches")
-	_check(panel.forces["Sietch Tabr"] + panel.forces["False Wall South"] + panel.forces["False Wall West"] == 10,
-		"all 10 forces start placed")
-	panel.add_force("Sietch Tabr")
-	panel.add_force("Sietch Tabr")
-	_check(panel.forces["Sietch Tabr"] == 6, "a board click adds a force (6)")
-	_check(panel.forces["Sietch Tabr"] + panel.forces["False Wall South"] + panel.forces["False Wall West"] == 10,
-		"and takes it from another place")
+	var sum := func(): return panel.forces["Sietch Tabr"] + panel.forces["False Wall South"] + panel.forces["False Wall West"]
+	_check(sum.call() == 0 and panel.planned_units().is_empty(), "the plan starts empty")
+	var changes := [0]
+	panel.plan_changed.connect(func(): changes[0] += 1)
+	panel.add_force("False Wall South")
+	panel.add_force("False Wall South")
+	_check(panel.forces["False Wall South"] == 2, "two left clicks put 2 forces there")
+	_check(panel.planned_units() == {"False Wall South": {"normal": 2, "elite": 0}},
+		"the plan is ready to draw on the board (%s)" % [panel.planned_units()])
+	_check(changes[0] == 2, "each click tells the board (%d)" % changes[0])
+	panel.remove_force("False Wall South")
+	_check(panel.forces["False Wall South"] == 1, "a right click takes one off")
+	panel.remove_force("False Wall South")
+	panel.remove_force("False Wall South")
+	_check(panel.forces["False Wall South"] == 0 and not panel.planned_units().has("False Wall South"),
+		"and the last one leaves the place empty")
+	_check(panel.primary.disabled, "Confirm waits until all 10 are placed")
+	for i in 6:
+		panel.add_force("Sietch Tabr")
+	for i in 4:
+		panel.add_force("False Wall West")
+	panel.add_force("False Wall West")
+	_check(sum.call() == 10 and panel.forces["False Wall West"] == 4, "no more than 10 forces")
+	panel._change_fedaykin("Sietch Tabr", 1)
+	panel.remove_force("False Wall West")
+	panel.add_force("False Wall West")
+	_check(panel.planned_units()["Sietch Tabr"] == {"normal": 5, "elite": 1}, "Fedaykin show as elite")
 	panel.add_force("Arrakeen")
 	_check(not panel.forces.has("Arrakeen"), "other places can't be clicked")
+	_check(not panel.primary.disabled, "Confirm is ready with all 10 placed")
 	panel.press_primary()
 	_check(answers == ["6"], "Confirm answers the first question (%s)" % [answers])
 	_check(not panel.is_placing(), "then the panel is done")

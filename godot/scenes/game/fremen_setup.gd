@@ -6,11 +6,14 @@ extends PanelContainer
 # (setup.fremen_forces, context: territory, remaining, territories, total,
 # fedaykin) and how many of those are Fedaykin (setup.fremen_fedaykin). On the
 # first question this panel shows all three places with -/+ for forces and
-# Fedaykin; the board highlights them and a click adds a force there. Confirm
-# answers the current question, and every later one is answered from the same
-# plan without showing anything.
+# Fedaykin, starting empty. The board highlights them: a left click adds a
+# force there, a right click takes one off, and the plan shows on the board as
+# it changes (`plan_changed`, drawn by game.gd). Confirm answers the current
+# question, and every later one is answered from the same plan without
+# showing anything.
 
 signal submitted(value: String)
+signal plan_changed
 
 const TOPICS := ["setup.fremen_forces", "setup.fremen_fedaykin"]
 const SAND := Color("d6b36a")
@@ -58,31 +61,44 @@ func hide_decision() -> void:
 	if _planned:
 		visible = false
 
+## The default answer (tests): places what is left the way the AI does
+## (4 / 3 / 3, one Fedaykin in each), then confirms.
 func press_primary() -> void:
-	if primary != null and visible:
-		primary.pressed.emit()
-
-## Adds one force to a place (a board click), taking it from the place with
-## the most forces when all are placed.
-func add_force(territory: String) -> void:
-	if not is_placing() or not forces.has(territory):
+	if primary == null or not visible:
 		return
-	if _placed() >= total:
-		var donor := ""
-		for p in places:
-			if p != territory and int(forces[p]) > 0 and (donor.is_empty() or int(forces[p]) > int(forces[donor])):
-				donor = p
-		if donor.is_empty():
-			return
-		_change(donor, -1)
-	_change(territory, 1)
+	if _placed() < total:
+		var split := [4, 3, 3]
+		for i in places.size():
+			forces[places[i]] = split[i] if i < split.size() else 0
+			fedaykin[places[i]] = mini(1, int(forces[places[i]])) if i < fedaykin_total else 0
+		_refresh()
+	primary.pressed.emit()
+
+## Adds one force to a place (a left click on the board); nothing once all
+## are placed.
+func add_force(territory: String) -> void:
+	if is_placing() and forces.has(territory):
+		_change(territory, 1)
+
+## Takes one force off a place (a right click on the board): a plain force
+## first, a Fedaykin when only Fedaykin are left.
+func remove_force(territory: String) -> void:
+	if is_placing() and forces.has(territory):
+		_change(territory, -1)
+
+## The plan as board stacks: territory -> {normal, elite}, places with forces only.
+func planned_units() -> Dictionary:
+	var out := {}
+	for p in places:
+		if int(forces[p]) > 0:
+			out[p] = {"normal": int(forces[p]) - int(fedaykin[p]), "elite": int(fedaykin[p])}
+	return out
 
 func _default_plan() -> void:
-	# What the AI does: 4 / 3 / 3, one Fedaykin in each.
-	var split := [4, 3, 3]
-	for i in places.size():
-		forces[places[i]] = split[i] if i < split.size() else 0
-		fedaykin[places[i]] = mini(1, int(forces[places[i]])) if i < fedaykin_total else 0
+	# Start empty: the player puts every force down.
+	for p in places:
+		forces[p] = 0
+		fedaykin[p] = 0
 
 func _placed() -> int:
 	var n := 0
@@ -116,7 +132,7 @@ func _build() -> void:
 		c.queue_free()
 	_rows.clear()
 	_box.add_child(_label("Place your starting forces", 24, SAND))
-	_box.add_child(_label("Your %d forces start in these sietches. Click a highlighted place on the board to add a force there, or use - and +." % total, 16, TEXT, true))
+	_box.add_child(_label("Your %d forces start in these sietches. Left-click a highlighted sietch on the board to add a force there, right-click to take one off, or use - and +." % total, 16, TEXT, true))
 	for p in places:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
@@ -163,12 +179,14 @@ func _refresh() -> void:
 	_left.text = ". ".join(parts) + ("." if not parts.is_empty() else "")
 	if primary != null:
 		primary.disabled = left > 0
+	plan_changed.emit()
 
 func _confirm() -> void:
 	if _placed() < total:
 		return
 	_planned = true
 	visible = false
+	plan_changed.emit()
 	submitted.emit(str(forces[places[0]]))
 
 func _answer_from_plan(req: Dictionary) -> void:
