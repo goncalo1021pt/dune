@@ -12,6 +12,8 @@ const GROUP_NAMES := {
 	"advanced": "Advanced game",
 	"factions": "Advanced faction advantages",
 	"alliances": "Alliances",
+	"table": "Table rules (variants)",
+	"house": "House rules",
 }
 
 static var _catalog: Dictionary = {}

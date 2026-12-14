@@ -94,7 +94,7 @@ A force is always in one place: reserves, the board, or the Tleilaxu Tanks. Anyt
 
 ### Rules settings (#122)
 
-`GameFeatureSettings` (`settings.hpp`) has one field per rule; the default is the Basic game. `srcs/rules.cpp` is the single list of rules (key, group, name, description, implemented) with the Basic and Advanced presets and JSON in/out (`Rules::toJson` / `fromJson` / `presetName` / `catalogJson`). Game Setup builds its switches from that catalog (`scripts/game/game_rules.gd`) and remembers the choice in `Settings` `game/rules_preset` and `game/rules`. **A new rule** is a field, a catalog line, and code reading `ctx.featureSettings.<field>`; a rule that isn't written yet goes in with `implemented = false` and shows as "soon". The CLI plays the Advanced preset (`testingFeatureSettings`).
+`GameFeatureSettings` (`settings.hpp`) has one field per rule; the default is the Basic game. `srcs/rules.cpp` is the single list of rules (key, group, name, description, implemented) with the Basic and Advanced presets and JSON in/out (`Rules::toJson` / `fromJson` / `presetName` / `catalogJson`). Game Setup builds its switches from that catalog (`scripts/game/game_rules.gd`) and remembers the choice in `Settings` `game/rules_preset` and `game/rules`. **A new rule** is a field, a catalog line, and code reading `ctx.featureSettings.<field>`; a rule that isn't written yet goes in with `implemented = false` and shows as "soon". The CLI plays the Advanced preset (`testingFeatureSettings`). Groups: `advanced` and `factions` make up the Advanced preset; `table` (rulebook variants) and `house` rules (#124) are off in both presets and only switched on in Custom.
 
 ### Factions in play (#121)
 

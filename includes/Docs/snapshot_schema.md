@@ -259,7 +259,9 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `nexus.propose` | select | propose an alliance: options are the factions without an ally; `allow_none` = don't |
 | `nexus.accept` | yn | accept a proposed alliance (context `from`) |
 | `battle.opponent` | select | Battle: the aggressor shares a territory (context `territory`) with several opponents and picks whom to fight first (options = faction names) |
+| `setup.traitor_redraw` | yn | House rule (#124): the Harkonnen drew 2+ of their own leaders as traitors (context `own`); put all 4 back and draw again? |
 | `battle.spice` | int | Advanced combat (#123), before the dial: spice in the battle plan, 0..min(spice, forces) (context `territory`, `forces`, `spice`). Each spice makes one force count fully, the others count half; paid win or lose, except by a winner whose traitor decided the battle. Not asked of the Fremen |
+| `battle.leader` (house rule) | select | With `leaderless_by_choice` (#124) the options end with `No leader (and no cards)` |
 | `battle.kwisatz_haderach` | yn | Atreides with the Kwisatz Haderach rule (#94): send it with the chosen leader (context `leader`, `territory`): +2, and that leader can't turn traitor |
 | `revival.leader` | select | Revival: a player with no leader left to fight picks one dead leader to revive for its strength in spice (options = affordable leader names, plus `Kwisatz Haderach` if it was killed, then `Don't revive a leader`; context `spice`) |
 | `ally.free_revival` | yn | Fremen: let the ally (context `ally`) revive up to 3 forces free this turn |

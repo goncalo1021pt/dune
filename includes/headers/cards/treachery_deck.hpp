@@ -37,7 +37,8 @@ class TreacheryDeck {
 	public:
 		TreacheryDeck(std::mt19937& rng_);
 
-		void initialize();
+		// extraKarama: more Karama cards (house rule, #124).
+		void initialize(int extraKarama = 0);
 		treacheryCard drawCard();
 		int remainingCards() const;
 		int getTotalCards() const;

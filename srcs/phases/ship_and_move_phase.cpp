@@ -197,6 +197,11 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 	if (ctx.logger) {
 		ctx.logger->logDebug("SHIP_AND_MOVE Phase");
 	}
+	heldCityAtStart.assign(ctx.players.size(), false);
+	for (size_t i = 0; i < ctx.players.size(); ++i) {
+		const int p = static_cast<int>(i);
+		heldCityAtStart[i] = ctx.map.isControlled("Arrakeen", p) || ctx.map.isControlled("Carthag", p);
+	}
 
 	// Alliances (#107): allies say how much of their spice the other may ship
 	// with; the Guild's ally ships at the Guild's rate.
@@ -899,7 +904,12 @@ int ShipAndMovePhase::calculateMovementRange(PhaseContext& ctx, int factionIndex
 
 	bool controlsArrakeen = view.map.isControlled("Arrakeen", factionIndex);
 	bool controlsCarthag  = view.map.isControlled("Carthag",  factionIndex);
-	
+	// Rulebook: forces there at the start of your move (shipping in counts).
+	// Table rule (#124): only if they were there as Ship and Move began.
+	if (ctx.featureSettings.ornithoptersBeforeShipping && factionIndex >= 0 &&
+			factionIndex < static_cast<int>(heldCityAtStart.size())) {
+		return heldCityAtStart[static_cast<size_t>(factionIndex)] ? 3 : baseRange;
+	}
 	return (controlsArrakeen || controlsCarthag) ? 3 : baseRange;
 }
 

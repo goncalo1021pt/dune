@@ -70,6 +70,11 @@ void TraitorDeck::reshuffle() {
 	deckIndex = 0;
 }
 
+void TraitorDeck::returnLast(int n) {
+	deckIndex -= std::min(deckIndex, static_cast<size_t>(std::max(0, n)));
+	std::shuffle(deck.begin() + static_cast<long>(deckIndex), deck.end(), rng);
+}
+
 traitorCard TraitorDeck::drawCard() {
 	if (deckIndex >= deck.size()) {
 		reshuffle();

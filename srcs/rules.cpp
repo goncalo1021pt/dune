@@ -66,16 +66,42 @@ const std::vector<BoolRule>& boolRules() {
 		{"bene_gesserit_advisors", "factions", "Bene Gesserit: advisors",
 			"Bene Gesserit forces can be peaceful advisors that share territories without fighting.",
 			&GameFeatureSettings::beneGesseritAdvisors, true},
+
+		// Table rules and house rules (#124): off in both presets.
+		{"battles_in_storm", "table", "Battles in the storm",
+			"Forces in the storm, or split by it within a territory, still battle (rulebook: they don't).",
+			&GameFeatureSettings::battlesInStorm, true},
+		{"contested_strongholds_dont_count", "table", "Contested strongholds don't count",
+			"A stronghold where an enemy also has forces counts for nobody at the Mentat Pause (rulebook: occupying it is enough).",
+			&GameFeatureSettings::contestedStrongholdsDontCount, true},
+		{"ornithopters_before_shipping", "table", "Ornithopters need Arrakeen or Carthag held first",
+			"You move 3 territories only if you already had forces in Arrakeen or Carthag when Ship and Move began (rulebook: shipping in counts).",
+			&GameFeatureSettings::ornithoptersBeforeShipping, true},
+		{"no_guild_special_victory", "table", "No Guild special victory",
+			"The Spacing Guild don't win when nobody has by the end of the last turn; the game goes on as if they weren't in play.",
+			&GameFeatureSettings::noGuildSpecialVictory, true},
+		{"extra_karama", "house", "3 extra Karama cards",
+			"Three more Karama cards are shuffled into the Treachery deck.",
+			&GameFeatureSettings::extraKarama, true},
+		{"harkonnen_traitor_redraw", "house", "Harkonnen traitor redraw",
+			"If 2 or more of the Harkonnen's 4 traitor cards are their own leaders, they may put all 4 back and draw again.",
+			&GameFeatureSettings::harkonnenTraitorRedraw, true},
+		{"leaderless_by_choice", "house", "Fight without a leader",
+			"You may choose to fight without a leader even when you have one (and then play no cards).",
+			&GameFeatureSettings::leaderlessByChoice, true},
 	};
 	return rules;
 }
 
 const char* kAllianceStrongholds = "alliance_strongholds";
 
+// The Advanced game: the rulebook's advanced modules and faction advantages
+// (table and house rules stay off).
 GameFeatureSettings advancedRules() {
 	GameFeatureSettings s;
 	for (const BoolRule& r : boolRules()) {
-		if (r.implemented) s.*(r.flag) = true;
+		const std::string group = r.group;
+		if (r.implemented && (group == "advanced" || group == "factions")) s.*(r.flag) = true;
 	}
 	return s;
 }

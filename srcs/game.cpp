@@ -197,6 +197,22 @@ void Game::dealTraitors(PhaseContext& ctx) {
 		for (int d = 0; d < DRAWN; ++d) drawn.push_back(traitorDeck.drawCard());
 
 		FactionAbility* ability = player->getFactionAbility();
+		if (ability && ability->keepsAllTraitorCards() && featureSettings.harkonnenTraitorRedraw) {
+			// House rule (#124): with 2+ of their own leaders, they may draw again.
+			int own = 0;
+			for (const auto& c : drawn) own += (c.faction == player->getFactionName()) ? 1 : 0;
+			if (own >= 2 && ctx.askYesNo(i, "setup.traitor_redraw",
+					player->getFactionName() + ", " + std::to_string(own) +
+						" of your traitor cards are your own leaders. Put all " + std::to_string(DRAWN) +
+						" back and draw again?",
+					true, {{"own", std::to_string(own)}})) {
+				traitorDeck.returnLast(DRAWN);
+				drawn.clear();
+				for (int d = 0; d < DRAWN; ++d) drawn.push_back(traitorDeck.drawCard());
+				ctx.announce(EventType::FACTION_ABILITY_USED,
+					player->getFactionName() + " draw their traitor cards again", player->getFactionName());
+			}
+		}
 		if (ability && ability->keepsAllTraitorCards()) {
 			std::string names;
 			for (const auto& c : drawn) {
@@ -297,7 +313,7 @@ void Game::initializeGame() {
 	if (eventLogger && featureSettings.advancedDoubleSpiceBlow) {
 		eventLogger->logDebug("[Features] Advanced Double Spice Blow enabled");
 	}
-	treacheryDeck.initialize();
+	treacheryDeck.initialize(featureSettings.extraKarama ? 3 : 0);
 	// Only the leaders of factions in this game can be traitors.
 	std::vector<std::string> factionsInPlay;
 	for (int i = 0; i < playerCount; ++i) {
@@ -596,7 +612,9 @@ void Game::runGame() {
 		// the most strongholds wins, all of them if tied. Looked up by
 		// faction, since any faction can sit in any seat (#121).
 		const int fremen = ctx.playerOf("Fremen");
-		const int guild = ctx.playerOf("Spacing Guild");
+		// Table rule (#124): without the Guild's special victory, play on as if
+		// the Guild weren't in the game.
+		const int guild = featureSettings.noGuildSpecialVictory ? -1 : ctx.playerOf("Spacing Guild");
 		auto announceWin = [&](int winner, const std::string& reason) {
 			gameEnded = true;
 			// The ally wins with them (#73, #107).
@@ -618,7 +636,9 @@ void Game::runGame() {
 		} else if (special(guild)) {
 			announceWin(guild, " because no faction claimed victory before the turn limit!");
 		} else if (fremen >= 0 && guild < 0) {
-			announceWin(fremen, " because no faction claimed victory before the turn limit and the Spacing Guild are not in play!");
+			announceWin(fremen, ctx.playerOf("Spacing Guild") >= 0
+				? " because no faction claimed victory before the turn limit (the Guild's special victory is off)!"
+				: " because no faction claimed victory before the turn limit and the Spacing Guild are not in play!");
 		} else if (fremen < 0 && guild < 0) {
 			std::vector<int> held(static_cast<size_t>(playerCount), 0);
 			int best = 0;
@@ -639,7 +659,9 @@ void Game::runGame() {
 			for (size_t k = 1; k < names.size(); ++k) who += (k + 1 == names.size() ? " and " : ", ") + names[k];
 			gameEnded = true;
 			ctx.announce(EventType::GAME_ENDED,
-				"No faction claimed victory before the turn limit, and neither the Spacing Guild nor the Fremen are in play: " +
+				std::string(ctx.playerOf("Spacing Guild") >= 0
+					? "No faction claimed victory before the turn limit, the Guild's special victory is off and the Fremen are not in play: "
+					: "No faction claimed victory before the turn limit, and neither the Spacing Guild nor the Fremen are in play: ") +
 					who + (names.size() > 1 ? " share the win, each holding " : " wins, holding ") +
 					countOf(best, "stronghold", "strongholds") + "!",
 				names[0], "", {{"winners", winners}});

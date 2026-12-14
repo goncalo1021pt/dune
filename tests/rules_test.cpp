@@ -42,7 +42,9 @@ TEST_CASE("presets: Basic is the default, Advanced turns on every implemented ru
 		CHECK_FALSE(r["description"].get<std::string>().empty());
 		if (r["type"] == "bool") {
 			CHECK(catalog["presets"]["basic"][r["key"].get<std::string>()] == false);
-			CHECK(advanced[r["key"].get<std::string>()] == r["implemented"]);
+			// Advanced = the rulebook's advanced game; table and house rules stay off.
+			const bool rulebookAdvanced = r["group"] == "advanced" || r["group"] == "factions";
+			CHECK(advanced[r["key"].get<std::string>()] == (r["implemented"] && rulebookAdvanced));
 		}
 	}
 	GameFeatureSettings custom = advancedFeatureSettings();

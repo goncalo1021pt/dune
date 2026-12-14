@@ -369,10 +369,19 @@ func _ask_leader() -> void:
 	for opt_v in _req.get("options", []):
 		var opt := str(opt_v)
 		var l := parse_leader_option(opt)
-		var b := _tile_button(CardArt.card_tile("Cheap Hero", _skin, PICK_CARD) if l.name == "Cheap Hero"
-			else CardArt.leader_tile(l.name, l.power, _skin, PICK_LEADER), "%s  (%d)" % [l.name, l.power])
+		# House rule (#124): fighting without a leader is offered as an option.
+		var no_leader := opt.begins_with("No leader")
+		var tile: Control
+		if no_leader:
+			tile = CardArt.blank_tile("No leader", PICK_LEADER)
+		elif l.name == "Cheap Hero":
+			tile = CardArt.card_tile("Cheap Hero", _skin, PICK_CARD)
+		else:
+			tile = CardArt.leader_tile(l.name, l.power, _skin, PICK_LEADER)
+		var b := _tile_button(tile, opt if no_leader else "%s  (%d)" % [l.name, l.power])
 		b.set_meta("option", opt)
-		b.pressed.connect(func(): _answer(opt, {"leader": l.name, "leader_power": l.power}))
+		var remember := {"leader": "", "leader_power": 0} if no_leader else {"leader": l.name, "leader_power": l.power}
+		b.pressed.connect(func(): _answer(opt, remember))
 		row.add_child(b)
 		if primary == null:
 			primary = b

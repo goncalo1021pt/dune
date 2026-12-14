@@ -63,6 +63,17 @@ struct GameFeatureSettings {
 
 	// Alliances.
 	int allianceStrongholds = 4;            // strongholds an alliance needs to win: 4 (rulebook) or 3
+
+	// Table rules: variants of the rulebook people play (#124). Off = rulebook.
+	bool battlesInStorm = false;            // forces in or split by the storm still battle
+	bool contestedStrongholdsDontCount = false;   // a stronghold shared with an enemy counts for nobody
+	bool ornithoptersBeforeShipping = false;      // ornithopters only if you held Arrakeen/Carthag as Ship and Move began
+	bool noGuildSpecialVictory = false;     // the Guild don't win when nobody else has
+
+	// House rules (#124).
+	bool extraKarama = false;               // 3 more Karama cards in the deck
+	bool harkonnenTraitorRedraw = false;    // Harkonnen may redraw traitors when 2+ are their own leaders
+	bool leaderlessByChoice = false;        // you may fight without a leader (and without cards)
 };
 
 // The Basic game.
