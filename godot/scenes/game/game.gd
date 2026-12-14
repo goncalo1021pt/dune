@@ -54,6 +54,8 @@ var last_request: Dictionary = {}
 @onready var traitor_pick = $Layout/MapArea/TraitorPick
 @onready var bidding_view = $Layout/MapArea/Bidding
 @onready var decision_panel = $Layout/Side/Box/Decision
+## The Fremen's starting forces on one screen (built in _ready).
+var fremen_setup: Control = null
 @onready var _turn_label: Label = $Layout/Side/Box/Header/Turn
 @onready var _detail_label: Label = $Layout/Side/Box/Detail
 @onready var _status_label: Label = $Layout/Side/Box/Status
@@ -70,6 +72,9 @@ func on_route(params: Dictionary) -> void:
 	config.merge(params, true)
 
 func _ready() -> void:
+	fremen_setup = load("res://scenes/game/fremen_setup.gd").new()
+	fremen_setup.name = "FremenSetup"
+	decision_panel.add_sibling(fremen_setup)
 	_menu_button.pressed.connect(pause.open)
 	map_view.territory_clicked.connect(_on_board_territory)
 	map_view.sector_clicked.connect(_on_board_sector)
@@ -139,6 +144,8 @@ func asking() -> Control:
 		return battle_view
 	if traitor_pick.visible:
 		return traitor_pick
+	if fremen_setup != null and fremen_setup.visible:
+		return fremen_setup
 	if bidding_view.visible:
 		return bidding_view
 	if decision_panel.visible:
@@ -289,14 +296,19 @@ func _run_interactive() -> void:
 			panel = traitor_pick
 		elif bidding_view.handles(req):
 			panel = bidding_view
+		elif fremen_setup.handles(req):
+			panel = fremen_setup
 		panel.show_decision(req)
 		if panel == decision_panel:
 			offer_on_board(req)
+		elif panel == fremen_setup and fremen_setup.is_placing():
+			map_view.set_choices(fremen_setup.places)
 		var value: String = await panel.submitted
 		map_view.clear_choices()
 		if _stop_requested or _session == null:
 			return
 		decision_panel.hide_decision()
+		fremen_setup.hide_decision()
 		decisions_made += 1
 		rc = _session.submit_decision(JSON.stringify({"value": value, "correlation_id": req.get("correlation_id", 0)}))
 		await get_tree().process_frame   # also where pausing holds the loop
@@ -400,6 +412,9 @@ func territory_names() -> Dictionary:
 	return out
 
 func _on_board_territory(territory_name: String) -> void:
+	if fremen_setup.is_placing():
+		fremen_setup.add_force(territory_name)
+		return
 	if map_view.choices.has(territory_name):
 		decision_panel.submit(territory_name)
 
