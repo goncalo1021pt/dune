@@ -23,6 +23,9 @@ int findFremenPlayerIndex(PhaseContext& ctx) {
 	return -1;
 }
 
+// An extra sandworm (Fremen advanced advantage): the Fremen send it to any
+// sand territory. The AI picks the one with the most enemy forces (not
+// theirs or their ally's), then the most spice.
 std::string chooseFremenWormDestination(PhaseContext& ctx) {
 	const std::vector<std::string> options = SpiceBlowPhase::getDesertTerritories(ctx.map);
 	if (options.empty()) {
@@ -35,42 +38,82 @@ std::string chooseFremenWormDestination(PhaseContext& ctx) {
 		return "";
 	}
 
-	if (ctx.adapterFor(fremenIndex)) {
+	if (IInteractionAdapter* adapter = ctx.adapterFor(fremenIndex)) {
 		DecisionRequest req;
 		req.kind = "select";
 		req.actor_index = fremenIndex;
-		req.prompt = "[Advanced Worm] Fremen chooses worm destination (desert only):";
+		req.topic = "spice.worm_destination";
+		req.prompt = "Another Shai-Hulud: choose the sand territory it strikes";
 		req.options = options;
-		auto resp = ctx.adapter->requestDecision(req);
-		if (resp && resp->valid && !resp->payload_json.empty()) {
+		auto resp = adapter->requestDecision(req);
+		if (resp && resp->valid &&
+			std::find(options.begin(), options.end(), resp->payload_json) != options.end()) {
 			return resp->payload_json;
 		}
 		return options[0];
 	}
 
-	return options[0]; // AI default: first desert territory
-}
-
-void resolveAfterWormCardDraw(PhaseContext& ctx, SpiceDeck& deck, GameMap& map, int discardPileIndex) {
-	spiceCard extraCard = deck.drawCard();
-	if (extraCard.type == spiceCardType::LOCATION) {
-		territory* extraTerr = map.getTerritory(extraCard.territoryName);
-		if (extraTerr != nullptr) {
-			int sector = extraTerr->sectors.empty() ? -1 : extraTerr->sectors[0];
-			map.addSpiceToTerritory(extraCard.territoryName, extraCard.spiceAmount, sector);
-			if (ctx.logger) {
-				Event e(EventType::SPICE_BLOWN,
-					"[After Worm] " + std::to_string(extraCard.spiceAmount) + " spice placed at " + extraCard.territoryName,
-					ctx.turnNumber, "SPICE_BLOW");
-				e.territory = extraCard.territoryName;
-				e.spiceValue = extraCard.spiceAmount;
-				ctx.logger->logEvent(e);
-			}
+	const int ally = ctx.map.allyOf(fremenIndex);
+	std::string best = options[0];
+	int bestForces = -1, bestSpice = -1;
+	for (const auto& name : options) {
+		const territory* t = ctx.map.getTerritory(name);
+		if (t == nullptr) continue;
+		int forces = 0;
+		for (const auto& stack : t->unitsPresent) {
+			if (stack.factionOwner != fremenIndex && stack.factionOwner != ally)
+				forces += stack.normal_units + stack.elite_units;
+		}
+		const int spice = ctx.map.getSpiceInTerritory(name);
+		if (forces > bestForces || (forces == bestForces && spice > bestSpice)) {
+			best = name;
+			bestForces = forces;
+			bestSpice = spice;
 		}
 	}
-	deck.discardCard(extraCard, discardPileIndex);
+	return best;
 }
 
+// The territory of the last territory card on a discard pile ("" if none):
+// where a pile's first Shai-Hulud strikes.
+std::string lastTerritoryOn(const std::vector<spiceCard>& pile) {
+	for (auto it = pile.rbegin(); it != pile.rend(); ++it) {
+		if (it->type == spiceCardType::LOCATION) return it->territoryName;
+	}
+	return "";
+}
+
+}
+
+std::vector<std::string> SpiceBlowPhase::foresee(SpiceDeck& deck, int count, bool fremenPlaceWorms) {
+	const bool doubleBlow = deck.isUsingExtendedSpiceBlow();
+	std::string last[2] = {lastTerritoryOn(deck.getDiscardPileA()), lastTerritoryOn(deck.getDiscardPileB())};
+	const int blowsPerTurn = doubleBlow ? 2 : 1;
+	int blow = 0;            // this turn's blows first, then later turns'
+	bool wormSeen = false;
+	std::vector<std::string> out;
+	for (const spiceCard& c : deck.peekNextCards(count)) {
+		const int pile = doubleBlow ? blow % 2 : 0;
+		const std::string where = blow >= blowsPerTurn ? "the spice blow after that"
+			: doubleBlow ? std::string("spice blow ") + (pile == 0 ? "A" : "B") : "the next spice blow";
+		std::string what;
+		if (c.type == spiceCardType::WORM) {
+			if (!wormSeen) {
+				what = last[pile].empty() ? "Shai-Hulud, with nothing to devour" : "Shai-Hulud, striking " + last[pile];
+			} else {
+				what = fremenPlaceWorms ? "another Shai-Hulud, sent where the Fremen choose"
+					: "another Shai-Hulud, with no effect";
+			}
+			wormSeen = true;
+		} else {
+			what = std::to_string(c.spiceAmount) + " spice in " + c.territoryName;
+			last[pile] = c.territoryName;
+			wormSeen = false;
+			++blow;
+		}
+		out.push_back(where + ": " + what);
+	}
+	return out;
 }
 
 std::vector<std::string> SpiceBlowPhase::getDesertTerritories(const GameMap& map) {
@@ -165,92 +208,72 @@ void SpiceBlowPhase::execute(PhaseContext& ctx) {
 	auto view = ctx.getSpiceBlowView();
 	bool nexus = false;
 
-	const int blowCount = view.spiceDeck.isUsingExtendedSpiceBlow() ? 2 : 1;
+	// Each blow turns over cards until a territory card (rulebook). With the
+	// double blow the first goes on discard pile A and the second on pile B.
+	// A pile's first Shai-Hulud strikes the pile's last territory; every
+	// further one in the same blow does nothing, or, with the Fremen advanced
+	// advantage, strikes the sand territory the Fremen choose. On the first
+	// turn worms are set aside and shuffled back afterwards.
+	const bool doubleBlow = view.spiceDeck.isUsingExtendedSpiceBlow();
+	const int blowCount = doubleBlow ? 2 : 1;
+	const bool firstTurn = view.turnNumber <= 1;
+	const bool fremenPlaceWorms = ctx.featureSettings.fremenExtraWorms && findFremenPlayerIndex(ctx) >= 0;
+	std::vector<spiceCard> setAside;
 
 	for (int blowIndex = 0; blowIndex < blowCount; ++blowIndex) {
-		spiceCard card = view.spiceDeck.drawCard();
-		const int discardPileIndex = view.spiceDeck.isUsingExtendedSpiceBlow() ? blowIndex : 0;
-		const std::vector<spiceCard>& targetDiscardPile =
-			(view.spiceDeck.isUsingExtendedSpiceBlow() && discardPileIndex == 1) 
-				? view.spiceDeck.getDiscardPileB() 
-				: view.spiceDeck.getDiscardPileA();
-
-		if (card.type == spiceCardType::WORM) {
-			if (ctx.logger) {
-				ctx.logger->logDebug("Draw " + std::to_string(blowIndex + 1) + ": WORM");
-			}
-
-			// Shai-Hulud after the first turn brings a Nexus at the end of the phase.
-			if (view.turnNumber > 1) nexus = true;
-
-			if (targetDiscardPile.empty()) {
-				ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud appears, but there is nothing to devour yet");
-			} else {
-				const spiceCard& topDiscardCard = targetDiscardPile.back();
-				if (topDiscardCard.type != spiceCardType::LOCATION) {
-					bool handledAdvancedDoubleWorm = false;
-					if (ctx.featureSettings.fremenExtraWorms && topDiscardCard.type == spiceCardType::WORM) {
-						const int fremenIdx = findFremenPlayerIndex(ctx);
-						if (fremenIdx >= 0) {
-							std::string chosenTerritory = chooseFremenWormDestination(ctx);
-							if (!chosenTerritory.empty()) {
-								handledAdvancedDoubleWorm = true;
-								ctx.announce(EventType::WORM_APPEARED,
-									"Shai-Hulud appears again: Fremen send it to " + chosenTerritory,
-									"Fremen", chosenTerritory);
-								resolveWormOnTerritory(chosenTerritory, view.map, &ctx);
-								resolveAfterWormCardDraw(ctx, view.spiceDeck, view.map, discardPileIndex);
-							}
-						}
-					}
-
-					if (!handledAdvancedDoubleWorm) {
-						ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud appears again, with no effect");
+		const int pile = doubleBlow ? blowIndex : 0;
+		bool wormSeen = false;
+		for (int guard = 0; guard < 200; ++guard) {
+			spiceCard card = view.spiceDeck.drawCard();
+			if (card.type == spiceCardType::WORM) {
+				if (firstTurn) {
+					setAside.push_back(card);
+					ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud is set aside (no worms on the first turn)");
+					continue;
+				}
+				nexus = true;
+				if (!wormSeen) {
+					wormSeen = true;
+					const std::string target = lastTerritoryOn(pile == 1 ? view.spiceDeck.getDiscardPileB()
+						: view.spiceDeck.getDiscardPileA());
+					if (target.empty() || view.map.getTerritory(target) == nullptr) {
+						ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud appears, but there is nothing to devour yet");
+					} else {
+						ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud strikes " + target, "", target);
+						resolveWormOnTerritory(target, view.map, &ctx);
 					}
 				} else {
-					territory* targetTerritory = view.map.getTerritory(topDiscardCard.territoryName);
-					if (targetTerritory == nullptr) {
-						if (ctx.logger) {
-							ctx.logger->logDebug("Worm with no effect (invalid territory)");
-						}
+					const std::string target = fremenPlaceWorms ? chooseFremenWormDestination(ctx) : "";
+					if (target.empty()) {
+						ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud appears again, with no effect");
 					} else {
-						// Worm resolves REGARDLESS of spice - it kills units even on barren territories
 						ctx.announce(EventType::WORM_APPEARED,
-							"Shai-Hulud strikes " + topDiscardCard.territoryName, "", topDiscardCard.territoryName);
-						resolveWormOnTerritory(topDiscardCard.territoryName, view.map, &ctx);
-
-						resolveAfterWormCardDraw(ctx, view.spiceDeck, view.map, discardPileIndex);
+							"Shai-Hulud appears again: Fremen send it to " + target, "Fremen", target);
+						resolveWormOnTerritory(target, view.map, &ctx);
 					}
 				}
+				view.spiceDeck.discardCard(card, pile);
+				continue;
 			}
 
-			view.spiceDeck.discardCard(card, discardPileIndex);
-			continue;
-		}
-
-		territory* terr = view.map.getTerritory(card.territoryName);
-		if (terr == nullptr) {
-			if (ctx.logger) {
-				ctx.logger->logDebug("Draw " + std::to_string(blowIndex + 1) + ": invalid territory card");
+			territory* terr = view.map.getTerritory(card.territoryName);
+			if (terr != nullptr) {
+				int sector = terr->sectors.empty() ? -1 : terr->sectors[0];
+				view.map.addSpiceToTerritory(card.territoryName, card.spiceAmount, sector);
+				if (ctx.logger) {
+					Event e(EventType::SPICE_BLOWN,
+						"Spice blow: " + std::to_string(card.spiceAmount) + " spice in " + card.territoryName,
+						ctx.turnNumber, "SPICE_BLOW");
+					e.territory = card.territoryName;
+					e.spiceValue = card.spiceAmount;
+					ctx.logger->logEvent(e);
+				}
 			}
-			view.spiceDeck.discardCard(card, discardPileIndex);
-			continue;
+			view.spiceDeck.discardCard(card, pile);
+			break;
 		}
-
-		int sector = terr->sectors.empty() ? -1 : terr->sectors[0];
-		view.map.addSpiceToTerritory(card.territoryName, card.spiceAmount, sector);
-
-		if (ctx.logger) {
-			Event e(EventType::SPICE_BLOWN,
-				"Spice blow: " + std::to_string(card.spiceAmount) + " spice in " + card.territoryName,
-				ctx.turnNumber, "SPICE_BLOW");
-			e.territory = card.territoryName;
-			e.spiceValue = card.spiceAmount;
-			ctx.logger->logEvent(e);
-		}
-
-		view.spiceDeck.discardCard(card, discardPileIndex);
 	}
+	view.spiceDeck.returnToDeck(setAside);
 
 	if (nexus) runNexus(ctx);
 }

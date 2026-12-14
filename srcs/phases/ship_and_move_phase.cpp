@@ -8,6 +8,7 @@
 #include <queue>
 #include <set>
 #include "cards/spice_deck.hpp"
+#include "phases/spice_blow_phase.hpp"
 #include "factions/bene_gesserit_ability.hpp"
 #include "events/event.hpp"
 #include "logger/event_logger.hpp"
@@ -253,23 +254,18 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 		}
 	}
 
-	// Atreides prescience is a base faction ability.
-	if (ctx.logger) {
-		for (size_t i = 0; i < ctx.players.size(); ++i) {
-			FactionAbility* ability = ctx.getAbility(static_cast<int>(i));
-			if (!ability || ability->getFactionName() != "Atreides") continue;
-
-			const int blowCount = ctx.spiceDeck.isUsingExtendedSpiceBlow() ? 2 : 1;
-			auto upcoming = ctx.spiceDeck.peekNextCards(blowCount);
-			for (size_t cardIdx = 0; cardIdx < upcoming.size(); ++cardIdx) {
-				const spiceCard& c = upcoming[cardIdx];
-				ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
-					"Atreides foresee the next spice blow: " +
-						(c.type == spiceCardType::WORM ? std::string("Shai-Hulud")
-							: std::to_string(c.spiceAmount) + " spice in " + c.territoryName),
-					{static_cast<int>(i)}, "Atreides");
+	// Atreides prescience (base ability): before anyone moves, look at the top
+	// card of the Spice deck (two with the house rule), told as what it will
+	// do: which pile it goes on and, for Shai-Hulud, where it strikes.
+	{
+		const int atreides = ctx.playerOf("Atreides");
+		if (atreides >= 0 && ctx.logger) {
+			const bool fremenPlaceWorms = ctx.featureSettings.fremenExtraWorms && ctx.playerOf("Fremen") >= 0;
+			for (const std::string& line : SpiceBlowPhase::foresee(ctx.spiceDeck,
+					ctx.featureSettings.atreidesTwoSpiceCards ? 2 : 1, fremenPlaceWorms)) {
+				ctx.announceSecret(EventType::FACTION_ABILITY_USED, "", "Atreides foresee " + line,
+					{atreides}, "Atreides");
 			}
-			break;
 		}
 	}
 

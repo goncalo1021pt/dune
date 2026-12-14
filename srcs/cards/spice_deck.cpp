@@ -109,6 +109,18 @@ void SpiceDeck::discardCard(const spiceCard& card, int discardPileIndex) {
 	}
 }
 
+void SpiceDeck::returnToDeck(const std::vector<spiceCard>& cards) {
+	if (cards.empty()) return;
+	deck.erase(deck.begin(), deck.begin() + static_cast<std::ptrdiff_t>(std::min(deckIndex, deck.size())));
+	deckIndex = 0;
+	deck.insert(deck.end(), cards.begin(), cards.end());
+	std::shuffle(deck.begin(), deck.end(), rng);
+}
+
+void SpiceDeck::stack(const std::vector<spiceCard>& top) {
+	deck.insert(deck.begin() + static_cast<std::ptrdiff_t>(std::min(deckIndex, deck.size())), top.begin(), top.end());
+}
+
 void SpiceDeck::reshuffle() {
 	if (discardPileA.empty() && discardPileB.empty()) {
 		return;

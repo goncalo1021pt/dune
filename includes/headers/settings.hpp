@@ -74,6 +74,7 @@ struct GameFeatureSettings {
 	bool extraKarama = false;               // 3 more Karama cards in the deck
 	bool harkonnenTraitorRedraw = false;    // Harkonnen may redraw traitors when 2+ are their own leaders
 	bool leaderlessByChoice = false;        // you may fight without a leader (and without cards)
+	bool atreidesTwoSpiceCards = false;     // Atreides see the top 2 Spice cards (rulebook: 1)
 };
 
 // The Basic game.

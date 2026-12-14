@@ -64,7 +64,7 @@ TEST_CASE("every table and house rule is off in both presets") {
 		CHECK(catalog["presets"]["basic"][r["key"].get<std::string>()] == false);
 		CHECK(catalog["presets"]["advanced"][r["key"].get<std::string>()] == false);
 	}
-	CHECK(count == 7);
+	CHECK(count == 8);
 }
 
 TEST_CASE("contested strongholds don't count, with the rule") {
