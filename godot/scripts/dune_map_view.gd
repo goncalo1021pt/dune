@@ -639,14 +639,25 @@ func _draw_force_token(pos: Vector2, r: float, u: Dictionary) -> void:
 	var normal := int(u.get("normal", 0))
 	var elite := int(u.get("elite", 0))
 	var bg := _skin.faction_color(fac_name, DuneMapData.faction_color(DuneMapData.faction_id(fac_name)))
-	draw_circle(pos + Vector2(1.5, 2), r, Color(0, 0, 0, 0.45))       # shadow
-	draw_circle(pos, r, bg)
+	# Bene Gesserit advisors are peaceful: drawn ghosted, with a dashed ring
+	# and "adv" (they don't fight, collect or hold territory).
+	var advisor := bool(u.get("advisor", false))
+	var fade := Color(1, 1, 1, 0.45) if advisor else Color.WHITE
+	draw_circle(pos + Vector2(1.5, 2), r, Color(0, 0, 0, 0.2 if advisor else 0.45))       # shadow
+	draw_circle(pos, r, bg * fade)
 	var tex := _skin.faction_force_texture(fac_name, elite > 0 and normal == 0)
 	if tex != null:
 		var s := r * 1.7
-		draw_texture_rect(tex, Rect2(pos - Vector2(s, s) * 0.5, Vector2(s, s)), false)
-	draw_arc(pos, r, 0, TAU, 32, Color(1, 1, 1, 0.85) if not bool(u.get("advisor", false)) else Color(0.6, 0.8, 1.0), 1.5, true)
+		draw_texture_rect(tex, Rect2(pos - Vector2(s, s) * 0.5, Vector2(s, s)), false, fade)
+	if advisor:
+		for k in 12:
+			var a0 := TAU * k / 12.0
+			draw_arc(pos, r + 1.0, a0, a0 + TAU / 24.0, 4, Color(0.75, 0.88, 1.0), 2.0, true)
+	else:
+		draw_arc(pos, r, 0, TAU, 32, Color(1, 1, 1, 0.85), 1.5, true)
 	var label := str(normal) if elite == 0 else ("%d+%d★" % [normal, elite] if normal > 0 else "%d★" % elite)
+	if advisor:
+		label += " adv"
 	_draw_outlined_text(pos + Vector2(0, r * 0.95), label, int(r * 0.95), Color.WHITE, Color.BLACK)
 
 func _draw_outlined_text(pos: Vector2, text: String, font_size: int, color: Color, outline: Color) -> void:

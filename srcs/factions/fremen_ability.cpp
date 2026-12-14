@@ -146,7 +146,7 @@ bool FremenAbility::onWormHitsTerritory(PhaseContext& ctx, const std::string& te
 }
 
 std::vector<std::string> FremenAbility::getValidDeploymentTerritories(PhaseContext& ctx) const {
-	// Fremen can only deploy within 2 tiles of Great Flat
+	// Fremen ship for free onto the Great Flat or within 2 territories of it
 	std::vector<std::string> validTerritories;
 	
 	const territory* source = ctx.map.getTerritory("The Great Flat");
@@ -165,10 +165,9 @@ std::vector<std::string> FremenAbility::getValidDeploymentTerritories(PhaseConte
 		auto [currentTerr, distance] = queue.front();
 		queue.pop();
 		
-		// Add to valid list only if distance > 0 (exclude source)
-		if (distance > 0) {
-			validTerritories.push_back(currentTerr->name);
-		}
+		// Rulebook: "onto the Great Flat or onto any territory within two
+		// territories of the Great Flat" (the Great Flat itself included).
+		validTerritories.push_back(currentTerr->name);
 		
 		// Don't explore beyond distance 2
 		if (distance >= 2) {
@@ -240,22 +239,35 @@ void FremenAbility::placeStartingForces(PhaseContext& ctx) {
 		}
 
 		int eliteRemaining = fremen->getEliteUnitsReserve();
+		IInteractionAdapter* adapter = ctx.adapterFor(fremenIndex);
+		const std::string places = territories[0] + "|" + territories[1] + "|" + territories[2];
 
+		// One question per place (topics setup.fremen_forces / setup.fremen_fedaykin,
+		// so the UI can ask them all on one screen). All 10 forces are placed:
+		// the last place takes what is left.
 		for (int i = 0; i < 3; ++i) {
 			int remaining = totalToAllocate;
 			for (int j = 0; j < i; ++j) remaining -= distribution[j];
 
-			DecisionRequest tReq;
-			tReq.kind = "int";
-			tReq.actor_index = fremenIndex;
-			tReq.prompt = "Deploying to " + territories[i] + " (remaining: " +
-				std::to_string(remaining) + "). How many units to deploy here?";
-			tReq.int_min = 0;
-			tReq.int_max = remaining;
-			int unitsForTerritory = 0;
-			auto tResp = ctx.adapter->requestDecision(tReq);
-			if (tResp && tResp->valid) {
-				try { unitsForTerritory = std::stoi(tResp->payload_json); } catch (...) {}
+			int unitsForTerritory = remaining;
+			if (i < 2 && remaining > 0) {
+				DecisionRequest tReq;
+				tReq.kind = "int";
+				tReq.actor_index = fremenIndex;
+				tReq.topic = "setup.fremen_forces";
+				tReq.prompt = "Deploying to " + territories[i] + " (remaining: " +
+					std::to_string(remaining) + "). How many units to deploy here?";
+				tReq.int_min = 0;
+				tReq.int_max = remaining;
+				tReq.context = {{"territory", territories[i]}, {"remaining", std::to_string(remaining)},
+					{"territories", places}, {"total", std::to_string(totalToAllocate)},
+					{"fedaykin", std::to_string(eliteRemaining)}};
+				unitsForTerritory = 0;
+				auto tResp = adapter->requestDecision(tReq);
+				if (tResp && tResp->valid) {
+					try { unitsForTerritory = std::stoi(tResp->payload_json); } catch (...) {}
+				}
+				unitsForTerritory = std::max(0, std::min(unitsForTerritory, remaining));
 			}
 			distribution[i] = unitsForTerritory;
 
@@ -265,13 +277,16 @@ void FremenAbility::placeStartingForces(PhaseContext& ctx) {
 				DecisionRequest eReq;
 				eReq.kind = "int";
 				eReq.actor_index = fremenIndex;
+				eReq.topic = "setup.fremen_fedaykin";
 				eReq.prompt = "How many elite (Fedaykin) among these " + std::to_string(unitsForTerritory) + "?";
 				eReq.int_min = 0;
 				eReq.int_max = maxElite;
-				auto eResp = ctx.adapter->requestDecision(eReq);
+				eReq.context = {{"territory", territories[i]}, {"forces", std::to_string(unitsForTerritory)}};
+				auto eResp = adapter->requestDecision(eReq);
 				if (eResp && eResp->valid) {
 					try { eliteForTerritory = std::stoi(eResp->payload_json); } catch (...) {}
 				}
+				eliteForTerritory = std::max(0, std::min(eliteForTerritory, maxElite));
 				eliteRemaining -= eliteForTerritory;
 			}
 
