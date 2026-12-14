@@ -62,12 +62,14 @@ bool FremenAbility::onWormHitsTerritory(PhaseContext& ctx, const std::string& te
 		return false;
 	}
 
-	int fremenUnitsHere = 0;
+	int fremenNormal = 0, fremenElite = 0;
 	for (const auto& stack : wormTerritory->unitsPresent) {
 		if (stack.factionOwner == fremenIndex) {
-			fremenUnitsHere += stack.normal_units + stack.elite_units;
+			fremenNormal += stack.normal_units;
+			fremenElite += stack.elite_units;
 		}
 	}
+	const int fremenUnitsHere = fremenNormal + fremenElite;
 
 	if (fremenUnitsHere <= 0) {
 		return false;
@@ -79,29 +81,14 @@ bool FremenAbility::onWormHitsTerritory(PhaseContext& ctx, const std::string& te
 		return false;
 	}
 
-	for (auto it = wormTerritory->unitsPresent.begin(); it != wormTerritory->unitsPresent.end(); ++it) {
-		if (it->factionOwner == fremenIndex) {
-			it->normal_units = 0;
-			it->elite_units = 0;
-		}
-	}
-
-	wormTerritory->unitsPresent.erase(
-		std::remove_if(wormTerritory->unitsPresent.begin(), wormTerritory->unitsPresent.end(),
-			[](const unitStack& stack) { return stack.normal_units == 0 && stack.elite_units == 0; }),
-		wormTerritory->unitsPresent.end()
-	);
-
-	if (ctx.logger) {
-		ctx.logger->logDebug("[WORM RIDING] Fremen ride worm from " + territoryName + 
-			" with " + std::to_string(fremenUnitsHere) + " units");
-	}
-
+	// Choose where to ride before taking anyone off the board: with nowhere
+	// to go, the ride doesn't happen (and the worm is resolved as usual).
 	std::string destinationTerritory;
 	{
 		std::vector<std::string> validDests;
 		const auto& allTerritories = ctx.map.getTerritories();
 		for (const auto& terr : allTerritories) {
+			if (terr.name == territoryName) continue;
 			if (!GameMap::canEnterTerritory(&terr, ctx.stormSector)) continue;
 			if (!ctx.map.canAddFactionToTerritory(terr.name, fremenIndex)) continue;
 			validDests.push_back(terr.name);
@@ -122,24 +109,38 @@ bool FremenAbility::onWormHitsTerritory(PhaseContext& ctx, const std::string& te
 			destinationTerritory = validDests[0];
 		}
 	}
-
-	// Place units at destination
-	if (!destinationTerritory.empty()) {
-		const territory* destination = ctx.map.getTerritory(destinationTerritory);
-		int safeSector = GameMap::firstSafeSector(destination, ctx.stormSector);
-		if (safeSector < 0 || !ctx.map.canAddFactionToTerritory(destinationTerritory, fremenIndex)) {
-			if (ctx.logger) {
-				ctx.logger->logDebug("[WORM RIDING] Destination became invalid. Worm ride canceled.");
-			}
-			return false;
+	const territory* destination = destinationTerritory.empty() ? nullptr : ctx.map.getTerritory(destinationTerritory);
+	const int safeSector = destination ? GameMap::firstSafeSector(destination, ctx.stormSector) : -1;
+	if (safeSector < 0) {
+		if (ctx.logger) {
+			ctx.logger->logDebug("[WORM RIDING] No destination. Worm ride canceled.");
 		}
-
-		ctx.map.addUnitsToTerritory(destinationTerritory, fremenIndex, fremenUnitsHere, 0, safeSector);
-		ctx.announce(EventType::UNITS_MOVED,
-			"Fremen ride the worm from " + territoryName + " to " + destinationTerritory + " with " +
-				countOf(fremenUnitsHere, "force", "forces"),
-			"Fremen", destinationTerritory, {{"from", territoryName}});
+		return false;
 	}
+
+	for (auto it = wormTerritory->unitsPresent.begin(); it != wormTerritory->unitsPresent.end(); ++it) {
+		if (it->factionOwner == fremenIndex) {
+			it->normal_units = 0;
+			it->elite_units = 0;
+		}
+	}
+	wormTerritory->unitsPresent.erase(
+		std::remove_if(wormTerritory->unitsPresent.begin(), wormTerritory->unitsPresent.end(),
+			[](const unitStack& stack) { return stack.normal_units == 0 && stack.elite_units == 0; }),
+		wormTerritory->unitsPresent.end()
+	);
+
+	if (ctx.logger) {
+		ctx.logger->logDebug("[WORM RIDING] Fremen ride worm from " + territoryName +
+			" with " + std::to_string(fremenUnitsHere) + " units");
+	}
+
+	// Fedaykin stay Fedaykin (#110: the board matches the Fremen's books).
+	ctx.map.addUnitsToTerritory(destinationTerritory, fremenIndex, fremenNormal, fremenElite, safeSector);
+	ctx.announce(EventType::UNITS_MOVED,
+		"Fremen ride the worm from " + territoryName + " to " + destinationTerritory + " with " +
+			countOf(fremenUnitsHere, "force", "forces"),
+		"Fremen", destinationTerritory, {{"from", territoryName}});
 
 	return true;  // Fremen units were evacuated
 }
@@ -214,6 +215,9 @@ void FremenAbility::placeStartingForces(PhaseContext& ctx) {
 	Player* fremen = ctx.players[fremenIndex];
 
 	const bool useAdvancedFactionRules = ctx.featureSettings.fremenFedaykin;
+	// 20 forces in all; with Fedaykin, 3 of them are Fedaykin (like the
+	// Emperor's 15 + 5 Sardaukar).
+	fremen->setUnitsReserve(useAdvancedFactionRules ? 17 : 20);
 	fremen->setEliteUnitsReserve(useAdvancedFactionRules ? 3 : 0);
 	
 	const std::string territories[] = {"Sietch Tabr", "False Wall South", "False Wall West"};
@@ -280,10 +284,11 @@ void FremenAbility::placeStartingForces(PhaseContext& ctx) {
 			if (unitsForTerritory > 0) {
 				int normalUnits = unitsForTerritory - eliteForTerritory;
 				ctx.map.addUnitsToTerritory(territories[i], fremenIndex, normalUnits, eliteForTerritory, -1);
-				fremen->deployUnits(unitsForTerritory);
+				// The board and the Fremen's own count must agree (#110).
+				fremen->deployUnits(normalUnits);
+				fremen->deployEliteUnits(eliteForTerritory);
 			}
 		}
-		fremen->setEliteUnitsReserve(eliteRemaining);
 	} else {
 		// AI mode: distribute units evenly with slight preference for Sietch Tabr
 		distribution[0] = 4;
@@ -313,12 +318,10 @@ void FremenAbility::placeStartingForces(PhaseContext& ctx) {
 				int elite = std::min(eliteDistribution[i], distribution[i]);
 				int normal = distribution[i] - elite;
 				ctx.map.addUnitsToTerritory(territories[i], fremenIndex, normal, elite, -1);
-				fremen->deployUnits(distribution[i]);
+				fremen->deployUnits(normal);
+				fremen->deployEliteUnits(elite);
 			}
 		}
-		
-		// Set elite reserve to 0 (all deployed)
-		fremen->setEliteUnitsReserve(0);
 	}
 	
 	if (ctx.logger) {

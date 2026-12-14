@@ -43,7 +43,7 @@ namespace GameConstants {
 // reads/writes them as JSON. Defaults = the Basic game.
 struct GameFeatureSettings {
 	// Advanced game modules (2019 rulebook).
-	bool advancedCombat = false;            // spice supports forces (#123, not implemented yet)
+	bool advancedCombat = false;            // spice supports forces in battle (#123)
 	bool increasedSpiceFlow = false;        // Arrakeen/Carthag pay 2, Tuek's Sietch 1 at Collection
 	bool advancedDoubleSpiceBlow = false;   // two spice cards a turn, piles A and B
 	bool advancedKarama = false;            // each faction's special Karama power

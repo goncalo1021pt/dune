@@ -22,8 +22,8 @@ struct BoolRule {
 const std::vector<BoolRule>& boolRules() {
 	static const std::vector<BoolRule> rules = {
 		{"advanced_combat", "advanced", "Advanced combat",
-			"Each force in battle counts fully only if you spend 1 spice on it; otherwise it counts half.",
-			&GameFeatureSettings::advancedCombat, false},
+			"Battle plans include spice: each force counts fully if 1 spice supports it, half otherwise (Fremen forces always count fully). The spice is paid win or lose, except by a winner whose traitor decided the battle.",
+			&GameFeatureSettings::advancedCombat, true},
 		{"increased_spice_flow", "advanced", "Increased spice flow",
 			"At Collection, whoever occupies Arrakeen or Carthag gets 2 spice, and Tuek's Sietch 1.",
 			&GameFeatureSettings::increasedSpiceFlow, true},

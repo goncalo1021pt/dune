@@ -6,6 +6,7 @@
 #include "doctest/doctest.h"
 #include "events/game_event.hpp"
 #include "game.hpp"
+#include "settings.hpp"
 #include "map.hpp"
 #include "player.hpp"
 
@@ -33,9 +34,11 @@ int totalForces(const Player* p) {
 TEST_SUITE("ForceAccounting") {
 
 TEST_CASE("the board always matches each player's deployed forces") {
+	// Odd seeds play the Advanced game (elite forces, advanced combat's
+	// casualties, the Kwisatz Haderach...), even seeds the Basic one.
 	for (unsigned int seed = 1; seed <= 30; ++seed) {
 		CAPTURE(seed);
-		Game g(6, seed, false);
+		Game g(6, seed, false, (seed % 2) ? advancedFeatureSettings() : defaultFeatureSettings());
 		int starting[6] = {};
 		bool started = false;
 		int failures = 0;   // keep the output short: stop checking after one

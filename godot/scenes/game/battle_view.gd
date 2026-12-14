@@ -27,7 +27,7 @@ const CardArt := preload("res://scripts/ui/card_art.gd")
 const GameData := preload("res://scripts/game/game_data.gd")
 const BattleWheel := preload("res://scenes/game/battle_wheel.gd")
 
-const TOPICS := ["battle.leader", "battle.kwisatz_haderach", "battle.weapon", "battle.defense", "battle.dial",
+const TOPICS := ["battle.leader", "battle.kwisatz_haderach", "battle.weapon", "battle.defense", "battle.spice", "battle.dial",
 	"battle.traitor", "battle.keep_card"]
 const KH_STRENGTH := 2   # the Kwisatz Haderach adds 2 to its leader (#94)
 
@@ -285,17 +285,21 @@ func _fill_side(box: VBoxContainer, faction: String, own: bool) -> void:
 				else CardArt.blank_tile("No " + slot, SLOT_CARD))
 		else:
 			slots.add_child(CardArt.blank_tile("?" if hidden else slot.capitalize(), SLOT_CARD, hidden))
-	var dial := CardArt.blank_tile(str(plan.dial) if plan.has("dial") else ("?" if hidden else "Dial"),
+	var dial := CardArt.blank_tile(BattleWheel.num_text(float(plan.dial)) if plan.has("dial") else ("?" if hidden else "Dial"),
 		Vector2(SLOT_CARD.x, SLOT_CARD.y), hidden or plan.has("dial"))
 	dial.tooltip_text = "Strength dialled on the battle wheel"
 	slots.add_child(dial)
 	if bool(plan.get("kwisatz_haderach", false)):
 		box.add_child(_label("With the Kwisatz Haderach: +%d, and this leader can't turn traitor" % KH_STRENGTH, 15, SAND))
+	if int(plan.get("spice", 0)) > 0:
+		box.add_child(_label("%d spice supports %d of the forces (the rest count half)" % [int(plan.spice), int(plan.spice)], 15, SAND))
 	if plan.has("dial") and plan.has("leader"):
 		var killed := _leader_killed(faction)
 		var power := 0 if killed else int(plan.get("leader_power", 0))
 		var kh := 0 if killed or not bool(plan.get("kwisatz_haderach", false)) else KH_STRENGTH
-		var text := "Battle strength %d = dial %d + leader %d" % [int(plan.dial) + power + kh, int(plan.dial), power]
+		var dial_v := float(plan.dial)
+		var text := "Battle strength %s = dial %s + leader %d" % [BattleWheel.num_text(dial_v + power + kh),
+			BattleWheel.num_text(dial_v), power]
 		if kh > 0:
 			text += " + Kwisatz Haderach %d" % kh
 		box.add_child(_label(text, 15, TEXT))
@@ -310,7 +314,8 @@ func _plan_of(faction: String, own: bool) -> Dictionary:
 			"leader_power": int(revealed.get(pre + "leader_power", 0)),
 			"weapon": str(revealed.get(pre + "weapon", "")),
 			"defense": str(revealed.get(pre + "defense", "")),
-			"dial": int(revealed.get(pre + "dial", 0)),
+			"dial": float(revealed.get(pre + "dial", 0)),
+			"spice": int(revealed.get(pre + "spice", 0)),
 			"kwisatz_haderach": str(revealed.get(pre + "kwisatz_haderach", "")) == "1",
 		}
 	return _plans.get(faction, {}) if own else {}
@@ -329,6 +334,7 @@ func _fill_question() -> void:
 		"battle.weapon": "Choose a weapon",
 		"battle.defense": "Choose a defense",
 		"battle.dial": "Dial your strength",
+		"battle.spice": "Spice for your forces",
 		"battle.traitor": "Traitor!",
 		"battle.keep_card": "Keep this card?",
 	}.get(topic, str(_req.get("prompt", "")))
@@ -339,6 +345,8 @@ func _fill_question() -> void:
 			_ask_leader()
 		"battle.weapon", "battle.defense":
 			_ask_card(topic.trim_prefix("battle."))
+		"battle.spice":
+			_ask_spice()
 		"battle.dial":
 			_ask_dial()
 		"battle.kwisatz_haderach":
@@ -397,6 +405,10 @@ func _ask_dial() -> void:
 	wheel.name = "Wheel"
 	var lo := int(_req.get("int_min", 0))
 	var hi := int(_req.get("int_max", 0))
+	# Advanced combat (#123): the wheel counts half points.
+	var half := str(_req.get("context", {}).get("half_steps", "0")) == "1"
+	var step := 0.5 if half else 1.0
+	wheel.halves = half
 	wheel.setup(hi, lo, _wheel_texture)
 	row.add_child(wheel)
 	var side := VBoxContainer.new()
@@ -409,7 +421,8 @@ func _ask_dial() -> void:
 	info.custom_minimum_size.x = 300
 	side.add_child(info)
 	var update := func(v: int):
-		info.text = "Commit %d of %d strength.\nWith your leader: %d.\nForces you dial are lost even if you win." % [v, hi, v + power]
+		info.text = "Commit %s of %s strength.\nWith your leader: %s.\nForces you dial are lost even if you win." % [
+			BattleWheel.num_text(v * step), BattleWheel.num_text(hi * step), BattleWheel.num_text(v * step + power)]
 	update.call(wheel.value)
 	wheel.changed.connect(update)
 	var steps := HBoxContainer.new()
@@ -425,8 +438,43 @@ func _ask_dial() -> void:
 	steps.add_child(max_b)
 	var ok := _button("Confirm")
 	ok.custom_minimum_size = Vector2(200, 50)
-	ok.pressed.connect(func(): _answer(str(wheel.value), {"dial": wheel.value}))
+	ok.pressed.connect(func(): _answer(str(wheel.value), {"dial": wheel.value * step}))
 	side.add_child(ok)
+	primary = ok
+
+# Advanced combat (#123): spice that makes forces count fully.
+func _ask_spice() -> void:
+	var lo := int(_req.get("int_min", 0))
+	var hi := int(_req.get("int_max", 0))
+	var ctx: Dictionary = _req.get("context", {})
+	_question.add_child(_label("Each spice makes one force count fully; the others count half. You have %s spice and %s forces here. The spice is paid win or lose (not if your traitor wins the battle)." % [str(ctx.get("spice", "?")), str(ctx.get("forces", "?"))], 18, TEXT, true))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	_question.add_child(row)
+	var amount := _label(str(hi), 28, SAND)
+	amount.custom_minimum_size.x = 60
+	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var value := [hi]
+	var set_v := func(v: int):
+		value[0] = clampi(v, lo, hi)
+		amount.text = str(value[0])
+	for d in [-1, 1]:
+		var b := _button("−" if d < 0 else "+")
+		b.custom_minimum_size = Vector2(56, 44)
+		b.pressed.connect(func(): set_v.call(value[0] + d))
+		row.add_child(b)
+		if d < 0:
+			row.add_child(amount)
+	var none := _button("None")
+	none.pressed.connect(func(): set_v.call(lo))
+	row.add_child(none)
+	var all := _button("All %d" % hi)
+	all.pressed.connect(func(): set_v.call(hi))
+	row.add_child(all)
+	var ok := _button("Confirm")
+	ok.custom_minimum_size = Vector2(200, 50)
+	ok.pressed.connect(func(): _answer(str(value[0]), {"spice": value[0]}))
+	row.add_child(ok)
 	primary = ok
 
 func _ask_kwisatz_haderach() -> void:
