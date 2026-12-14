@@ -644,17 +644,19 @@ func _draw_force_token(pos: Vector2, r: float, u: Dictionary) -> void:
 	var normal := int(u.get("normal", 0))
 	var elite := int(u.get("elite", 0))
 	var bg := _skin.faction_color(fac_name, DuneMapData.faction_color(DuneMapData.faction_id(fac_name)))
-	# Bene Gesserit advisors are peaceful: drawn ghosted, with a dashed ring
-	# and "adv" (they don't fight, collect or hold territory).
+	# Bene Gesserit advisors are peaceful (they don't fight, collect or hold
+	# territory): drawn with the skin's advisor token (the faction's special
+	# force art); art without one shows them ghosted with a dashed ring.
 	var advisor := bool(u.get("advisor", false))
-	var fade := Color(1, 1, 1, 0.45) if advisor else Color.WHITE
-	draw_circle(pos + Vector2(1.5, 2), r, Color(0, 0, 0, 0.2 if advisor else 0.45))       # shadow
+	var tex := _skin.faction_force_texture(fac_name, (elite > 0 and normal == 0) or advisor)
+	var ghost := advisor and (tex == null or tex == _skin.faction_force_texture(fac_name, false))
+	var fade := Color(1, 1, 1, 0.45) if ghost else Color.WHITE
+	draw_circle(pos + Vector2(1.5, 2), r, Color(0, 0, 0, 0.2 if ghost else 0.45))       # shadow
 	draw_circle(pos, r, bg * fade)
-	var tex := _skin.faction_force_texture(fac_name, elite > 0 and normal == 0)
 	if tex != null:
 		var s := r * 1.7
 		draw_texture_rect(tex, Rect2(pos - Vector2(s, s) * 0.5, Vector2(s, s)), false, fade)
-	if advisor:
+	if ghost:
 		for k in 12:
 			var a0 := TAU * k / 12.0
 			draw_arc(pos, r + 1.0, a0, a0 + TAU / 24.0, 4, Color(0.75, 0.88, 1.0), 2.0, true)
