@@ -18,6 +18,12 @@
 
 namespace {
 
+// The storm sector for battles; 0 (no sector) with the "battles in the
+// storm" table rule (#124).
+int battleStorm(const PhaseContext& ctx) {
+	return ctx.featureSettings.battlesInStorm ? 0 : ctx.stormSector;
+}
+
 // A strength in half points as text: "7" or "7.5" (advanced combat, #123).
 std::string halfText(int halves) {
 	return std::to_string(halves / 2) + (halves % 2 ? ".5" : "");
@@ -220,6 +226,9 @@ bool canFieldLeader(const Player* player, const std::string& territory) {
 	return hasCheapHeroCard(player);
 }
 
+// battle.leader option for fighting without a leader (house rule, #124).
+const char* const kNoLeaderOption = "No leader (and no cards)";
+
 BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player, const std::string& territory,
 	bool forceCheapHero = false, bool forbidCheapHero = false) {
 	BattleLeaderChoice choice;
@@ -271,6 +280,8 @@ BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player, c
 	if (cheapHeroAvailable) {
 		options.push_back("Cheap Hero (power:0)");
 	}
+	// House rule (#124): fight without a leader, and so without cards.
+	if (ctx.featureSettings.leaderlessByChoice) options.push_back(kNoLeaderOption);
 
 	DecisionRequest req;
 	req.kind = "select";
@@ -290,6 +301,10 @@ BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player, c
 	}
 	if (cheapHeroAvailable && resp->payload_json == "Cheap Hero (power:0)") {
 		return useCheapHero();
+	}
+	if (ctx.featureSettings.leaderlessByChoice && resp->payload_json == kNoLeaderOption) {
+		choice.valid = true;
+		choice.noLeader = true;
 	}
 	return choice;
 }
@@ -823,7 +838,7 @@ void BattlePhase::execute(PhaseContext& ctx) {
 			for (size_t i = 0; i < view.players.size(); ++i) {
 				// Allies never battle each other.
 				if (i != (size_t)playerIdx && static_cast<int>(i) != view.map.allyOf(playerIdx)) {
-					if (canBattle(view.map, terr.name, playerIdx, static_cast<int>(i), ctx.stormSector)) {
+					if (canBattle(view.map, terr.name, playerIdx, static_cast<int>(i), battleStorm(ctx))) {
 						contested = true;
 						break;
 					}
@@ -890,7 +905,7 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 		for (size_t i = 0; i < view.players.size(); ++i) {
 			const int d = static_cast<int>(i);
 			if (d == attackerIdx || d == view.map.allyOf(attackerIdx)) continue;
-			if (!canBattle(view.map, territoryName, attackerIdx, d, ctx.stormSector)) continue;
+			if (!canBattle(view.map, territoryName, attackerIdx, d, battleStorm(ctx))) continue;
 			if (!defenders.empty() && view.map.getCombatUnitsInTerritory(territoryName, d) <
 					view.map.getCombatUnitsInTerritory(territoryName, defenders[weakest])) {
 				weakest = static_cast<int>(defenders.size());

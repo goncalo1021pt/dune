@@ -30,5 +30,8 @@ public:
 	// The winners this Mentat Pause, by player index, ignoring the Bene
 	// Gesserit prediction: a faction without an ally holding 3 strongholds,
 	// or an alliance holding 4 between them. Empty when nobody wins.
-	static std::vector<int> winningSide(const GameMap& map, int playerCount, int allianceStrongholds = 4);
+	// contestedDontCount: a stronghold shared with an enemy counts for nobody
+	// (table rule, #124).
+	static std::vector<int> winningSide(const GameMap& map, int playerCount, int allianceStrongholds = 4,
+		bool contestedDontCount = false);
 };

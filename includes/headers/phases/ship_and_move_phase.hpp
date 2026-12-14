@@ -12,6 +12,10 @@ public:
 	void execute(PhaseContext& ctx) override;
 
 private:
+	// Who had forces in Arrakeen or Carthag as the phase began (table rule
+	// "ornithopters before shipping", #124).
+	std::vector<bool> heldCityAtStart;
+
 	// === SHIPMENT ===
 
 	bool executePlayerShipment(PhaseContext& ctx, Player* player);

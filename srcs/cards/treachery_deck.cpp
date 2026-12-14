@@ -6,7 +6,7 @@ TreacheryDeck::TreacheryDeck(std::mt19937& rng_)
 	: deck(), discardPile(), deckIndex(0), rng(rng_) {
 }
 
-void TreacheryDeck::initialize() {
+void TreacheryDeck::initialize(int extraKarama) {
 	deck.clear();
 	discardPile.clear();
 	deckIndex = 0;
@@ -50,6 +50,15 @@ void TreacheryDeck::initialize() {
 
 	for (const auto& card : baseCards) {
 		deck.push_back(card);
+	}
+	for (int k = 0; k < extraKarama; ++k) {
+		for (const auto& card : baseCards) {
+			if (card.name != "Karama") continue;
+			treacheryCard extra = card;
+			extra.id = static_cast<int>(deck.size()) + 100;
+			deck.push_back(extra);
+			break;
+		}
 	}
 
 	// Shuffle the deck

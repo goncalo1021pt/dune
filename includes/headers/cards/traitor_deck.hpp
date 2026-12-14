@@ -26,6 +26,8 @@ class TraitorDeck {
 		// traitors); empty = every faction.
 		void initialize(const std::vector<std::string>& factionsInPlay = {});
 		traitorCard drawCard();
+		// Puts the last n cards drawn back and shuffles the undrawn cards.
+		void returnLast(int n);
 		int remainingCards() const;
 		int getTotalCards() const;
 };
