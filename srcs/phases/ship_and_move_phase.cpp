@@ -248,7 +248,7 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 				auto resp = ctx.adapter->requestDecision(req);
 				doFlip = resp && resp->valid && resp->payload_json == "y";
 			} else {
-				doFlip = (view.map.countCombatFactionsInTerritory(terr.name) > 0);
+				doFlip = true;   // AI: to battle, or to hold a territory it is alone in
 			}
 
 			if (doFlip) {
@@ -553,7 +553,7 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 	const int fighters = view.map.getCombatUnitsInTerritorySector(source.territory, factionIndex, source.sector);
 	const int fromFighters = std::min(normalUnits, std::max(0, fighters - eliteUnits));
 	const int fromAdvisors = normalUnits - fromFighters;
-	const bool arriveAsAdvisors = fromAdvisors > 0 && view.map.countCombatFactionsInTerritory(toTerritory) > 0;
+	const bool arriveAsAdvisors = view.map.arriveAsAdvisors(toTerritory, factionIndex, fromAdvisors > 0);
 	if (fromFighters + eliteUnits > 0) {
 		view.map.removeUnitsFromTerritorySector(source.territory, factionIndex, fromFighters, eliteUnits, source.sector);
 	}
@@ -679,8 +679,9 @@ std::vector<std::string> ShipAndMovePhase::getValidDeploymentTargets(
 	auto isValid = [&](const territory& terr) -> bool {
 		// Cannot ship into a sector that is fully in storm.
 		if (!GameMap::canEnterTerritory(&terr, shipStorm(ctx, factionIndex))) return false;
-		// Bene Gesserit forces arrive as advisors where others have fighters.
-		if (beneAdvanced && view.map.countCombatFactionsInTerritory(terr.name) > 0) {
+		// Bene Gesserit forces arrive as advisors where others have fighters,
+		// unless they have fighters there themselves.
+		if (beneAdvanced && view.map.arriveAsAdvisors(terr.name, factionIndex, true)) {
 			return view.map.canAddAdvisorToTerritory(terr.name, factionIndex);
 		}
 		return view.map.canAddFactionToTerritory(terr.name, factionIndex);
@@ -711,8 +712,7 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 		auto* bg = dynamic_cast<BeneGesseritAbility*>(player->getFactionAbility());
 		if (bg) {
 			bg->beginTurn(ctx.turnNumber);
-			const bool unoccupiedByCombatForces = (view.map.countCombatFactionsInTerritory(territoryName) == 0);
-			asAdvisor = !unoccupiedByCombatForces;
+			asAdvisor = view.map.arriveAsAdvisors(territoryName, player->getFactionIndex(), true);
 		}
 	}
 
@@ -767,14 +767,8 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 	view.map.addUnitsToTerritory(territoryName, player->getFactionIndex(),
 	                              normalUnits, eliteUnits, effectiveSector, asAdvisor);
 
-	// Notify factions that a shipment payment was made (Guild hook + Bene advisors).
-	for (size_t i = 0; i < ctx.players.size(); ++i) {
-		FactionAbility* ability = ctx.getAbility(static_cast<int>(i));
-		if (ability) {
-			ability->onOtherFactionShipped(ctx, player->getFactionIndex(), cost, territoryName, true);
-		}
-	}
-
+	// Intrusion first: fighters that become advisors may be joined by the free
+	// advisor below; fighters that stay may not.
 	if (ctx.featureSettings.beneGesseritAdvisors) {
 		for (size_t i = 0; i < ctx.players.size(); ++i) {
 			auto* bg = dynamic_cast<BeneGesseritAbility*>(ctx.getAbility(static_cast<int>(i)));
@@ -794,6 +788,14 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 			if (flip) {
 				bg->flipFightersToAdvisors(ctx, territoryName);
 			}
+		}
+	}
+
+	// Notify factions that a shipment payment was made (Guild hook + Bene advisors).
+	for (size_t i = 0; i < ctx.players.size(); ++i) {
+		FactionAbility* ability = ctx.getAbility(static_cast<int>(i));
+		if (ability) {
+			ability->onOtherFactionShipped(ctx, player->getFactionIndex(), cost, territoryName, true);
 		}
 	}
 	
@@ -1111,27 +1113,26 @@ bool ShipAndMovePhase::moveUnits(PhaseContext& ctx, int factionIndex,
 		                                         normalUnits, eliteUnits, fromSector, false);
 	}
 
-	if (movingAsAdvisor) {
-		bool destinationHasCombat = (view.map.countCombatFactionsInTerritory(toTerritory) > 0);
-		bool keepAdvisor = destinationHasCombat; // AI default: keep advisor when combat present
+	bool arriveAsAdvisors = false;
+	if (beneAdvanced) {
+		// Only advisors going where others have fighters, and none of their own
+		// forces are, have a choice: stay advisors (AI default) or fight.
+		bool stay = movingAsAdvisor;
 		const bool withAlly = view.map.allyHasForcesIn(toTerritory, factionIndex) &&
-			view.map.getTerritory(toTerritory)->terrain != terrainType::northPole;
-		if (withAlly) {
-			keepAdvisor = true;   // fighters may not join their ally
-		} else if (destinationHasCombat && ctx.adapterFor(factionIndex)) {
+			view.map.getTerritory(toTerritory)->terrain != terrainType::northPole;   // advisorsWithAlly: no fighters there
+		const bool choice = !withAlly && view.map.arriveAsAdvisors(toTerritory, factionIndex, true) !=
+			view.map.arriveAsAdvisors(toTerritory, factionIndex, false);
+		if (movingAsAdvisor && choice && ctx.adapterFor(factionIndex)) {
 			DecisionRequest req;
 			req.kind = "yn";
 			req.actor_index = factionIndex;
 			req.prompt = "[Bene Gesserit] Keep moved units as advisors in " + toTerritory + "?";
-			auto resp = ctx.adapter->requestDecision(req);
-			keepAdvisor = resp && resp->valid && resp->payload_json == "y";
+			auto resp = ctx.adapterFor(factionIndex)->requestDecision(req);
+			stay = resp && resp->valid && resp->payload_json == "y";
 		}
-		view.map.addUnitsToTerritory(toTerritory, factionIndex,
-		                              normalUnits, eliteUnits, toSector, keepAdvisor);
-	} else {
-		view.map.addUnitsToTerritory(toTerritory, factionIndex,
-		                              normalUnits, eliteUnits, toSector, false);
+		arriveAsAdvisors = view.map.arriveAsAdvisors(toTerritory, factionIndex, stay);
 	}
+	view.map.addUnitsToTerritory(toTerritory, factionIndex, normalUnits, eliteUnits, toSector, arriveAsAdvisors);
 
 	if (ctx.featureSettings.beneGesseritAdvisors) {
 		for (size_t i = 0; i < ctx.players.size(); ++i) {

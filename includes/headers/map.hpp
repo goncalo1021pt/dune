@@ -184,6 +184,11 @@ class GameMap {
 		int allyOf(int factionIndex) const;
 		// Whether factionIndex's ally has any forces (advisors too) in the territory.
 		bool allyHasForcesIn(const std::string& territoryName, int factionIndex) const;
+		// Bene Gesserit forces arriving in a territory: advisors or fighters?
+		// A territory holds only one kind of them, and arrivals take the kind
+		// already there (designer ruling). Else they are fighters where nobody
+		// has fighters, and `wantAdvisors` decides where others do.
+		bool arriveAsAdvisors(const std::string& territoryName, int factionIndex, bool wantAdvisors) const;
 		// Table rule (#124): Bene Gesserit advisors may share a territory with
 		// their ally. Then allyHasForcesIn ignores advisors, and advisors may
 		// join the ally; fighters still may not.
