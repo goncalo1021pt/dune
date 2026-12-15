@@ -5,6 +5,7 @@
 #include "events/event_recorder.hpp"
 #include "factions/faction_ability.hpp"
 #include "game.hpp"
+#include "passive_players.hpp"
 #include "player.hpp"
 #include "settings.hpp"
 
@@ -106,13 +107,17 @@ TEST_SUITE("Factions") {
 
 TEST_CASE("without the Guild and the Fremen, the most strongholds win at the turn limit") {
 	const std::vector<std::string> f = {"Atreides", "Harkonnen", "Emperor", "Bene Gesserit"};
-	int limitEndings = 0;
-	for (unsigned int seed = 1; seed <= 40; ++seed) {
-		const std::string events = play(f, seed, defaultFeatureSettings());
-		if (events.find("neither the Spacing Guild nor the Fremen are in play") != std::string::npos) ++limitEndings;
+	// Everybody passes, so nobody wins before the turn limit.
+	for (unsigned int seed = 1; seed <= 5; ++seed) {
+		CAPTURE(seed);
+		Game g(4, seed, true, defaultFeatureSettings(), f);
+		g.setInteractionAdapter(std::make_unique<PassivePlayers>());
+		EventRecorder rec;
+		rec.attach(g.getEventBus());
+		g.runGame();
+		CHECK(rec.dumpJsonLines().find("neither the Spacing Guild nor the Fremen are in play") != std::string::npos);
+		rec.detach();
 	}
-	MESSAGE("turn-limit endings: " << limitEndings);
-	CHECK(limitEndings > 0);
 }
 
 }

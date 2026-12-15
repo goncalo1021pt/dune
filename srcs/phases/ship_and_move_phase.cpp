@@ -2,6 +2,7 @@
 #include "phases/ship_and_move_phase.hpp"
 #include "game.hpp"
 #include "map.hpp"
+#include "phases/ai_strategy.hpp"
 #include "player.hpp"
 #include <iostream>
 #include <algorithm>
@@ -438,7 +439,7 @@ bool ShipAndMovePhase::executePlayerShipment(PhaseContext& ctx, Player* player) 
 		}
 	}
 
-	if (player->getUnitsReserve() <= 0) {
+	if (player->getUnitsReserve() + player->getEliteUnitsReserve() <= 0) {
 		if (ctx.logger) ctx.logger->logDebug("Shipment: No units in reserve");
 		return false;
 	}
@@ -775,7 +776,9 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 			if (!bg) continue;
 			if (static_cast<int>(i) == player->getFactionIndex()) continue;
 			if (view.map.getCombatUnitsInTerritory(territoryName, static_cast<int>(i)) <= 0) continue;
-			bool flip = true; // AI default: always flip
+			// The AI steps aside from a fight it would likely lose.
+			bool flip = AiStrategy::holdChance(ctx, static_cast<int>(i), AiStrategy::forcesIn(ctx, territoryName, static_cast<int>(i)),
+				ctx.players[i]->getSpice(), territoryName) < 0.45;
 			if (ctx.adapterFor(static_cast<int>(i))) {
 				DecisionRequest req;
 				req.kind = "yn";
@@ -1142,7 +1145,9 @@ bool ShipAndMovePhase::moveUnits(PhaseContext& ctx, int factionIndex,
 			if (!bg) continue;
 			if (static_cast<int>(i) == factionIndex) continue;
 			if (view.map.getCombatUnitsInTerritory(toTerritory, static_cast<int>(i)) <= 0) continue;
-			bool flip = true; // AI default: always flip
+			// The AI steps aside from a fight it would likely lose.
+			bool flip = AiStrategy::holdChance(ctx, static_cast<int>(i), AiStrategy::forcesIn(ctx, toTerritory, static_cast<int>(i)),
+				ctx.players[i]->getSpice(), toTerritory) < 0.45;
 			if (ctx.adapterFor(static_cast<int>(i))) {
 				DecisionRequest req;
 				req.kind = "yn";
@@ -1188,142 +1193,6 @@ bool ShipAndMovePhase::isValidMovement(PhaseContext& ctx, int factionIndex,
 	return std::find(reachable.begin(), reachable.end(), toTerritory) != reachable.end();
 }
 
-// ============================================================================
-// AI DECISIONS
-// ============================================================================
-
-// --- AI (#71) ---------------------------------------------------------------
-// The AI plays to win: 3 strongholds (4 with an ally). Shipping and movement
-// score each possible target: an open stronghold first, then a stronghold it
-// can outnumber, then uncontested spice. It keeps a garrison in strongholds
-// it holds and keeps some spice back for bidding and revival.
-namespace {
-
-bool isStronghold(const territory* t) {
-	return t && t->terrain == terrainType::city;
-}
-
-// Forces of every faction except `me` and my ally in a territory.
-int enemyForcesIn(PhaseContext& ctx, const std::string& t, int me) {
-	const int ally = ctx.map.allyOf(me);
-	int n = 0;
-	for (int i = 0; i < ctx.playerCount; ++i) {
-		if (i == me || i == ally) continue;
-		n += ctx.map.getCombatUnitsInTerritory(t, i);
-	}
-	return n;
-}
-
-// Strongholds a faction and its ally hold.
-int strongholdsHeldBySide(PhaseContext& ctx, int p) {
-	const int ally = ctx.map.allyOf(p);
-	int n = 0;
-	for (const auto& t : ctx.map.getTerritories()) {
-		if (t.terrain != terrainType::city) continue;
-		if (ctx.map.isControlled(t.name, p) || (ally >= 0 && ctx.map.isControlled(t.name, ally))) ++n;
-	}
-	return n;
-}
-
-// True if an enemy holding `t` is one stronghold short of winning (3 alone,
-// 4 or 3 with an ally, per the rules): taking it from them blocks the win.
-bool blocksAWin(PhaseContext& ctx, const std::string& t, int me) {
-	const int myAlly = ctx.map.allyOf(me);
-	for (int p = 0; p < ctx.playerCount; ++p) {
-		if (p == me || p == myAlly || !ctx.map.isControlled(t, p)) continue;
-		const int need = ctx.map.allyOf(p) >= 0 ? ctx.featureSettings.allianceStrongholds : 3;
-		if (strongholdsHeldBySide(ctx, p) >= need - 1) return true;
-	}
-	return false;
-}
-
-// The edge in forces the AI wants before attacking a stronghold: 2 early,
-// none from turn 7 (the aggressor wins ties, and the Spacing Guild wins if
-// nobody does by the end), 1 to stop someone about to win.
-int attackMargin(const PhaseContext& ctx, bool blocking) {
-	if (ctx.turnNumber >= 7) return 0;
-	return blocking ? 1 : 2;
-}
-
-// How much a stronghold is worth taking with `forces` against `enemy`
-// forces there (0 = not worth it). Open ones first, then ones it can take.
-int strongholdScore(const PhaseContext& ctx, int forces, int enemy, bool blocking) {
-	if (enemy == 0) return 30;
-	if (forces < enemy + attackMargin(ctx, blocking)) return 0;
-	return blocking ? 28 : 20 - std::min(enemy, 10);
-}
-
-// Forces to keep in a stronghold the AI holds.
-constexpr int kGarrison = 3;
-
-} // namespace
-
-ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::aiDecideDeployment(
-	PhaseContext& ctx, Player* player) const {
-	
-	auto view = ctx.getShipAndMoveView();
-	const int me = player->getFactionIndex();
-
-	DeploymentDecision decision;
-	decision.shouldDeploy = false;
-	decision.normalUnits  = 0;
-	decision.eliteUnits   = 0;
-	decision.sector       = -1;
-	decision.spiceCost    = 0;
-	
-	const int spice = canSpend(ctx, player);
-	const int reserve = player->getUnitsReserve();
-	if (reserve <= 0) return decision;
-	// Keep a little spice for bidding and revival.
-	const int budget = spice - std::min(4, spice / 3);
-	
-	std::vector<std::string> validTargets = getValidDeploymentTargets(ctx, me);
-	if (validTargets.empty()) return decision;
-
-	int bestScore = 0;
-	for (const auto& name : validTargets) {
-		const territory* terr = view.map.getTerritory(name);
-		if (!terr) continue;
-		const int sector = GameMap::firstSafeSector(terr, ctx.stormSector);
-		if (sector == -1) continue;
-		int affordable = reserve;
-		while (affordable > 0 && calculateDeploymentCost(terr, affordable, player) > budget) --affordable;
-		if (affordable <= 0) continue;
-
-		// Open to advisors only (advisorsWithAlly): nothing to take there.
-		if (view.map.allyHasForcesIn(name, me)) continue;
-		const int enemy = enemyForcesIn(ctx, name, me);
-		const int mine = view.map.getCombatUnitsInTerritory(name, me);
-		int score = 0;
-		int want = 0;
-		if (isStronghold(terr)) {
-			if (mine > 0 && enemy == 0) {
-				// Already ours: top up a thin garrison.
-				if (mine < kGarrison) { score = 12; want = kGarrison - mine; }
-			} else {
-				const bool blocking = enemy > 0 && blocksAWin(ctx, name, me);
-				want = std::max(kGarrison, enemy + attackMargin(ctx, blocking) + 1 - mine);
-				score = strongholdScore(ctx, std::min(affordable, want) + mine, enemy, blocking);
-			}
-		} else if (enemy == 0) {
-			const int spiceHere = view.map.getSpiceInTerritory(name);
-			if (spiceHere > 0) { score = std::min(10, spiceHere / 2 + 1); want = 2; }
-		}
-		if (want <= 0 || score <= 0) continue;
-		// Cheaper is better, as a tie-break.
-		const int units = std::min(want, affordable);
-		const int ranked = score * 10 - calculateDeploymentCost(terr, units, player);
-		if (ranked <= bestScore) continue;
-
-		bestScore = ranked;
-		decision.shouldDeploy  = true;
-		decision.territoryName = name;
-		decision.normalUnits   = units;
-		decision.sector        = sector;
-		decision.spiceCost     = calculateDeploymentCost(terr, units, player);
-	}
-	return decision;
-}
 
 // Shipping and moving are chains of questions. Every question after the
 // first may be answered with kDecisionBack ("<back>") to re-ask the previous
@@ -1714,66 +1583,3 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 	return decision;
 }
 
-ShipAndMovePhase::MovementDecision ShipAndMovePhase::aiDecideMovement(
-	PhaseContext& ctx, Player* player, int movementRange) const {
-
-	auto view = ctx.getShipAndMoveView();
-	const int me = player->getFactionIndex();
-
-	MovementDecision decision;
-	decision.shouldMove  = false;
-	decision.normalUnits = 0;
-	decision.eliteUnits  = 0;
-	decision.fromSector  = -1;
-	decision.toSector    = -1;
-
-	int bestScore = 0;
-	for (const auto& sourceName : view.map.getTerritoriesWithUnits(me)) {
-		const territory* src = view.map.getTerritory(sourceName);
-		if (!src) continue;
-		const bool srcStronghold = isStronghold(src);
-		const int srcEnemy = enemyForcesIn(ctx, sourceName, me);
-
-		for (const auto& stack : src->unitsPresent) {
-			if (stack.factionOwner != me || stack.advisor) continue;
-			if (!GameMap::canLeaveSector(stack.sector, ctx.stormSector)) continue;
-			// Hold strongholds: leave a garrison, and don't walk out of a fight.
-			int keep = 0;
-			if (srcStronghold) keep = (srcEnemy > 0) ? stack.normal_units + stack.elite_units : kGarrison;
-			const int keepNormal = std::min(keep, stack.normal_units);
-			const int keepElite = std::min(keep - keepNormal, stack.elite_units);
-			const int normal = stack.normal_units - keepNormal;
-			const int elite = stack.elite_units - keepElite;
-			const int forces = normal + elite;
-			if (forces <= 0) continue;
-
-			for (const auto& name : getReachableTerritories(ctx, sourceName, stack.sector, movementRange, me)) {
-				if (name == sourceName) continue;
-				const territory* t = view.map.getTerritory(name);
-				if (!t) continue;
-				const int enemy = enemyForcesIn(ctx, name, me);
-				const int mine = view.map.getCombatUnitsInTerritory(name, me);
-				int score = 0;
-				if (isStronghold(t)) {
-					if (mine > 0 && enemy == 0) score = (mine < kGarrison) ? 12 : 0;
-					else score = strongholdScore(ctx, forces + mine, enemy, enemy > 0 && blocksAWin(ctx, name, me));
-				} else if (enemy == 0 && !srcStronghold) {
-					const int spiceHere = view.map.getSpiceInTerritory(name);
-					if (spiceHere > 0) score = std::min(10, spiceHere / 2 + 1);
-				}
-				if (score <= bestScore) continue;
-				const int toSector = GameMap::firstSafeSector(t, ctx.stormSector);
-				if (toSector == -1) continue;
-				bestScore = score;
-				decision.shouldMove    = true;
-				decision.fromTerritory = sourceName;
-				decision.fromSector    = stack.sector;
-				decision.toTerritory   = name;
-				decision.toSector      = toSector;
-				decision.normalUnits   = normal;
-				decision.eliteUnits    = elite;
-			}
-		}
-	}
-	return decision;
-}
