@@ -827,6 +827,21 @@ bool ReactionEngine::blockedThisPhase(const PhaseContext& ctx, int ownerIdx,
 	return false;
 }
 
+bool ReactionEngine::holdsKarama(const PhaseContext& ctx, int playerIndex) {
+	return !findKaramaCard(*ctx.players[playerIndex], ctx.featureSettings.beneGesseritWorthlessKarama).empty();
+}
+
+bool ReactionEngine::playKarama(PhaseContext& ctx, int playerIndex, const std::string& effect) {
+	Player* player = ctx.players[playerIndex];
+	const std::string card = findKaramaCard(*player, ctx.featureSettings.beneGesseritWorthlessKarama);
+	if (card.empty()) return false;
+	ctx.discardCard(player, card);
+	ctx.announce(EventType::TREACHERY_CARD_PLAYED,
+		player->getFactionName() + " plays " + card + (card == "Karama" ? ": " : " as a Karama: ") + effect,
+		player->getFactionName(), "", {{"card", card}, {"window", reactionWindowName(ReactionWindow::None)}});
+	return true;
+}
+
 bool ReactionEngine::dispatchKaramaBlock(PhaseContext& ctx, int ownerIdx,
 	const std::string& advantageLabel) {
 	if (ownerIdx < 0 || ownerIdx >= static_cast<int>(ctx.players.size())) {

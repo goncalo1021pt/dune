@@ -118,6 +118,11 @@ public:
 	// first worthless card in hand stands in.
 	// worthlessCounts: the Bene Gesserit advanced rule is on.
 	static std::string findKaramaCard(const Player& player, bool worthlessCounts = true);
+	// The card text's other uses: shipping at the Guild's price, and taking an
+	// auctioned card without paying. holdsKarama says whether a player can;
+	// playKarama spends the card and announces "<faction> plays Karama: <effect>".
+	static bool holdsKarama(const PhaseContext& ctx, int playerIndex);
+	static bool playKarama(PhaseContext& ctx, int playerIndex, const std::string& effect);
 
 	// Apply a Karama play: remove the named card from the player's hand and
 	// push it to the deck's discard pile. Returns false if the card is not

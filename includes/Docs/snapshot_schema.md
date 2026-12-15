@@ -257,7 +257,8 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `battle.voice` / `battle.voice_command` | yn / select | Bene Gesserit Voice, also against their ally's opponent (#107). With the rule `voice_exact_card` the command is only "Must play" / "Must not play", followed by `battle.voice_card` |
 | `battle.voice_card` | select | Rule `voice_exact_card`: the one card the Voice names (options = card names) |
 | `battle.prescience` | select | Atreides prescience: which element to see, also in their ally's battles (#107; the answer is known by Atreides and the ally) |
-| `bidding.bid` | int | your bid; `0` passes, anything else must beat `current_bid` (`int_max` = your spice plus what your ally and a backing Emperor let you use; you're only asked when you can raise). Context: `card_number`, `card_count`, `current_bid`, `high_bidder` (`""` = none yet), `still_in` (comma-separated factions), `spice` (your own), `ally_spice` (what your ally lets you use, #107), `backer_spice` (what the Emperor backs you with, #124), `hand`, `hand_limit`, and `card` (the card's name) only when Atreides is asked (prescience) |
+| `bidding.bid` | int | your bid; `0` passes, anything else must beat `current_bid` (`int_max` = your spice plus what your ally and a backing Emperor let you use; you're only asked when you can raise). Context: `card_number`, `card_count`, `current_bid`, `high_bidder` (`""` = none yet), `still_in` (comma-separated factions), `spice` (your own), `ally_spice` (what your ally lets you use, #107), `backer_spice` (what the Emperor backs you with, #124), `hand`, `hand_limit`, `karama` (`"1"` = they hold a Karama, so `int_max` goes past their spice), and `card` (the card's name) only when Atreides is asked (prescience) |
+| `bidding.karama` | yn | you won a card you can pay for (context `price`): play a Karama to take it without paying? A bid past your means plays it without asking |
 | `nexus.break` | yn | break your alliance (context `ally`) |
 | `nexus.propose` | select | propose an alliance: options are the factions without an ally; `allow_none` = don't |
 | `nexus.accept` | yn | accept a proposed alliance (context `from`) |
@@ -286,6 +287,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `ship.free_force` | yn | Bene Gesserit, when another faction ships from off-planet: send 1 force free to `territory` (the Polar Sink; with the advisors rule, an advisor to the same territory) |
 | `ship.type` | select | Spacing Guild: normal shipment, cross-ship or back to reserves. The Guild's ally gets the first two (#107) |
 | `ship.from` / `ship.to` | select | territory to ship from (Guild) / to. Options are territory names. `ship.to` context: `forces` (in reserve), `spice` (yours plus your ally's offer). Only territories where one force is affordable are offered |
+| `ship.karama` | yn | after `ship.to`, when you hold a Karama: play it to ship at the Guild's price (context `territory`) |
 | `ship.count` | int | forces to ship; `int_max` is capped by your spice (plus your ally's offer). Context: `territory`, `spice` |
 | `ship.from_sector` / `ship.sector` / `move.from_sector` / `move.sector` | select | a sector; options start `"Sector <n>"`. Context: `territory` |
 | `move.from` / `move.to` | select | territory to move from / to. Context: `range` (move.from), `from` and `forces` (move.to) |
