@@ -216,6 +216,13 @@ void BeneGesseritAbility::onOtherFactionShipped(PhaseContext& ctx, int shippingF
 		return;
 	}
 
+	// Not where an ally has forces, nor beside their own fighters (a territory
+	// holds only one kind of Bene Gesserit force).
+	if (!ctx.map.canAddAdvisorToTerritory(destinationTerritory, beneIndex) ||
+		ctx.map.getCombatUnitsInTerritory(destinationTerritory, beneIndex) > 0) {
+		return;
+	}
+
 	bool shipAdvisor = true;
 	if (ctx.adapterFor(beneIndex)) {
 		DecisionRequest req;
@@ -228,10 +235,6 @@ void BeneGesseritAbility::onOtherFactionShipped(PhaseContext& ctx, int shippingF
 	}
 
 	if (!shipAdvisor) return;
-
-	if (!ctx.map.canAddAdvisorToTerritory(destinationTerritory, beneIndex)) {
-		return;
-	}
 
 	ctx.map.addUnitsToTerritory(destinationTerritory, beneIndex, 1, 0, -1, true);
 	bene->deployUnits(1);

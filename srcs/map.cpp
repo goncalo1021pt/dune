@@ -365,6 +365,7 @@ int GameMap::flipFightersToAdvisors(const std::string& territoryName, int factio
 
 	int remaining = count;
 	int flipped = 0;
+	std::vector<std::pair<int, int>> moves;   // (sector, forces); added after the loop, as adding may grow unitsPresent
 	for (auto& stack : terr->unitsPresent) {
 		if (stack.factionOwner != factionIndex || stack.advisor || stack.normal_units <= 0) continue;
 		if (remaining == 0) break;
@@ -376,7 +377,10 @@ int GameMap::flipFightersToAdvisors(const std::string& territoryName, int factio
 		}
 		stack.normal_units -= move;
 		flipped += move;
-		addUnitsToTerritory(territoryName, factionIndex, move, 0, stack.sector, true);
+		moves.push_back({stack.sector, move});
+	}
+	for (const auto& [sector, n] : moves) {
+		addUnitsToTerritory(territoryName, factionIndex, n, 0, sector, true);
 	}
 
 	terr->unitsPresent.erase(
@@ -393,6 +397,7 @@ int GameMap::flipAdvisorsToFighters(const std::string& territoryName, int factio
 
 	int remaining = count;
 	int flipped = 0;
+	std::vector<std::pair<int, int>> moves;   // (sector, forces); added after the loop, as adding may grow unitsPresent
 	for (auto& stack : terr->unitsPresent) {
 		if (stack.factionOwner != factionIndex || !stack.advisor || stack.normal_units <= 0) continue;
 		if (remaining == 0) break;
@@ -404,7 +409,10 @@ int GameMap::flipAdvisorsToFighters(const std::string& territoryName, int factio
 		}
 		stack.normal_units -= move;
 		flipped += move;
-		addUnitsToTerritory(territoryName, factionIndex, move, 0, stack.sector, false);
+		moves.push_back({stack.sector, move});
+	}
+	for (const auto& [sector, n] : moves) {
+		addUnitsToTerritory(territoryName, factionIndex, n, 0, sector, false);
 	}
 
 	terr->unitsPresent.erase(
@@ -861,6 +869,12 @@ bool GameMap::canAddAdvisorToTerritory(const std::string& territoryName, int fac
 	// Advisors coexist with anyone, except an ally (allies never share a
 	// territory, unless the table rule lets advisors).
 	return advisorsWithAlly_ || terr->terrain == terrainType::northPole || !allyHasForcesIn(territoryName, factionIndex);
+}
+
+bool GameMap::arriveAsAdvisors(const std::string& territoryName, int factionIndex, bool wantAdvisors) const {
+	if (getCombatUnitsInTerritory(territoryName, factionIndex) > 0) return false;
+	if (getAdvisorUnitsInTerritory(territoryName, factionIndex) > 0) return true;
+	return wantAdvisors && countCombatFactionsInTerritory(territoryName) > 0;
 }
 
 std::vector<std::string> GameMap::getTerritoriesWithUnits(int factionIndex) const {

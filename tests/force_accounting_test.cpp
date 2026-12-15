@@ -95,7 +95,7 @@ TEST_CASE("and with the storm and ally table rules, answered at random") {
 	rules.advisorsWithAlly = true;
 	rules.voiceExactCard = true;
 	rules.karamaWholePhase = true;
-	int entered = 0;
+	int entered = 0, mixed = 0;
 	for (unsigned int seed = 1; seed <= 30; ++seed) {
 		CAPTURE(seed);
 		Game g(6, seed, true, rules);
@@ -103,11 +103,20 @@ TEST_CASE("and with the storm and ally table rules, answered at random") {
 		g.setHumanSeats({false, false, true, false, false, true});   // Fremen, Bene Gesserit
 		auto id = g.getEventBus().subscribe([&](const GameEvent& ge) {
 			if (ge.event.message.find("entering the storm") != std::string::npos) ++entered;
+			// Bene Gesserit (seat 5): never fighters and advisors together.
+			for (const territory& t : g.getTerritories()) {
+				bool fighters = false, advisors = false;
+				for (const auto& s : t.unitsPresent) {
+					if (s.factionOwner == 5) (s.advisor ? advisors : fighters) = true;
+				}
+				if (fighters && advisors) ++mixed;
+			}
 		});
 		checkForces(g);
 		g.getEventBus().unsubscribe(id);
 	}
 	CHECK(entered > 0);
+	CHECK(mixed == 0);
 }
 
 } // TEST_SUITE
