@@ -97,6 +97,8 @@ class Player {
 		// Leader management
 		void addLeader(const Leader& leader);
 		void killLeader(size_t aliveIndex);
+		// A leader of this player that died while captured (Harkonnen).
+		void addDeadLeader(const Leader& leader);
 		void reviveLeader(size_t deadIndex);
 		// Whether the Revival phase may revive one of this player's leaders.
 		bool canReviveLeader();

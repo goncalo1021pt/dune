@@ -47,6 +47,7 @@ enum class EventType {
 	FORCES_REVIVED,                 // forces back from the tanks
 	WORM_APPEARED,                  // Shai-Hulud on the spice blow
 	FACTION_ABILITY_USED,           // a public faction power (Voice, prescience question, ...)
+	PLAYER_DEAL,                    // spice given or cards traded between players (#124)
 	NEXUS,                          // Shai-Hulud after turn 1: alliances may be made and broken (#73)
 	ALLIANCE_FORMED,                // details: a, b (faction names)
 	ALLIANCE_BROKEN,                // details: a, b

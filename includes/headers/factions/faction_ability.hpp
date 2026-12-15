@@ -57,7 +57,7 @@ public:
 	// Atreides prescience intercepts here.
 	virtual void onOpponentBattlePlanRevealed(PhaseContext& ctx, int opponentIndex);
 	// Called after this faction wins a battle (Harkonnen captures leaders here)
-	virtual void onBattleWon(PhaseContext& ctx, int opponentIndex);
+	virtual void onBattleWon(PhaseContext& ctx, int opponentIndex, const std::string& territory);
 
 	// --- Traitor hooks ---
 	// Does this faction keep ALL traitor cards drawn? (Harkonnen only)

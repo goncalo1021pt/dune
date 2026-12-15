@@ -102,3 +102,31 @@ int TreacheryDeck::discardSize() const {
 const std::vector<std::string>& TreacheryDeck::getDiscardPile() const {
 	return discardPile;
 }
+
+treacheryCardType getTreacheryTypeFromName(const std::string& cardName) {
+	if (cardName == "Crysknife" || cardName == "Maula Pistol" ||
+		cardName == "Slip Tip" || cardName == "Stunner") {
+		return treacheryCardType::WEAPON_PROJECTILE;
+	}
+	if (cardName == "Chaumas" || cardName == "Chaumurky" ||
+		cardName == "Ellaca Drug" || cardName == "Gom Jabbar") {
+		return treacheryCardType::WEAPON_POISON;
+	}
+	if (cardName == "Lasgun") {
+		return treacheryCardType::WEAPON_SPECIAL;
+	}
+	if (cardName == "Shield") {
+		return treacheryCardType::DEFENSE_PROJECTILE;
+	}
+	if (cardName == "Snooper") {
+		return treacheryCardType::DEFENSE_POISON;
+	}
+	if (cardName == "Cheap Hero") {
+		return treacheryCardType::SPECIAL_LEADER;
+	}
+	if (cardName == "Baliset" || cardName == "Jubba Cloak" || cardName == "Kulon" ||
+		cardName == "La La La" || cardName == "Trip to Gamont") {
+		return treacheryCardType::WORTHLESS;
+	}
+	return treacheryCardType::SPECIAL;
+}

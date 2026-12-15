@@ -84,33 +84,23 @@ void HarkonnenAbility::placeStartingForces(PhaseContext& ctx) {
 	// Remaining 10 units in reserve
 }
 
-void HarkonnenAbility::onBattleWon(PhaseContext& ctx, int opponentIndex) {
-	if (opponentIndex < 0 || opponentIndex >= (int)ctx.players.size()) return;
-	
-	// Find Harkonnen player
-	int harkonnenIndex = -1;
-	for (size_t i = 0; i < ctx.players.size(); ++i) {
-		if (ctx.players[i]->getFactionAbility()->getFactionName() == "Harkonnen") {
-			harkonnenIndex = i;
-			break;
-		}
-	}
-	
+// Rulebook: after winning a battle the Harkonnen take a random leader from
+// the loser (not one used in another territory this turn), and either kill it
+// for 2 spice or keep it to fight with once.
+void HarkonnenAbility::onBattleWon(PhaseContext& ctx, int opponentIndex, const std::string& territory) {
+	if (opponentIndex < 0 || opponentIndex >= static_cast<int>(ctx.players.size())) return;
+	const int harkonnenIndex = ctx.playerOf("Harkonnen");
 	if (harkonnenIndex < 0) return;
-	
-	Player* harkonnen = ctx.players[harkonnenIndex];
 	Player* opponent = ctx.players[opponentIndex];
-	
-	// Get opponent's alive leaders
-	const auto& opponentLeaders = opponent->getAliveLeaders();
-	if (opponentLeaders.empty()) {
-		if (ctx.logger) {
-			Event e(EventType::BATTLE_RESOLVED,
-				"Harkonnen find no leader to capture",
-				ctx.turnNumber, "BATTLE");
-			e.playerFaction = "Harkonnen";
-			ctx.logger->logEvent(e);
-		}
+	const std::string from = opponent->getFactionName();
+
+	std::vector<Leader>& leaders = opponent->getAliveLeadersMutable();
+	std::vector<size_t> eligible;
+	for (size_t i = 0; i < leaders.size(); ++i) {
+		if (!leaders[i].hasBattled || leaders[i].battleTerritory == territory) eligible.push_back(i);
+	}
+	if (eligible.empty()) {
+		ctx.announce(EventType::BATTLE_RESOLVED, "Harkonnen find no leader to capture", "Harkonnen");
 		return;
 	}
 
@@ -121,76 +111,30 @@ void HarkonnenAbility::onBattleWon(PhaseContext& ctx, int opponentIndex) {
 		return;
 	}
 
-	int captureIdx = 0;
-	if (ctx.adapterFor(harkonnenIndex)) {
-		std::vector<std::string> options;
-		for (const auto& leader : opponentLeaders) {
-			options.push_back(leader.name + " (power:" + std::to_string(leader.power) + ")");
-		}
-		DecisionRequest req;
-		req.kind = "select";
-		req.actor_index = harkonnenIndex;
-		req.prompt = "[Harkonnen] Choose leader to capture from " + opponent->getFactionName() + ":";
-		req.options = options;
-		auto resp = ctx.adapter->requestDecision(req);
-		if (resp && resp->valid) {
-			for (int i = 0; i < static_cast<int>(options.size()); ++i) {
-				if (options[i] == resp->payload_json) { captureIdx = i; break; }
-			}
-		}
-	} else {
-		// AI: capture highest-power leader.
-		for (int i = 1; i < static_cast<int>(opponentLeaders.size()); ++i) {
-			if (opponentLeaders[i].power > opponentLeaders[captureIdx].power) {
-				captureIdx = i;
-			}
-		}
-	}
-
-	std::vector<Leader>& mutableOppLeaders = opponent->getAliveLeadersMutable();
-	if (captureIdx < 0 || captureIdx >= static_cast<int>(mutableOppLeaders.size())) {
-		return;
-	}
-
-	Leader captured = mutableOppLeaders[captureIdx];
+	std::uniform_int_distribution<size_t> pick(0, eligible.size() - 1);
+	const size_t index = eligible[pick(ctx.rng)];
+	Leader captured = leaders[index];
+	leaders.erase(leaders.begin() + static_cast<std::ptrdiff_t>(index));
+	captured.capturedFrom = opponentIndex;
 	addCapturedLeader(captured);
-	mutableOppLeaders.erase(mutableOppLeaders.begin() + captureIdx);
+	// Only the two of them see which leader it is.
+	const std::vector<int> knownBy{harkonnenIndex, opponentIndex};
+	ctx.announceSecret(EventType::BATTLE_RESOLVED, "Harkonnen capture a leader from " + from,
+		"Harkonnen capture " + captured.name + " from " + from, knownBy, "Harkonnen");
 
-	if (ctx.logger) {
-		Event e(EventType::BATTLE_RESOLVED,
-			"Harkonnen capture " + captured.name + " from " + opponent->getFactionName(),
-			ctx.turnNumber, "BATTLE");
-		e.playerFaction = "Harkonnen";
-		ctx.logger->logEvent(e);
-	}
-
-	// Immediately after capture, Harkonnen may execute the captured leader for 2 spice.
-	bool executeCapturedLeader = false;
-	if (ctx.adapterFor(harkonnenIndex)) {
-		DecisionRequest req;
-		req.kind = "yn";
-		req.actor_index = harkonnenIndex;
-		req.prompt = "[Harkonnen] Execute captured leader " + captured.name + " for 2 spice?";
-		auto resp = ctx.adapter->requestDecision(req);
-		executeCapturedLeader = resp && resp->valid && resp->payload_json == "y";
-	}
-
-	if (executeCapturedLeader) {
-		removeCapturedLeader(static_cast<int>(capturedLeaders.size()) - 1);
-		harkonnen->addSpice(2);
-
-		if (ctx.logger) {
-			Event e(EventType::BATTLE_RESOLVED,
-				"Harkonnen kill the captured " + captured.name + " for 2 spice",
-				ctx.turnNumber, "BATTLE");
-			e.playerFaction = "Harkonnen";
-			e.spiceValue = 2;
-			ctx.logger->logEvent(e);
-		}
-	}
+	// The AI kills the weak ones.
+	const bool kill = ctx.askYesNo(harkonnenIndex, "harkonnen.kill_captured",
+		"You captured " + captured.name + " (strength " + std::to_string(captured.power) + ") from " + from +
+			". Kill them for 2 spice? Otherwise they may fight for you once.",
+		captured.power <= 2, {{"leader", captured.name}, {"from", from}});
+	if (!kill) return;
+	killCapturedLeader(ctx, captured.name);
+	ctx.players[harkonnenIndex]->addSpice(2);
+	ctx.announceSecret(EventType::BATTLE_RESOLVED, "Harkonnen kill the captured leader for 2 spice",
+		"Harkonnen kill the captured " + captured.name + " for 2 spice", knownBy, "Harkonnen");
 }
 
-// --- Captured Leaders management ---
+// --- Captured leaders ---
 const std::vector<Leader>& HarkonnenAbility::getCapturedLeaders() const {
 	return capturedLeaders;
 }
@@ -199,16 +143,56 @@ void HarkonnenAbility::addCapturedLeader(const Leader& leader) {
 	capturedLeaders.push_back(leader);
 }
 
-void HarkonnenAbility::removeCapturedLeader(int capturedIndex) {
-	if (capturedIndex >= 0 && capturedIndex < static_cast<int>(capturedLeaders.size())) {
-		capturedLeaders.erase(capturedLeaders.begin() + capturedIndex);
+void HarkonnenAbility::fieldCapturedLeader(const std::string& name, const std::string& territory) {
+	for (Leader& l : capturedLeaders) {
+		if (l.name != name) continue;
+		l.hasBattled = true;
+		l.battleTerritory = territory;
+		l.usedByCaptor = true;
 	}
 }
 
-void HarkonnenAbility::clearCapturedLeaders() {
-	capturedLeaders.clear();
+namespace {
+// As its owner gets it back.
+Leader freed(Leader l) {
+	l.capturedFrom = -1;
+	l.usedByCaptor = false;
+	return l;
+}
+} // namespace
+
+bool HarkonnenAbility::killCapturedLeader(PhaseContext& ctx, const std::string& name) {
+	for (size_t i = 0; i < capturedLeaders.size(); ++i) {
+		if (capturedLeaders[i].name != name) continue;
+		const Leader l = capturedLeaders[i];
+		capturedLeaders.erase(capturedLeaders.begin() + static_cast<std::ptrdiff_t>(i));
+		ctx.players[l.capturedFrom]->addDeadLeader(freed(l));
+		return true;
+	}
+	return false;
 }
 
-bool HarkonnenAbility::hasCapturedLeaders() const {
-	return !capturedLeaders.empty();
+void HarkonnenAbility::returnCapturedLeaders(PhaseContext& ctx) {
+	const int harkonnen = ctx.playerOf("Harkonnen");
+	const bool all = harkonnen >= 0 && ctx.players[harkonnen]->getAliveLeaders().empty();
+	std::vector<Leader> kept;
+	for (const Leader& l : capturedLeaders) {
+		if (!all && !l.usedByCaptor) {
+			kept.push_back(l);
+			continue;
+		}
+		Player* owner = ctx.players[l.capturedFrom];
+		owner->addLeader(freed(l));
+		ctx.announce(EventType::FACTION_ABILITY_USED,
+			"Harkonnen return " + l.name + " to " + owner->getFactionName(), "Harkonnen", "",
+			{{"leader", l.name}, {"to", owner->getFactionName()}});
+	}
+	capturedLeaders = std::move(kept);
+}
+
+void HarkonnenAbility::resetCapturedLeaders() {
+	for (Leader& l : capturedLeaders) {
+		l.hasBattled = false;
+		l.battleTerritory.clear();
+	}
 }

@@ -167,6 +167,7 @@ picks, the Bene Gesserit prediction, Fremen and Atreides prescience.
 | `FORCES_REVIVED` | forces back from the tanks |
 | `WORM_APPEARED` | Shai-Hulud on the spice blow |
 | `FACTION_ABILITY_USED` | a public faction power: Voice, the prescience question (not its answer), advisor flips |
+| `PLAYER_DEAL` | house rules (#124): spice given or cards traded between players, or an offer turned down; `details.to`, `details.spice`. Only the two players' private message names the cards |
 | `NEXUS` | a Nexus starts (no faction), or a faction declines a proposed alliance |
 | `ALLIANCE_FORMED` / `ALLIANCE_BROKEN` | `details.a`, `details.b`: the two factions |
 | `GAME_ENDED` | `details.winners`: comma-separated factions (two when allies win together) |
@@ -180,7 +181,7 @@ A battle is `BATTLE_STARTED`, then (once both plans are committed)
 `BATTLE_PLANS_REVEALED`, optionally `TRAITOR_REVEALED`, then
 `BATTLE_RESOLVED`. Battles never overlap. After the result, battle
 abilities may emit more `BATTLE_RESOLVED` events without `details` (e.g.
-Harkonnen capturing a leader).
+Harkonnen capturing a leader; only they and the loser learn its name).
 
 | Event | `details` keys |
 |---|---|
@@ -246,7 +247,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 |---|---|---|
 | `setup.traitor` | select | your traitor, from the leaders you drew |
 | `battle.choose` | select | which of your battles to fight first |
-| `battle.leader` | select | your leader; options are `"<name> (power:<n>)"`, or `"Cheap Hero (power:0)"` |
+| `battle.leader` | select | your leader; options are `"<name> (power:<n>)"`, or `"Cheap Hero (power:0)"`. Context `captured` (Harkonnen, only when there are any): the comma-separated names among them that are captured leaders |
 | `battle.weapon` / `battle.defense` | select | a card for that slot; `allow_none` = you may play none |
 | `battle.dial` | int | strength to dial, `0..int_max` |
 | `battle.traitor` | yn | reveal the traitor leading the opposing forces. Harkonnen are also asked in their ally's battles (#107); then `context.ally` names the ally who wins |
@@ -255,7 +256,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `battle.voice` / `battle.voice_command` | yn / select | Bene Gesserit Voice, also against their ally's opponent (#107). With the rule `voice_exact_card` the command is only "Must play" / "Must not play", followed by `battle.voice_card` |
 | `battle.voice_card` | select | Rule `voice_exact_card`: the one card the Voice names (options = card names) |
 | `battle.prescience` | select | Atreides prescience: which element to see, also in their ally's battles (#107; the answer is known by Atreides and the ally) |
-| `bidding.bid` | int | your bid; `0` passes, anything else must beat `current_bid` (`int_max` = your spice plus what your ally lets you use; you're only asked when you can raise). Context: `card_number`, `card_count`, `current_bid`, `high_bidder` (`""` = none yet), `still_in` (comma-separated factions), `spice` (your own), `ally_spice` (what your ally lets you use, #107), `hand`, `hand_limit`, and `card` (the card's name) only when Atreides is asked (prescience) |
+| `bidding.bid` | int | your bid; `0` passes, anything else must beat `current_bid` (`int_max` = your spice plus what your ally and a backing Emperor let you use; you're only asked when you can raise). Context: `card_number`, `card_count`, `current_bid`, `high_bidder` (`""` = none yet), `still_in` (comma-separated factions), `spice` (your own), `ally_spice` (what your ally lets you use, #107), `backer_spice` (what the Emperor backs you with, #124), `hand`, `hand_limit`, and `card` (the card's name) only when Atreides is asked (prescience) |
 | `nexus.break` | yn | break your alliance (context `ally`) |
 | `nexus.propose` | select | propose an alliance: options are the factions without an ally; `allow_none` = don't |
 | `nexus.accept` | yn | accept a proposed alliance (context `from`) |
@@ -273,6 +274,11 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `ally.worm_protect` | yn | Fremen: protect the ally's forces (context `ally`, `territory`) from the worm |
 | `ally.support` | int | at the start of Bidding and of Ship and Move: how much of your spice your ally (context `ally`) may use this phase for `purpose` (`bids` / `shipments`), 0..your spice |
 | `ally.gift` | int | Emperor, once a turn at the start of Bidding: spice to give the ally (context `ally`), 0..your spice |
+| `harkonnen.kill_captured` | yn | Harkonnen, after a won battle: kill the leader just captured (context `leader`, `from`) for 2 spice, instead of keeping it to fight with once |
+| `deal.spice_to` / `deal.spice_amount` | select / int | House rule `spice_gifts` (#124), as Bidding starts: whom to give spice (`Nobody` or a faction), and how much (context `player`) |
+| `deal.card` / `deal.partner` / `deal.for` / `deal.price` | select / select / select / int | House rule `card_trading` (#124), as Bidding starts: the card to offer (`No trade` ends), to whom, for `Spice` or `One of their cards`, and the price. Context `card`, `player` |
+| `deal.accept` / `deal.swap` / `deal.confirm` | yn / select / yn | Answers to an offer: buy `card` from `player` for `price`; pick the card to give back (`No trade` refuses); the seller agrees to get `for_card` |
+| `emperor.back_bids` / `emperor.back_amount` | select / int | House rule `emperor_backs_bids` (#124), as Bidding starts: the non-ally whose bids the Emperor backs (or `Nobody`), and with how much spice |
 | `ship.type` | select | Spacing Guild: normal shipment, cross-ship or back to reserves. The Guild's ally gets the first two (#107) |
 | `ship.from` / `ship.to` | select | territory to ship from (Guild) / to. Options are territory names. `ship.to` context: `forces` (in reserve), `spice` (yours plus your ally's offer). Only territories where one force is affordable are offered |
 | `ship.count` | int | forces to ship; `int_max` is capped by your spice (plus your ally's offer). Context: `territory`, `spice` |
@@ -281,7 +287,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `move.count` | int | forces to move. Context: `from`, `to` |
 | `elite.count` | int | how many of the forces shipped or moved are elite |
 
-**Back (#103).** Shipping and moving are chains of questions (where, how
+**Back (#103).** Shipping, moving and deals (`deal.*`, for the player making the offer) are chains of questions (where, how
 many, elite, which sector). Every question after the first has
 `allow_back: true`: submitting the value `"<back>"` re-asks the previous
 question of the chain, so a misclick never commits an action. The first

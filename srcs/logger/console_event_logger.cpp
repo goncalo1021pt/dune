@@ -35,6 +35,7 @@ std::string ConsoleEventLogger::eventTypeToString(EventType type) const {
 		case EventType::FORCES_REVIVED: return "FORCES_REVIVED";
 		case EventType::WORM_APPEARED: return "WORM_APPEARED";
 		case EventType::FACTION_ABILITY_USED: return "FACTION_ABILITY_USED";
+		case EventType::PLAYER_DEAL: return "PLAYER_DEAL";
 		case EventType::NEXUS: return "NEXUS";
 		case EventType::ALLIANCE_FORMED: return "ALLIANCE_FORMED";
 		case EventType::ALLIANCE_BROKEN: return "ALLIANCE_BROKEN";

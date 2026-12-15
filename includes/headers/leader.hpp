@@ -8,6 +8,11 @@ struct Leader {
 	bool hasBattled;    // true if leader has already battled this turn
 	std::string battleTerritory;   // where it fought this turn (it may fight again there only)
 
+	// Captured by the Harkonnen: the player it belongs to (-1 = not captured),
+	// and whether its captor has fought with it (it then goes home).
+	int capturedFrom = -1;
+	bool usedByCaptor = false;
+
 	Leader(const std::string& leaderName = "default_leader_1", int p = 1);
 
 	// Static factory for default leaders

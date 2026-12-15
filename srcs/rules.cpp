@@ -37,7 +37,7 @@ const std::vector<BoolRule>& boolRules() {
 			"Once the Atreides have lost 7 forces in battles, the Kwisatz Haderach can join one of their leaders in one territory a turn: +2, and that leader can't turn traitor. Only a Lasgun/Shield explosion kills it.",
 			&GameFeatureSettings::atreidesKwisatzHaderach, true},
 		{"harkonnen_capture", "factions", "Harkonnen: capture leaders",
-			"After winning a battle the Harkonnen capture one of the loser's leaders, or kill it for 2 spice.",
+			"After winning a battle the Harkonnen take a random leader from the loser, and kill it for 2 spice or keep it to fight with once.",
 			&GameFeatureSettings::harkonnenCapture, true},
 		{"fremen_storm_deck", "factions", "Fremen: Storm Deck",
 			"The Storm Deck (1-6) moves the storm instead of two dials, and the Fremen see next turn's card.",
@@ -104,6 +104,18 @@ const std::vector<BoolRule>& boolRules() {
 		{"atreides_two_spice_cards", "house", "Atreides see two Spice cards",
 			"Before anyone moves, the Atreides look at the top two cards of the Spice deck (rulebook: the top card only).",
 			&GameFeatureSettings::atreidesTwoSpiceCards, true},
+		{"captured_leaders_are_traitors", "house", "Captured leaders stay loyal",
+			"When the Harkonnen fight with a captured leader against the faction it came from, that faction may call it a traitor without holding its traitor card.",
+			&GameFeatureSettings::capturedLeadersAreTraitors, true},
+		{"card_trading", "house", "Trade Treachery Cards",
+			"As Bidding starts, each player may offer others a Treachery Card for spice or for one of their cards (rulebook: cards never change hands).",
+			&GameFeatureSettings::cardTrading, true},
+		{"spice_gifts", "house", "Spice gifts",
+			"As Bidding starts, each player may give spice to any other player, allied or not.",
+			&GameFeatureSettings::spiceGifts, true},
+		{"emperor_backs_bids", "house", "Emperor backs other players' bids",
+			"As Bidding starts, the Emperor may let one player who isn't their ally bid with some of the Emperor's spice this phase. The bidder spends their own spice first.",
+			&GameFeatureSettings::emperorBacksBids, true},
 	};
 	return rules;
 }

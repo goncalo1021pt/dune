@@ -95,6 +95,10 @@ TEST_CASE("and with the storm and ally table rules, answered at random") {
 	rules.advisorsWithAlly = true;
 	rules.voiceExactCard = true;
 	rules.karamaWholePhase = true;
+	rules.capturedLeadersAreTraitors = true;
+	rules.cardTrading = true;
+	rules.spiceGifts = true;
+	rules.emperorBacksBids = true;
 	int entered = 0, mixed = 0;
 	for (unsigned int seed = 1; seed <= 30; ++seed) {
 		CAPTURE(seed);
