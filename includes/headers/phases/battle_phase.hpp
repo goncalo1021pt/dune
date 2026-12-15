@@ -1,6 +1,7 @@
 #pragma once
 
 #include "phase.hpp"
+#include "phases/ai_strategy.hpp"
 #include <map>
 #include <map.hpp>
 #include <leader.hpp>
@@ -57,6 +58,17 @@ class BattlePhase : public Phase {
 		int getBattleWheelChoice(PhaseContext& ctx, int playerIndex, int maxUnits,
 		                         const std::string& territoryName = "", int eliteStrength = 2);
 		
+		// What an AI seat knows of the current duel when it makes its plan.
+		struct AiDuel {
+			int foe = -1;
+			bool attacks = false;
+			int leader = -1;   // strength of the leader it plays; -1 = not chosen yet
+			bool hasWeapon = false;
+			bool hasDefense = false;
+		};
+		std::map<int, AiDuel> aiDuel;
+		AiStrategy::Plan aiPlan(PhaseContext& ctx, int playerIndex, const std::string& territoryName);
+
 		// Advanced combat (#123): the spice each player put in their plan this
 		// battle, set by getBattleWheelChoice.
 		std::map<int, int> planSpice;

@@ -6,6 +6,7 @@
 #include <cards/treachery_deck.hpp>
 #include "interaction/interaction_adapter.hpp"
 #include "factions/atreides_ability.hpp"
+#include "phases/ai_strategy.hpp"
 #include "factions/harkonnen_ability.hpp"
 #include "reactions/reaction_engine.hpp"
 #include <iostream>
@@ -97,6 +98,12 @@ std::vector<std::string> collectBattleCards(const Player* player, bool offense) 
 	return cards;
 }
 
+// Whether one of these is a real weapon or defense, not a worthless card.
+bool playsRealCard(const std::vector<std::string>& cards) {
+	return std::any_of(cards.begin(), cards.end(),
+		[](const std::string& c) { return !c.empty() && !isWorthlessCard(c); });
+}
+
 void removeOneCardInstance(std::vector<std::string>& cards, const std::string& cardName) {
 	if (cardName.empty()) return;
 	auto it = std::find(cards.begin(), cards.end(), cardName);
@@ -128,12 +135,11 @@ std::string selectBattleCard(PhaseContext& ctx, Player* player,
 		return (resp && resp->valid) ? resp->payload_json : "";
 	}
 
-	// AI / non-interactive fallback: pick first available.
-	auto view = ctx.getBattleView();
-	if (!view.interactiveMode) {
-		return available[0];
-	}
-	return available[0];
+	// The AI plays a real weapon or defense when it has one. The Lasgun comes
+	// last: with a Shield on the other side it destroys both.
+	auto rank = [](const std::string& card) { return isWorthlessCard(card) ? 2 : card == "Lasgun" ? 1 : 0; };
+	return *std::min_element(available.begin(), available.end(),
+		[&](const std::string& a, const std::string& b) { return rank(a) < rank(b); });
 }
 
 bool weaponKillsLeader(const std::string& weaponCard, const std::string& defenseCard) {
@@ -996,6 +1002,13 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 	auto view = ctx.getBattleView();
 	planSpice.clear();
 	planHalves.clear();
+	aiDuel.clear();
+	aiDuel[attackerIdx] = {defenderIdx, true, -1, false, false};
+	aiDuel[defenderIdx] = {attackerIdx, false, -1, false, false};
+	for (auto& [idx, duel] : aiDuel) {
+		duel.hasWeapon = playsRealCard(collectBattleCards(view.players[idx], true));
+		duel.hasDefense = playsRealCard(collectBattleCards(view.players[idx], false));
+	}
 	Player* attacker = view.players[attackerIdx];
 	Player* defender = view.players[defenderIdx];
 	if (ctx.logger) {
@@ -1186,6 +1199,10 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 		if (thisIsLockedOpponent && lockedElement.hasDial) {
 			outDialValue = lockedElement.dialValue;
 		} else {
+			AiDuel& duel = aiDuel[playerIdx];
+			duel.leader = outLeaderPower + (outKH ? AtreidesAbility::kKwisatzHaderachStrength : 0);
+			duel.hasWeapon = playsRealCard({outWeapon});
+			duel.hasDefense = playsRealCard({outDefense});
 			int units = view.map.getCombatUnitsInTerritory(territoryName, playerIdx);
 			outDialValue = getBattleWheelChoice(ctx, playerIdx, units, territoryName, eliteStrength);
 		}
@@ -1825,24 +1842,27 @@ int BattlePhase::unitsForHalves(const PhaseContext& ctx, int playerIdx, int halv
 	return total;
 }
 
+AiStrategy::Plan BattlePhase::aiPlan(PhaseContext& ctx, int playerIndex, const std::string& territoryName) {
+	const AiDuel& duel = aiDuel[playerIndex];
+	return AiStrategy::bestPlan(ctx, playerIndex, duel.foe, duel.attacks, territoryName, duel.leader,
+		duel.hasWeapon, duel.hasDefense);
+}
+
 int BattlePhase::advancedWheelChoice(PhaseContext& ctx, int playerIndex, int maxUnits,
 	const std::string& territoryName, int eliteStrength) {
 	auto view = ctx.getBattleView();
 	Player* player = view.players[playerIndex];
 	auto [n, e] = view.map.getCombatUnitBreakdown(territoryName, playerIndex);
 	const int forces = std::max(0, std::min(maxUnits, n + e));
-	const territory* terr = view.map.getTerritory(territoryName);
-	const bool stronghold = terr && terr->terrain == terrainType::city;
 
-	// Spice first: it decides what each force is worth. The AI supports most
-	// of its forces in a stronghold and about half elsewhere, keeping a little.
+	// Spice first: it decides what each force is worth. An AI seat plans the
+	// spice and the forces together.
+	const AiStrategy::Plan plan = ctx.isHuman(playerIndex) ? AiStrategy::Plan{} : aiPlan(ctx, playerIndex, territoryName);
 	int spice = 0;
 	if (!needsNoSpice(ctx, playerIndex)) {
 		const int maxSpice = std::min(player->getSpice(), forces);
 		if (maxSpice > 0) {
-			const int keep = std::min(3, player->getSpice() / 3);
-			int ai = std::min(maxSpice, std::max(0, player->getSpice() - keep));
-			if (!stronghold) ai /= 2;
+			int ai = plan.spice;
 			spice = ctx.askNumber(playerIndex, "battle.spice",
 				player->getFactionName() + ", how much spice do you spend to support your forces? " +
 					"Each spice makes one force count fully; the others count half. It is paid win or lose.",
@@ -1864,12 +1884,8 @@ int BattlePhase::advancedWheelChoice(PhaseContext& ctx, int playerIndex, int max
 				(halfSteps ? ", in steps of 1/2:" : ":"),
 			0, maxHalves / step, 0, {{"half_steps", halfSteps ? "1" : "0"}, {"spice", std::to_string(spice)}});
 	} else {
-		// The AI commits a number of forces (half to all in a stronghold, a
-		// quarter to two thirds elsewhere) and dials exactly what they're worth.
-		const int lo = stronghold ? (forces + 1) / 2 : forces / 4;
-		const int hi = stronghold ? forces : (forces * 2 + 2) / 3;
-		std::uniform_int_distribution<int> dist(std::min(lo, hi), hi);
-		halves = strengthHalves(ctx, playerIndex, dist(ctx.rng), n, e, eliteStrength);
+		// Exactly what the planned forces are worth.
+		halves = strengthHalves(ctx, playerIndex, std::min(plan.units, forces), n, e, eliteStrength);
 	}
 	planHalves[playerIndex] = halves;
 	return unitsForHalves(ctx, playerIndex, halves, n, e, eliteStrength);
@@ -1915,23 +1931,12 @@ int BattlePhase::getBattleWheelChoice(PhaseContext& ctx, int playerIndex, int ma
 		}
 		return convertStrengthToUnitCount(choice, normalAvailable, eliteAvailable, eliteStrength);
 	} else {
-		// AI: random strength choice 0 to maxStrength, drawn from the
-		// game's seeded RNG so identical (seed, decisions) reproduce
-		// identical battle outcomes. Previously libc rand() — broke
-		// determinism the moment two Game instances coexisted in one
-		// process (every one shared global rand() state).
-		// AI (#71): fight harder for strongholds (half to all of its
-		// strength) than in the desert (a quarter to two thirds).
-		const territory* terr = view.map.getTerritory(territoryName);
-		const bool stronghold = terr && terr->terrain == terrainType::city;
-		const int lo = stronghold ? (maxStrength + 1) / 2 : maxStrength / 4;
-		const int hi = stronghold ? maxStrength : (maxStrength * 2 + 2) / 3;
-		std::uniform_int_distribution<int> dist(std::min(lo, hi), hi);
-		int strength = dist(ctx.rng);
+		// The AI dials what its battle model likes best (ai_strategy.cpp).
+		const int units = aiPlan(ctx, playerIndex, territoryName).units;
 		if (ctx.logger) {
-			ctx.logger->logDebug(player->getFactionName() + " battle strength: " + std::to_string(strength));
+			ctx.logger->logDebug(player->getFactionName() + " commits " + std::to_string(units) + " forces");
 		}
-		return convertStrengthToUnitCount(strength, normalAvailable, eliteAvailable, eliteStrength);
+		return std::min(units, maxUnits);
 	}
 }
 

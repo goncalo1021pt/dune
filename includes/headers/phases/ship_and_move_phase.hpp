@@ -74,6 +74,7 @@ private:
 		bool shouldDeploy;
 	};
 	
+	// The AI's choices: ship_and_move_ai.cpp.
 	DeploymentDecision aiDecideDeployment(PhaseContext& ctx, Player* player) const;
 
 	// Drive an interactive deployment via a sequence of primitive adapter

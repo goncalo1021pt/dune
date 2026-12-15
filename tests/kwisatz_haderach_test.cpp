@@ -138,7 +138,7 @@ TEST_CASE("AI games: it only appears with its rule, secretly wakes, adds 2 and s
 
 TEST_CASE("a human Atreides is asked, with the leader") {
 	int asked = 0;
-	for (unsigned int seed = 1; seed <= 40 && asked == 0; ++seed) {
+	for (unsigned int seed = 1; seed <= 400 && asked == 0; ++seed) {
 		Game g(6, seed, true, advancedFeatureSettings());
 		auto adapter = std::make_unique<Yes>();
 		Yes* a = adapter.get();

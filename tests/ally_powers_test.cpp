@@ -12,6 +12,7 @@
 #include "game.hpp"
 #include "interaction/interaction_adapter.hpp"
 #include "map.hpp"
+#include "passive_players.hpp"
 #include "player.hpp"
 #include "events/game_event.hpp"
 
@@ -217,7 +218,7 @@ TEST_CASE("revival: 3 a turn, Fremen and Emperor help their ally") {
 
 TEST_CASE("forces devoured by Shai-Hulud go to the Tleilaxu Tanks") {
 	int devoured = 0;
-	for (unsigned int seed = 1; seed <= 20; ++seed) {
+	for (unsigned int seed = 1; seed <= 500 && (seed <= 20 || devoured == 0); ++seed) {
 		CAPTURE(seed);
 		Game g(6, seed, false);
 		auto inTanks = [&g]() {
@@ -246,12 +247,18 @@ TEST_CASE("forces devoured by Shai-Hulud go to the Tleilaxu Tanks") {
 	CHECK(devoured > 0);
 }
 
-TEST_CASE("Fremen protect their ally from worms, and win with them") {
+// More worms: two spice blows a turn.
+GameFeatureSettings manyWorms() {
+	GameFeatureSettings r;
+	r.advancedDoubleSpiceBlow = true;
+	return r;
+}
+
+TEST_CASE("Fremen protect their ally from worms") {
 	int protections = 0;
-	int fremenWins = 0;
-	for (unsigned int seed = 1; seed <= 300; ++seed) {
+	for (unsigned int seed = 1; seed <= 1000 && protections == 0; ++seed) {
 		CAPTURE(seed);
-		Game g(6, seed, false);
+		Game g(6, seed, false, manyWorms());
 		Alliances al;
 		for (const json& e : runEvents(g)) {
 			al.see(e);
@@ -260,10 +267,27 @@ TEST_CASE("Fremen protect their ally from worms, and win with them") {
 				++protections;
 				CHECK(msg.find("Fremen protect their ally " + al.of("Fremen") + " ") == 0);
 			}
+		}
+	}
+	CHECK(protections > 0);
+}
+
+TEST_CASE("the Fremen special victory is shared with their ally") {
+	// Everybody passes: the sietches stay free of invaders to the end.
+	int fremenWins = 0, shared = 0;
+	for (unsigned int seed = 1; seed <= 20; ++seed) {
+		CAPTURE(seed);
+		Game g(6, seed, true);
+		g.setInteractionAdapter(std::make_unique<PassivePlayers>());
+		Alliances al;
+		for (const json& e : runEvents(g)) {
+			al.see(e);
+			const std::string msg = e.value("message", "");
 			if (e["type"] == "GAME_ENDED" && e["player_faction"] == "Fremen" &&
 				msg.find("SPECIAL VICTORY") != std::string::npos) {
 				++fremenWins;
 				const std::string ally = al.of("Fremen");
+				shared += !ally.empty();
 				CHECK(detail(e, "winners") == (ally.empty() ? "Fremen" : "Fremen," + ally));
 				// The sietches are the Fremen's (or empty), no invader in Tuek's.
 				const GameMap& m = g.getMap();
@@ -279,17 +303,18 @@ TEST_CASE("Fremen protect their ally from worms, and win with them") {
 			}
 		}
 	}
-	CHECK(protections > 0);
 	CHECK(fremenWins > 0);
+	CHECK(shared > 0);
 }
 
 TEST_CASE("human Fremen and Emperor are asked how to help their ally") {
 	std::map<std::string, int> asked;   // topic -> times
 	for (int seat : {2, 3}) {   // Fremen, Emperor
-		for (unsigned int seed = 1; seed <= 200; ++seed) {
+		for (unsigned int seed = 1; seed <= 1000 &&
+				(seed <= 60 || asked[seat == 2 ? "ally.worm_protect" : "ally.revival"] == 0); ++seed) {
 			CAPTURE(seat);
 			CAPTURE(seed);
-			Game g(6, seed, true);
+			Game g(6, seed, true, manyWorms());
 			auto adapter = std::make_unique<Willing>();
 			Willing* a = adapter.get();
 			g.setInteractionAdapter(std::move(adapter));
