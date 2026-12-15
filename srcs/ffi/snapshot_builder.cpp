@@ -184,7 +184,7 @@ std::string buildSnapshotJson(const Game& game) {
 
 	json territories = json::array();
 	for (const territory& t : game.getTerritories()) territories.push_back(buildTerritoryJson(t));
-	out["map"] = {{"territories", territories}};
+	out["map"] = {{"territories", territories}, {"shield_wall_destroyed", game.getMap().shieldWallDestroyed()}};
 
 	out["treachery_discard"] = game.getTreacheryDeck().getDiscardPile();
 

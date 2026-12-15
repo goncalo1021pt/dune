@@ -627,7 +627,7 @@ int ShipAndMovePhase::moveStorm(const PhaseContext& ctx, int factionIndex) const
 void ShipAndMovePhase::applyStormEntryLosses(PhaseContext& ctx, int factionIndex,
 	const std::string& territoryName, int sector, int normalUnits, int eliteUnits) const {
 	const territory* terr = ctx.map.getTerritory(territoryName);
-	if (terr == nullptr || terr->terrain != terrainType::desert || sector != ctx.stormSector) return;
+	if (terr == nullptr || !ctx.map.stormHits(*terr) || sector != ctx.stormSector) return;
 	const int normalLost = (normalUnits + 1) / 2;
 	const int eliteLost = (eliteUnits + 1) / 2;
 	if (normalLost + eliteLost <= 0) return;
@@ -1207,7 +1207,7 @@ StepAnswer askStep(IInteractionAdapter* adapter, const DecisionRequest& req, std
 // Warns that a sector is in the storm (only offered to forces that may enter it).
 std::string stormNote(const PhaseContext& ctx, const territory* t, int sector) {
 	if (t == nullptr || sector != ctx.stormSector) return "";
-	return t->terrain == terrainType::desert ? " (in the storm: half of them die)" : " (in the storm, but sheltered)";
+	return ctx.map.stormHits(*t) ? " (in the storm: half of them die)" : " (in the storm, but sheltered)";
 }
 
 bool parseInt(const std::string& value, int& out) {

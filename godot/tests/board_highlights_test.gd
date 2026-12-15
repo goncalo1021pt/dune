@@ -48,6 +48,9 @@ func _test() -> Variant:
 	var c: Vector2 = map.territory_center("Arrakeen")
 	_check(Rect2(Vector2.ZERO, map.size).has_point(c), "a territory's centre is on the board (%s)" % c)
 	_check(map.storm_wedge(5).size() > 3, "the storm has a wedge")
+	# Family Atomics: the board shows the Shield Wall destroyed.
+	_check(not map.shield_wall_destroyed(), "the Shield Wall stands")
+	_check(not map.territory_view_polygons("Shield Wall").is_empty(), "the Shield Wall has a shape to mark")
 
 	# Events become highlights.
 	hl.show_event({"type": "UNITS_MOVED", "player_faction": "Fremen", "territory": "Arrakeen",

@@ -218,7 +218,7 @@ double forceWorth(const PhaseContext& ctx) {
 }
 
 double stormRisk(const PhaseContext& ctx, const territory& t, int sector, int player) {
-	if (t.terrain != terrainType::desert || ctx.turnNumber >= MAX_TURNS) return 0;
+	if (!ctx.map.stormHits(t) || ctx.turnNumber >= MAX_TURNS) return 0;
 	// Two 1-3 dials: the chance to reach each sector ahead.
 	static constexpr std::array<double, 7> reach{0, 1, 1, 8.0 / 9, 6.0 / 9, 3.0 / 9, 1.0 / 9};
 	const int ahead = ((sector - ctx.stormSector) % TOTAL_SECTORS + TOTAL_SECTORS) % TOTAL_SECTORS;
