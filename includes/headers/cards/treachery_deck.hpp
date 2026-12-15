@@ -51,6 +51,8 @@ class TreacheryDeck {
 		void returnToTop(const std::vector<treacheryCard>& cards);
 		int remainingCards() const;
 		int getTotalCards() const;
+		// The different cards in the game, in the deck list's order.
+		std::vector<std::string> cardNames() const;
 
 		// Discard pile: cards consumed (e.g. Karama) land here by name.
 		// Player::treacheryCards stores names only, so the discard mirrors

@@ -9,6 +9,7 @@
 #include "phases/ai_strategy.hpp"
 #include "factions/harkonnen_ability.hpp"
 #include "reactions/reaction_engine.hpp"
+#include "reactions/truthtrance.hpp"
 #include <iostream>
 #include <algorithm>
 #include <set>
@@ -1049,6 +1050,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 	if (ctx.reactions) {
 		ctx.reactions->dispatchBeforeBattlePlanReveal(ctx, attackerIdx, defenderIdx);
 	}
+	Truthtrance::offer(ctx, {attackerIdx, defenderIdx, view.map.allyOf(attackerIdx), view.map.allyOf(defenderIdx)});
 	BeneVoiceState beneVoice = prepareBeneVoiceForBattle(ctx, attackerIdx, defenderIdx, attacker, defender);
 	AtreidesPeekState atreidesPeek =
 		prepareAtreidesPeekForBattle(ctx, attackerIdx, defenderIdx, attacker, defender);

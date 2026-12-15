@@ -35,6 +35,7 @@ ReactionWindow legalWindowForCard(const std::string& cardName) {
 	if (cardName == "Family Atomics")  return ReactionWindow::BeforeStormMove;
 	if (cardName == "Hajr")            return ReactionWindow::AfterMovement;
 	if (cardName == "Tleilaxu Ghola")  return ReactionWindow::AnytimeSafe;
+	if (cardName == "Truthtrance")     return ReactionWindow::AnytimeSafe;
 	return ReactionWindow::None;
 }
 

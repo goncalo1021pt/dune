@@ -109,6 +109,14 @@ int TreacheryDeck::getTotalCards() const {
 	return allCards.size();
 }
 
+std::vector<std::string> TreacheryDeck::cardNames() const {
+	std::vector<std::string> names;
+	for (const treacheryCard& c : allCards) {
+		if (std::find(names.begin(), names.end(), c.name) == names.end()) names.push_back(c.name);
+	}
+	return names;
+}
+
 void TreacheryDeck::discard(const std::string& cardName) {
 	discardPile.push_back(cardName);
 }
