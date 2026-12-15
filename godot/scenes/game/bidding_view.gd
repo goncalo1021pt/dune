@@ -91,11 +91,15 @@ func show_decision(req: Dictionary) -> void:
 		extras.append("+%d from your ally" % from_ally)
 	if from_backer > 0:
 		extras.append("+%d from the Emperor" % from_backer)
-	var spice_text := "%d spice" % (spice - from_ally - from_backer)
+	# With a Karama you may bid past your means, so the limit isn't what you have.
+	var karama := str(c.get("karama", "")) == "1"
+	var spice_text := "%d spice" % int(c.get("spice", spice - from_ally - from_backer))
 	if not extras.is_empty():
 		spice_text += " (%s)" % ", ".join(extras)
 	_you.text = "You have %s · hand %s/%s%s" % [spice_text, str(c.get("hand", "?")), str(c.get("hand_limit", "?")),
 		("\nYou foresee: " + seen) if not seen.is_empty() else ""]
+	if karama:
+		_you.text += "\nKarama: you may bid more than you have, and take the card without paying"
 
 	_clear(_bidders)
 	for f in str(c.get("still_in", "")).split(",", false):

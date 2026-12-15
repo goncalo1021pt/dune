@@ -467,7 +467,7 @@ bool ShipAndMovePhase::executePlayerShipment(PhaseContext& ctx, Player* player) 
 	}
 	
 	return deployUnits(ctx, player, decision.territoryName,
-	                   decision.normalUnits, decision.eliteUnits, decision.sector);
+	                   decision.normalUnits, decision.eliteUnits, decision.sector, decision.withKarama);
 }
 
 bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* player) {
@@ -640,18 +640,25 @@ void ShipAndMovePhase::applyStormEntryLosses(PhaseContext& ctx, int factionIndex
 		ctx.players[factionIndex]->getFactionName(), territoryName);
 }
 
-int ShipAndMovePhase::calculateDeploymentCost(const territory* terr, int unitCount, Player* player) const {
+int ShipAndMovePhase::calculateDeploymentCost(const territory* terr, int unitCount, Player* player, bool guildRate) const {
 	if (terr == nullptr || unitCount <= 0 || player == nullptr) return 0;
 	
 	int cost = (terr->terrain == terrainType::city) ? unitCount : unitCount * 2;
 	FactionAbility* ability = player->getFactionAbility();
 	if (ability) cost = ability->getShipmentCost(terr, unitCount);
-	// The Guild's ally ships at the Guild's half price (rounded up), when cheaper.
-	if (player->getFactionIndex() == guildAlly) {
+	// The Guild's ally ships at the Guild's half price (rounded up), when
+	// cheaper, and so does anyone who plays a Karama for it.
+	if (guildRate || player->getFactionIndex() == guildAlly) {
 		const int base = (terr->terrain == terrainType::city) ? unitCount : unitCount * 2;
 		cost = std::min(cost, (base + 1) / 2);
 	}
 	return cost;
+}
+
+bool ShipAndMovePhase::karamaShipsCheaper(const PhaseContext& ctx, Player* player) const {
+	const territory* city = ctx.map.getTerritory("Arrakeen");
+	return ReactionEngine::holdsKarama(ctx, player->getFactionIndex()) &&
+		calculateDeploymentCost(city, 10, player, true) < calculateDeploymentCost(city, 10, player);
 }
 
 int ShipAndMovePhase::canSpend(const PhaseContext& ctx, const Player* player) const {
@@ -699,7 +706,7 @@ std::vector<std::string> ShipAndMovePhase::getValidDeploymentTargets(
 
 bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
                                     const std::string& territoryName,
-                                    int normalUnits, int eliteUnits, int sector) {
+                                    int normalUnits, int eliteUnits, int sector, bool withKarama) {
 	auto view = ctx.getShipAndMoveView();
 
 	int totalUnits = normalUnits + eliteUnits;
@@ -737,7 +744,7 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 		return false;
 	}
 
-	int cost = calculateDeploymentCost(terr, totalUnits, player);
+	const int cost = calculateDeploymentCost(terr, totalUnits, player, withKarama);
 	if (canSpend(ctx, player) < cost) {
 		if (ctx.logger) {
 			ctx.logger->logDebug("Deployment FAILED: " + player->getFactionName() + " needs " + std::to_string(cost) +
@@ -756,6 +763,9 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 		return false;
 	}
 
+	if (withKarama) {
+		ReactionEngine::playKarama(ctx, player->getFactionIndex(), "this shipment costs the Guild's price, paid to the bank");
+	}
 	allySupport.pay(ctx, player->getFactionIndex(), cost, player->getFactionName() + "'s shipment");
 	// Book normal and elite forces apart, as on the board (#110).
 	player->deployUnits(normalUnits);
@@ -795,7 +805,8 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 	for (size_t i = 0; i < ctx.players.size(); ++i) {
 		FactionAbility* ability = ctx.getAbility(static_cast<int>(i));
 		if (ability) {
-			ability->onOtherFactionShipped(ctx, player->getFactionIndex(), cost, territoryName, fromOffPlanet);
+			// With a Karama the spice goes to the bank, not to the Guild.
+			ability->onOtherFactionShipped(ctx, player->getFactionIndex(), withKarama ? 0 : cost, territoryName, fromOffPlanet);
 		}
 	}
 	
@@ -1244,18 +1255,20 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 	const int fromAlly = spice - player->getSpice();
 	const std::string spiceText = std::to_string(player->getSpice()) +
 		(fromAlly > 0 ? " + " + std::to_string(fromAlly) + " from your ally" : "");
+	const bool karama = karamaShipsCheaper(ctx, player);
 	std::vector<std::string> affordable;
 	for (const auto& name : validTargets) {
 		const territory* t = ctx.map.getTerritory(name);
-		if (t && calculateDeploymentCost(t, 1, player) <= spice) affordable.push_back(name);
+		if (t && calculateDeploymentCost(t, 1, player, karama) <= spice) affordable.push_back(name);
 	}
 	if (affordable.empty()) return decision;
 
-	enum Step { TERRITORY, COUNT, ELITE, SECTOR, DONE };
+	enum Step { TERRITORY, KARAMA, COUNT, ELITE, SECTOR, DONE };
 	std::vector<int> asked;   // the questions answered so far, for Back
 	int step = TERRITORY;
 	std::string territoryName;
 	const territory* destTerr = nullptr;
+	bool withKarama = false;
 	int totalUnits = 0;
 	int eliteUnits = 0;
 	int chosenSector = -1;
@@ -1279,20 +1292,38 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 			if (!destTerr) return decision;
 			territoryName = value;
 			asked.push_back(TERRITORY);
+			withKarama = false;
+			step = karama ? KARAMA : COUNT;
+			break;
+		}
+		case KARAMA: {   // Pay the Guild's price with a Karama?
+			req.kind = "yn";
+			req.topic = "ship.karama";
+			req.context = {{"territory", territoryName}};
+			req.prompt = "Play a Karama to ship to " + territoryName + " at the Guild's price? 10 forces would cost " +
+				std::to_string(calculateDeploymentCost(destTerr, 10, player, true)) + " spice instead of " +
+				std::to_string(calculateDeploymentCost(destTerr, 10, player)) + " (you have " + spiceText + ").";
+			const StepAnswer a = askStep(adapter, req, value);
+			if (a == StepAnswer::Back) { goBack(); break; }
+			if (a == StepAnswer::Cancel) return decision;
+			withKarama = value == "y";
+			// Not even one force is affordable without it: choose again.
+			if (!withKarama && calculateDeploymentCost(destTerr, 1, player) > spice) { goBack(); break; }
+			asked.push_back(KARAMA);
 			step = COUNT;
 			break;
 		}
 		case COUNT: {   // 2. How many (0 = skip), capped by what you can pay for.
 			int maxAffordable = 0;
 			while (maxAffordable < totalReserve &&
-				calculateDeploymentCost(destTerr, maxAffordable + 1, player) <= spice) {
+				calculateDeploymentCost(destTerr, maxAffordable + 1, player, withKarama) <= spice) {
 				++maxAffordable;
 			}
 			req.kind = "int";
 			req.topic = "ship.count";
 			req.context = {{"territory", territoryName}, {"spice", std::to_string(spice)}};
-			const int costOne = calculateDeploymentCost(destTerr, 1, player);
-			const int costMax = calculateDeploymentCost(destTerr, maxAffordable, player);
+			const int costOne = calculateDeploymentCost(destTerr, 1, player, withKarama);
+			const int costMax = calculateDeploymentCost(destTerr, maxAffordable, player, withKarama);
 			req.prompt = "How many forces to ship to " + territoryName + "? 1 costs " + std::to_string(costOne) +
 				" spice, " + std::to_string(maxAffordable) + " cost " + std::to_string(costMax) +
 				" (you have " + spiceText + ")" +
@@ -1363,6 +1394,7 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 	decision.normalUnits   = totalUnits - eliteUnits;
 	decision.eliteUnits    = eliteUnits;
 	decision.sector        = chosenSector;
+	decision.withKarama    = withKarama;
 	decision.spiceCost     = 0;
 	return decision;
 }

@@ -24,7 +24,10 @@ private:
 	bool executeGuildCrossShipment(PhaseContext& ctx, Player* player);
 	bool executeGuildReturnToReserveShipment(PhaseContext& ctx, Player* player);
 
-	int calculateDeploymentCost(const territory* terr, int unitCount, Player* player) const;
+	// guildRate: at the Guild's half price, with a Karama.
+	int calculateDeploymentCost(const territory* terr, int unitCount, Player* player, bool guildRate = false) const;
+	// Whether playing a Karama would make this player's shipments cheaper.
+	bool karamaShipsCheaper(const PhaseContext& ctx, Player* player) const;
 
 	std::vector<std::string> getValidDeploymentTargets(PhaseContext& ctx, int factionIndex) const;
 
@@ -33,7 +36,7 @@ private:
 	bool deployUnits(PhaseContext& ctx, Player* player,
 	                 const std::string& territoryName,
 	                 int normalUnits, int eliteUnits,
-	                 int sector);
+	                 int sector, bool withKarama = false);
 
 	// === MOVEMENT ===
 
@@ -72,6 +75,7 @@ private:
 		int sector;      // -1 = auto
 		int spiceCost;
 		bool shouldDeploy;
+		bool withKarama = false;   // plays a Karama to pay the Guild's price
 	};
 	
 	// The AI's choices: ship_and_move_ai.cpp.

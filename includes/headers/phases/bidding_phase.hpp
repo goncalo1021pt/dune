@@ -25,6 +25,8 @@ class BiddingPhase : public Phase {
 private:
 	// The price of the card biddingRoundForCard() last awarded.
 	int lastWinningBid = 0;
+	bool wonWithKarama = false;   // the last card was taken with a Karama, not paid for
+	bool takesWithKarama(PhaseContext& ctx, int winner, int price);
 
 	// The auction in progress, for the bid question's context (#93).
 	int auctionCardNumber = 0;          // 1-based

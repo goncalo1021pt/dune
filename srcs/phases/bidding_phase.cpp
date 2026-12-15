@@ -9,6 +9,7 @@
 #include "events/event.hpp"
 #include "logger/event_logger.hpp"
 #include "interaction/interaction_adapter.hpp"
+#include "reactions/reaction_engine.hpp"
 #include <iostream>
 
 namespace {
@@ -173,9 +174,11 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 		view.players[winner]->addTreacheryCard(auctionCards[cardIdx].name);
 		// The winner and Atreides (who saw it come up) know the card.
 		const std::string winnerName = view.players[winner]->getFactionName();
+		const std::string paid = wonWithKarama ? std::string(" without paying")
+			: " for " + std::to_string(lastWinningBid) + " spice";
 		ctx.announceSecret(EventType::CARD_WON,
-			winnerName + " wins card " + std::to_string(cardIdx + 1) + " for " + std::to_string(lastWinningBid) + " spice",
-			winnerName + " wins " + auctionCards[cardIdx].name + " for " + std::to_string(lastWinningBid) + " spice",
+			winnerName + " wins card " + std::to_string(cardIdx + 1) + paid,
+			winnerName + " wins " + auctionCards[cardIdx].name + paid,
 			{winner, atreides}, winnerName, "",
 			{{"card_number", std::to_string(cardIdx + 1)}, {"price", std::to_string(lastWinningBid)}});
 		
@@ -249,6 +252,8 @@ int BiddingPhase::biddingRoundForCard(PhaseContext& ctx, int startingPlayerIndex
 		if (activeBidders.size() == 1 && anyoneRaised) {
 			highestBidder = *activeBidders.begin();
 			int spiceBefore = view.players[highestBidder]->getSpice();
+			wonWithKarama = takesWithKarama(ctx, highestBidder, currentBid);
+			if (wonWithKarama) currentBid = 0;
 			if (currentBid > 0) {
 				allySupport.pay(ctx, highestBidder, currentBid,
 					view.players[highestBidder]->getFactionName() + "'s card");
@@ -279,6 +284,19 @@ int BiddingPhase::biddingRoundForCard(PhaseContext& ctx, int startingPlayerIndex
 	return -1;
 }
 
+// Karama (card text): bid more spice than you have, and take the card without
+// paying for it. Below that, the winner may still choose to. The AI doesn't.
+bool BiddingPhase::takesWithKarama(PhaseContext& ctx, int winner, int price) {
+	if (price <= 0 || !ctx.isHuman(winner) || !ReactionEngine::holdsKarama(ctx, winner)) return false;
+	const bool canPay = price <= allySupport.buyingPower(ctx, winner);
+	if (canPay && !ctx.askYesNo(winner, "bidding.karama",
+			"You win this card for " + std::to_string(price) + " spice. Play a Karama to take it without paying?", false,
+			{{"price", std::to_string(price)}})) {
+		return false;
+	}
+	return ReactionEngine::playKarama(ctx, winner, "takes the card without paying");
+}
+
 int BiddingPhase::getNextActivePlayer(const std::set<int>& activePlayers, int currentIndex, int) {
 	// Find next active player after currentIndex in round-robin
 	auto it = activePlayers.upper_bound(currentIndex);
@@ -304,7 +322,10 @@ bool BiddingPhase::askPlayerToBid(PhaseContext& ctx, int playerIndex, int curren
 		const int canSpend = allySupport.buyingPower(ctx, playerIndex);
 		const int allySpice = allySupport.fromAlly(ctx, playerIndex);
 		const int backerSpice = allySupport.fromBacker(ctx, playerIndex);
-		if (canSpend <= currentBid) {
+		// With a Karama they may bid past their means (by at most 10 at a time).
+		const bool karama = ReactionEngine::holdsKarama(ctx, playerIndex);
+		const int maxBid = karama ? std::max(canSpend, currentBid + 10) : canSpend;
+		if (maxBid <= currentBid) {
 			announcePass(ctx, player);
 			return false;
 		}
@@ -316,9 +337,10 @@ bool BiddingPhase::askPlayerToBid(PhaseContext& ctx, int playerIndex, int curren
 			std::to_string(currentBid) + ", your spice: " + std::to_string(player->getSpice()) +
 			(allySpice > 0 ? " + " + std::to_string(allySpice) + " from your ally" : "") +
 			(backerSpice > 0 ? " + " + std::to_string(backerSpice) + " from the Emperor" : "") +
+			(karama ? "; with your Karama you may bid more than you have, and then take the card without paying" : "") +
 			"). Enter amount (0 to pass): ";
 		req.int_min = 0;
-		req.int_max = canSpend;
+		req.int_max = maxBid;
 		// Everything a bidding screen shows, so it never parses the prompt.
 		FactionAbility* ability = ctx.getAbility(playerIndex);
 		std::string stillIn;
@@ -337,6 +359,7 @@ bool BiddingPhase::askPlayerToBid(PhaseContext& ctx, int playerIndex, int curren
 			{"hand", std::to_string(player->getTreacheryCards().size())},
 			{"hand_limit", std::to_string(ability ? ability->getMaxTreacheryCards() : 4)},
 		};
+		if (karama) req.context["karama"] = "1";
 		// Atreides prescience: they see the card being auctioned.
 		if (player->getFactionName() == "Atreides") req.context["card"] = auctionCardName;
 		auto resp = adapter->requestDecision(req);
@@ -349,7 +372,7 @@ bool BiddingPhase::askPlayerToBid(PhaseContext& ctx, int playerIndex, int curren
 			announcePass(ctx, player);
 			return false;
 		}
-		if (bid <= currentBid || bid > canSpend) {
+		if (bid <= currentBid || bid > maxBid) {
 			// adapter validated range 0..spice; re-request would loop — treat as pass
 			if (ctx.logger) ctx.logger->logDebug(player->getFactionName() + " bid " + std::to_string(bid) + " is not a raise.");
 			announcePass(ctx, player);

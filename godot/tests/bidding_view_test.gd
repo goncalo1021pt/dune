@@ -58,6 +58,12 @@ func _test() -> Variant:
 	view.press_primary()
 	_check(got[0] == "0", "Pass answers 0")
 
+	# A Karama lets you bid past your means: what you have is still shown.
+	view.show_decision(_req(4, 14, {"spice": "3", "karama": "1"}))
+	_check(view._you.text.contains("You have 3 spice") and view._you.text.contains("Karama"),
+		"with a Karama, your spice and the Karama are shown (%s)" % view._you.text)
+	_check(view._slider.max_value == 14, "and the slider goes past your spice")
+
 	view.show_decision(_req(0, 10, {"card": "Lasgun"}))
 	_check(_cards(view) == ["Lasgun"], "Atreides see the card (prescience)")
 	_check(view._bid_by.text == "No bid yet" and _bid_buttons(view) == [1, 2, 5], "no bid yet: bids start at 1")
