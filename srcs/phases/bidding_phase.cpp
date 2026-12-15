@@ -75,13 +75,18 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 		ctx.logger->logDebug("=== Dealing Cards ===");
 	}
 	std::vector<treacheryCard> auctionCards;
-	for (size_t i = 0; i < eligiblePlayers.size(); ++i) {
+	for (size_t i = 0; i < eligiblePlayers.size() && view.treacheryDeck.canDraw(); ++i) {
 		treacheryCard card = view.treacheryDeck.drawCard();
 		auctionCards.push_back(card);
 		if (ctx.logger) {
 			ctx.logger->logDebug("Card " + std::to_string(i + 1) + " dealt (face down)");
 		}
 	}
+
+	// Cards nobody buys go back on top of the deck, the passed one first (rulebook).
+	auto returnUnsold = [&](size_t from) {
+		view.treacheryDeck.returnToTop({auctionCards.begin() + static_cast<std::ptrdiff_t>(from), auctionCards.end()});
+	};
 
 	// Step 4: Auction each card
 	if (ctx.logger) {
@@ -130,6 +135,7 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 			if (ctx.logger) {
 				ctx.logger->logDebug("No eligible bidders remain. Ending bidding phase.");
 			}
+			returnUnsold(cardIdx);
 			return;
 		}
 
@@ -148,6 +154,7 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 			if (ctx.logger) {
 				ctx.logger->logDebug("No valid starting bidder found. Ending bidding phase.");
 			}
+			returnUnsold(cardIdx);
 			return;
 		}
 
@@ -157,7 +164,8 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 		if (winner == -1) {
 			// Everyone passed on this card - return all remaining cards to deck and END bidding
 			ctx.announce(EventType::BIDDING_ENDED,
-				"Everyone passed: bidding ends, the remaining cards go back to the deck");
+				"Everyone passed: bidding ends, the remaining cards go back on top of the deck");
+			returnUnsold(cardIdx);
 			return;
 		}
 

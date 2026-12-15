@@ -31,10 +31,12 @@ treacheryCardType getTreacheryTypeFromName(const std::string& cardName);
 
 class TreacheryDeck {
 	private:
-		std::vector<treacheryCard> deck;
+		std::vector<treacheryCard> allCards;   // every card in the game
+		std::vector<treacheryCard> deck;       // from deckIndex on: still to draw
 		std::vector<std::string> discardPile;
 		size_t deckIndex;
 		std::mt19937& rng;
+		// The discard pile becomes the deck. Cards in hands stay there.
 		void reshuffle();
 
 	public:
@@ -42,7 +44,11 @@ class TreacheryDeck {
 
 		// extraKarama: more Karama cards (house rule, #124).
 		void initialize(int extraKarama = 0);
+		// Whether drawCard has a card to give (from the deck or the discards).
+		bool canDraw() const;
 		treacheryCard drawCard();
+		// Puts undrawn auction cards back on top; cards[0] is drawn next.
+		void returnToTop(const std::vector<treacheryCard>& cards);
 		int remainingCards() const;
 		int getTotalCards() const;
 

@@ -279,6 +279,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `deal.card` / `deal.partner` / `deal.for` / `deal.price` | select / select / select / int | House rule `card_trading` (#124), as Bidding starts: the card to offer (`No trade` ends), to whom, for `Spice` or `One of their cards`, and the price. Context `card`, `player` |
 | `deal.accept` / `deal.swap` / `deal.confirm` | yn / select / yn | Answers to an offer: buy `card` from `player` for `price`; pick the card to give back (`No trade` refuses); the seller agrees to get `for_card` |
 | `emperor.back_bids` / `emperor.back_amount` | select / int | House rule `emperor_backs_bids` (#124), as Bidding starts: the non-ally whose bids the Emperor backs (or `Nobody`), and with how much spice |
+| `ship.free_force` | yn | Bene Gesserit, when another faction ships from off-planet: send 1 force free to `territory` (the Polar Sink; with the advisors rule, an advisor to the same territory) |
 | `ship.type` | select | Spacing Guild: normal shipment, cross-ship or back to reserves. The Guild's ally gets the first two (#107) |
 | `ship.from` / `ship.to` | select | territory to ship from (Guild) / to. Options are territory names. `ship.to` context: `forces` (in reserve), `spice` (yours plus your ally's offer). Only territories where one force is affordable are offered |
 | `ship.count` | int | forces to ship; `int_max` is capped by your spice (plus your ally's offer). Context: `territory`, `spice` |
