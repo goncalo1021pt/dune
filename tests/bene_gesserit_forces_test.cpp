@@ -108,4 +108,28 @@ TEST_CASE("flipping several stacks at once keeps every force") {
 	CHECK(map.getCombatUnitsInTerritory("The Minor Erg", 0) == total);
 }
 
+TEST_CASE("the free advisor never follows the Fremen, who are already on Dune") {
+	int advisors = 0, fremen = 0;
+	for (unsigned int seed = 1; seed <= 10; ++seed) {
+		Game g(6, seed, false, advancedFeatureSettings());
+		bool pending = false;   // an advisor was sent; the shipment it follows is logged next
+		auto id = g.getEventBus().subscribe([&](const GameEvent& ge) {
+			const Event& e = ge.event;
+			if (e.type != EventType::UNITS_SHIPPED) return;
+			if (e.message.find("(Spiritual Advisors)") != std::string::npos) {
+				++advisors;
+				pending = true;
+				return;
+			}
+			if (pending) CHECK(e.playerFaction != "Fremen");
+			fremen += e.playerFaction == "Fremen";
+			pending = false;
+		});
+		g.runGame();
+		g.getEventBus().unsubscribe(id);
+	}
+	CHECK(advisors > 0);
+	CHECK(fremen > 0);
+}
+
 }

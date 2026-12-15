@@ -791,11 +791,13 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 		}
 	}
 
-	// Notify factions that a shipment payment was made (Guild hook + Bene advisors).
+	// Notify factions that a shipment payment was made (Guild hook + Bene
+	// advisors). Fremen reserves are on Dune already, so no advisor follows them.
+	const bool fromOffPlanet = player->getFactionName() != "Fremen";
 	for (size_t i = 0; i < ctx.players.size(); ++i) {
 		FactionAbility* ability = ctx.getAbility(static_cast<int>(i));
 		if (ability) {
-			ability->onOtherFactionShipped(ctx, player->getFactionIndex(), cost, territoryName, true);
+			ability->onOtherFactionShipped(ctx, player->getFactionIndex(), cost, territoryName, fromOffPlanet);
 		}
 	}
 	

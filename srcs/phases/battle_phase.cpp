@@ -6,6 +6,7 @@
 #include <cards/treachery_deck.hpp>
 #include "interaction/interaction_adapter.hpp"
 #include "factions/atreides_ability.hpp"
+#include "factions/harkonnen_ability.hpp"
 #include "reactions/reaction_engine.hpp"
 #include <iostream>
 #include <algorithm>
@@ -63,34 +64,6 @@ void killForces(PhaseContext& ctx, GameMap& map, const std::string& territoryNam
 	if (normalUnits > 0) ctx.players[playerIdx]->destroyUnits(normalUnits);
 	if (eliteUnits > 0) ctx.players[playerIdx]->destroyEliteUnits(eliteUnits);
 	noteBattleLosses(ctx, playerIdx, normalUnits + eliteUnits);
-}
-
-treacheryCardType getTreacheryTypeFromName(const std::string& cardName) {
-	if (cardName == "Crysknife" || cardName == "Maula Pistol" ||
-		cardName == "Slip Tip" || cardName == "Stunner") {
-		return treacheryCardType::WEAPON_PROJECTILE;
-	}
-	if (cardName == "Chaumas" || cardName == "Chaumurky" ||
-		cardName == "Ellaca Drug" || cardName == "Gom Jabbar") {
-		return treacheryCardType::WEAPON_POISON;
-	}
-	if (cardName == "Lasgun") {
-		return treacheryCardType::WEAPON_SPECIAL;
-	}
-	if (cardName == "Shield") {
-		return treacheryCardType::DEFENSE_PROJECTILE;
-	}
-	if (cardName == "Snooper") {
-		return treacheryCardType::DEFENSE_POISON;
-	}
-	if (cardName == "Cheap Hero") {
-		return treacheryCardType::SPECIAL_LEADER;
-	}
-	if (cardName == "Baliset" || cardName == "Jubba Cloak" || cardName == "Kulon" ||
-		cardName == "La La La" || cardName == "Trip to Gamont") {
-		return treacheryCardType::WORTHLESS;
-	}
-	return treacheryCardType::SPECIAL;
 }
 
 bool isWorthlessCard(const std::string& cardName) {
@@ -183,13 +156,27 @@ bool weaponKillsLeader(const std::string& weaponCard, const std::string& defense
 	return false;
 }
 
-void killLeaderByName(Player* player, const std::string& leaderName) {
+// The leaders a player may send to battle: their own, then (Harkonnen) the
+// ones they captured.
+std::vector<const Leader*> battleLeaders(const Player* player) {
+	std::vector<const Leader*> out;
+	for (const Leader& l : player->getAliveLeaders()) out.push_back(&l);
+	if (auto* hark = dynamic_cast<const HarkonnenAbility*>(player->getFactionAbility())) {
+		for (const Leader& l : hark->getCapturedLeaders()) out.push_back(&l);
+	}
+	return out;
+}
+
+void killLeaderByName(PhaseContext& ctx, Player* player, const std::string& leaderName) {
 	std::vector<Leader>& alive = player->getAliveLeadersMutable();
 	for (size_t i = 0; i < alive.size(); ++i) {
 		if (alive[i].name == leaderName) {
 			player->killLeader(i);
 			return;
 		}
+	}
+	if (auto* hark = dynamic_cast<HarkonnenAbility*>(player->getFactionAbility())) {
+		hark->killCapturedLeader(ctx, leaderName);
 	}
 }
 
@@ -205,7 +192,8 @@ bool hasCheapHeroCard(const Player* player) {
 struct BattleLeaderChoice {
 	bool valid = false;
 	bool usedCheapHero = false;
-	int aliveLeaderIndex = -1;
+	bool hasLeader = false;   // a real leader: neither a Cheap Hero nor nobody
+	int capturedFrom = -1;    // ... captured from this player (Harkonnen)
 	std::string leaderName;
 	int leaderPower = 0;
 	bool noLeader = false;   // no leader or Cheap Hero to play: no treachery cards either
@@ -220,22 +208,34 @@ bool leaderAvailable(const Leader& leader, const std::string& territory) {
 // Whether the player has a leader or Cheap Hero to fight with here. A player
 // without one "must still battle, but they cannot play any Treachery Cards".
 bool canFieldLeader(const Player* player, const std::string& territory) {
-	for (const Leader& l : player->getAliveLeaders()) {
-		if (leaderAvailable(l, territory)) return true;
+	for (const Leader* l : battleLeaders(player)) {
+		if (leaderAvailable(*l, territory)) return true;
 	}
 	return hasCheapHeroCard(player);
+}
+
+// The chosen leader fights here, and nowhere else this turn.
+void markLeaderFielded(Player* player, const BattleLeaderChoice& choice, const std::string& territory) {
+	if (!choice.hasLeader) return;
+	const auto& own = player->getAliveLeaders();
+	for (size_t i = 0; i < own.size(); ++i) {
+		if (own[i].name == choice.leaderName) return player->markLeaderBattled(i, territory);
+	}
+	if (auto* hark = dynamic_cast<HarkonnenAbility*>(player->getFactionAbility())) {
+		hark->fieldCapturedLeader(choice.leaderName, territory);
+	}
 }
 
 // battle.leader option for fighting without a leader (house rule, #124).
 const char* const kNoLeaderOption = "No leader (and no cards)";
 
-BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player, const std::string& territory,
+BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player, int opponentIdx, const std::string& territory,
 	bool forceCheapHero = false, bool forbidCheapHero = false) {
 	BattleLeaderChoice choice;
-	const auto& leaders = player->getAliveLeaders();
+	const std::vector<const Leader*> leaders = battleLeaders(player);
 	std::vector<int> available;
 	for (int i = 0; i < static_cast<int>(leaders.size()); ++i) {
-		if (leaderAvailable(leaders[i], territory)) available.push_back(i);
+		if (leaderAvailable(*leaders[i], territory)) available.push_back(i);
 	}
 	const bool cheapHeroAvailable = hasCheapHeroCard(player) && !forbidCheapHero;
 	auto useCheapHero = [&]() {
@@ -247,9 +247,10 @@ BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player, c
 	};
 	auto useLeader = [&](int i) {
 		choice.valid = true;
-		choice.aliveLeaderIndex = i;
-		choice.leaderName = leaders[i].name;
-		choice.leaderPower = leaders[i].power;
+		choice.hasLeader = true;
+		choice.capturedFrom = leaders[i]->capturedFrom;
+		choice.leaderName = leaders[i]->name;
+		choice.leaderPower = leaders[i]->power;
 		return choice;
 	};
 
@@ -266,16 +267,22 @@ BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player, c
 
 	if (!ctx.adapterFor(player->getFactionIndex())) {
 		if (available.empty()) return useCheapHero();
+		// With the house rule, a captured leader would betray them to its owner.
+		auto loyal = [&](int i) {
+			return !ctx.featureSettings.capturedLeadersAreTraitors || leaders[i]->capturedFrom != opponentIdx;
+		};
 		int best = available[0];
 		for (int i : available) {
-			if (leaders[i].power > leaders[best].power) best = i;
+			if (loyal(i) != loyal(best)) {
+				if (loyal(i)) best = i;
+			} else if (leaders[i]->power > leaders[best]->power) best = i;
 		}
 		return useLeader(best);
 	}
 
 	std::vector<std::string> options;
 	for (int i : available) {
-		options.push_back(leaders[i].name + " (power:" + std::to_string(leaders[i].power) + ")");
+		options.push_back(leaders[i]->name + " (power:" + std::to_string(leaders[i]->power) + ")");
 	}
 	if (cheapHeroAvailable) {
 		options.push_back("Cheap Hero (power:0)");
@@ -290,12 +297,17 @@ BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player, c
 	req.prompt = player->getFactionName() + ", select leader for battle:";
 	req.options = options;
 	req.allow_none = false;
+	std::string captured;
+	for (int i : available) {
+		if (leaders[i]->capturedFrom >= 0) captured += (captured.empty() ? "" : ",") + leaders[i]->name;
+	}
+	if (!captured.empty()) req.context["captured"] = captured;
 	auto resp = ctx.adapter->requestDecision(req);
 	if (!resp || !resp->valid || resp->payload_json.empty()) {
 		return choice;
 	}
 	for (int i : available) {
-		if (resp->payload_json == leaders[i].name + " (power:" + std::to_string(leaders[i].power) + ")") {
+		if (resp->payload_json == leaders[i]->name + " (power:" + std::to_string(leaders[i]->power) + ")") {
 			return useLeader(i);
 		}
 	}
@@ -749,7 +761,7 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 		case BattleElementToPeek::LEADER: {
 			const bool voiceApplies = voice.active && peek.opponentIdx == voice.targetIdx &&
 				voice.target == BeneVoiceTarget::CHEAP_HERO;
-			BattleLeaderChoice choice = selectBattleLeaderChoice(ctx, opponent, territory,
+			BattleLeaderChoice choice = selectBattleLeaderChoice(ctx, opponent, peek.sideIdx, territory,
 				voiceApplies && voice.demandPlay,
 				voiceApplies && !voice.demandPlay);
 			if (!choice.valid) {
@@ -757,9 +769,7 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 			}
 			locked.leaderChoice = choice;
 			locked.hasLeader = true;
-			if (!choice.usedCheapHero && choice.aliveLeaderIndex >= 0) {
-				opponent->markLeaderBattled(static_cast<size_t>(choice.aliveLeaderIndex), territory);
-			}
+			markLeaderFielded(opponent, choice, territory);
 			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
 				"Atreides foresee " + opponent->getFactionName() + "'s leader: " +
 					(choice.noLeader ? std::string("none")
@@ -975,6 +985,10 @@ void BattlePhase::resolveBattle(PhaseContext& ctx, int attackerIdx, const std::s
 		}
 		if (pick < 0) pick = 0;
 		resolveDuel(ctx, attackerIdx, defenders[static_cast<size_t>(pick)], territoryName);
+		// Captured leaders go home once they have fought, or when the
+		// Harkonnen have no leader of their own left.
+		const int harkonnen = ctx.playerOf("Harkonnen");
+		if (auto* hark = dynamic_cast<HarkonnenAbility*>(ctx.getAbility(harkonnen))) hark->returnCapturedLeaders(ctx);
 	}
 }
 
@@ -1065,6 +1079,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			ctx.logger->logDebug("--- Battle Plan: " + player->getFactionName() + " ---");
 		}
 
+		const int foeIdx = playerIdx == attackerIdx ? defenderIdx : attackerIdx;
 		const bool thisIsLockedOpponent = (lockedElement.active && playerIdx == atreidesPeek.opponentIdx);
 		const bool thisIsVoiceTarget = (beneVoice.active && playerIdx == beneVoice.targetIdx);
 
@@ -1077,15 +1092,13 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 				forceCheapHero = beneVoice.demandPlay;
 				forbidCheapHero = !beneVoice.demandPlay;
 			}
-			outChoice = selectBattleLeaderChoice(ctx, player, territoryName, forceCheapHero, forbidCheapHero);
+			outChoice = selectBattleLeaderChoice(ctx, player, foeIdx, territoryName, forceCheapHero, forbidCheapHero);
 			if (!outChoice.valid && forceCheapHero) {
 				// Cannot comply with "play cheap hero" -> may do as they wish.
-				outChoice = selectBattleLeaderChoice(ctx, player, territoryName);
+				outChoice = selectBattleLeaderChoice(ctx, player, foeIdx, territoryName);
 			}
 			if (!outChoice.valid) return false;
-			if (!outChoice.usedCheapHero && outChoice.aliveLeaderIndex >= 0) {
-				player->markLeaderBattled(static_cast<size_t>(outChoice.aliveLeaderIndex), territoryName);
-			}
+			markLeaderFielded(player, outChoice, territoryName);
 		}
 		outLeaderPower = outChoice.leaderPower;
 
@@ -1307,12 +1320,15 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 	// A leader with the Kwisatz Haderach can't turn traitor (#94).
 	auto callsTraitor = [&](int sideIdx, Player* side, const BattleLeaderChoice& opponentLeader, bool opponentKH) {
 		if (opponentLeader.usedCheapHero || opponentLeader.leaderName.empty() || opponentKH) return -1;
+		// House rule (#124): a leader the Harkonnen captured works for the
+		// faction it belongs to, no traitor card needed.
+		const bool ownLeader = ctx.featureSettings.capturedLeadersAreTraitors && opponentLeader.capturedFrom == sideIdx;
 		auto holds = [&](const Player* p) {
 			const auto& traitors = p->getTraitorCards();
 			return std::find(traitors.begin(), traitors.end(), opponentLeader.leaderName) != traitors.end();
 		};
 		int callerIdx = -1;
-		if (holds(side)) {
+		if (ownLeader || holds(side)) {
 			callerIdx = sideIdx;
 		} else {
 			const int ally = view.map.allyOf(sideIdx);
@@ -1376,7 +1392,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 				const std::string& weapon, const std::string& defense) {
 			auto [n, e] = view.map.getCombatUnitBreakdown(territoryName, idx);
 			killForces(ctx, view.map, territoryName, idx, n, e);
-			if (!leader.usedCheapHero) killLeaderByName(p, leader.leaderName);
+			if (!leader.usedCheapHero) killLeaderByName(ctx, p, leader.leaderName);
 			discardPlayed(p, weapon, defense, leader.usedCheapHero);
 		};
 
@@ -1432,7 +1448,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			ctx.logger->logEvent(e);
 		}
 		if (ctx.reactions) {
-			ctx.reactions->dispatchAfterBattleResolution(ctx, winnerIdx, loserIdx);
+			ctx.reactions->dispatchAfterBattleResolution(ctx, winnerIdx, loserIdx, territoryName);
 		}
 		return;
 	}
@@ -1466,10 +1482,10 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 		}
 
 		if (!attackerChoice.usedCheapHero) {
-			killLeaderByName(attacker, attackerChoice.leaderName);
+			killLeaderByName(ctx, attacker, attackerChoice.leaderName);
 		}
 		if (!defenderChoice.usedCheapHero) {
-			killLeaderByName(defender, defenderChoice.leaderName);
+			killLeaderByName(ctx, defender, defenderChoice.leaderName);
 		}
 		// Only this explosion kills the Kwisatz Haderach (#94).
 		for (const auto& [idx, used] : {std::pair<int, bool>{attackerIdx, attackerKH}, {defenderIdx, defenderKH}}) {
@@ -1505,7 +1521,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 	if (attackerLeaderKilled) {
 		attackerLeaderPower = 0;
 		if (!attackerChoice.usedCheapHero) {
-			killLeaderByName(attacker, attackerChoice.leaderName);
+			killLeaderByName(ctx, attacker, attackerChoice.leaderName);
 		}
 		if (ctx.logger) {
 			ctx.logger->logDebug("Weapon effect: " + attacker->getFactionName() + " leader " +
@@ -1518,7 +1534,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 	if (defenderLeaderKilled) {
 		defenderLeaderPower = 0;
 		if (!defenderChoice.usedCheapHero) {
-			killLeaderByName(defender, defenderChoice.leaderName);
+			killLeaderByName(ctx, defender, defenderChoice.leaderName);
 		}
 		if (ctx.logger) {
 			ctx.logger->logDebug("Weapon effect: " + defender->getFactionName() + " leader " +
@@ -1688,7 +1704,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 
 	Player* winner = view.players[winnerIdx];
 	if (ctx.reactions) {
-		ctx.reactions->dispatchAfterBattleResolution(ctx, winnerIdx, loserIdx);
+		ctx.reactions->dispatchAfterBattleResolution(ctx, winnerIdx, loserIdx, territoryName);
 	}
 	awardWinnerSpiceForDeadLeaders(winner);
 	resolveBattleCardAftermath(winnerIdx, loserIdx);

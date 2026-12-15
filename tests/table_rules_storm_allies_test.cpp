@@ -229,4 +229,24 @@ TEST_CASE("the Voice names an exact card, and the opponent obeys") {
 	CHECK(forced > 0);
 }
 
+TEST_CASE("ornithopters: with the rule, shipping into Arrakeen comes too late") {
+	for (bool rule : {false, true}) {
+		for (bool held : {false, true}) {
+			CAPTURE(rule);
+			CAPTURE(held);
+			GameFeatureSettings r;
+			r.ornithoptersBeforeShipping = rule;
+			Table t("Bene Gesserit", r);
+			if (held) t.place(0, "Arrakeen", 1, t.map.getTerritory("Arrakeen")->sectors[0]);
+			t.adapter.answers = {{"ship.to", "Arrakeen"}, {"ship.count", "2"}};
+			t.play();
+			std::string range;
+			for (const auto& q : t.adapter.asked) {
+				if (q.topic == "move.from") range = q.context.at("range");
+			}
+			CHECK(range == (rule && !held ? "1" : "3"));
+		}
+	}
+}
+
 }

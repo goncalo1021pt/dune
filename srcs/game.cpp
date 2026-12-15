@@ -561,6 +561,7 @@ void Game::processTurn() {
 	// Reset leader battle status at start of turn
 	for (int i = 0; i < playerCount; ++i) {
 		players[i]->resetLeaderBattleStatus();
+		if (auto* hark = dynamic_cast<HarkonnenAbility*>(players[i]->getFactionAbility())) hark->resetCapturedLeaders();
 	}
 	
 	// Log faction leaders at start of turn

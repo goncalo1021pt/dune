@@ -202,7 +202,7 @@ bool ReactionEngine::dispatchAfterMovementHajr(PhaseContext& ctx,
 // --- Battle: AfterBattleResolution (Harkonnen capture) -------------------
 
 void ReactionEngine::dispatchAfterBattleResolution(PhaseContext& ctx,
-	int winnerIdx, int loserIdx) {
+	int winnerIdx, int loserIdx, const std::string& territory) {
 	if (winnerIdx < 0 || winnerIdx >= static_cast<int>(ctx.players.size())) {
 		return;
 	}
@@ -211,7 +211,7 @@ void ReactionEngine::dispatchAfterBattleResolution(PhaseContext& ctx,
 
 	if (ctx.featureSettings.harkonnenCapture) {
 		FactionAbility* ability = ctx.players[winnerIdx]->getFactionAbility();
-		if (ability) ability->onBattleWon(ctx, loserIdx);
+		if (ability) ability->onBattleWon(ctx, loserIdx, territory);
 	}
 }
 

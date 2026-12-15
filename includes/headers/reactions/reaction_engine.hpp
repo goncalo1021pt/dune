@@ -55,7 +55,7 @@ public:
 	// winner's onBattleWon hook (Harkonnen capture). Wrapped here so the
 	// bus and legality checks see the window.
 	void dispatchAfterBattleResolution(PhaseContext& ctx, int winnerIdx,
-		int loserIdx);
+		int loserIdx, const std::string& territory);
 
 	// Battle phase, before either side reveals their plan. The internal
 	// state machines for BG Voice and Atreides peek live in battle_phase.cpp

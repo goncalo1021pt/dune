@@ -15,18 +15,26 @@ public:
 	// Asks every allied player with spice how much their ally may use for
 	// `purpose` ("bids", "shipments"). The AI offers half its spice.
 	void ask(PhaseContext& ctx, const std::string& purpose);
-	void clear() { offered_.clear(); }
+	// House rule (#124): the Emperor may back the bids of one player who isn't
+	// their ally. The AI backs a broke player when it is rich: the price of a
+	// card comes back to it anyway.
+	void askBacking(PhaseContext& ctx);
+	void clear() { offered_.clear(); backed_ = -1; backing_ = 0; }
 
 	// Spice player i can spend: their own plus what their ally offered.
 	int buyingPower(const PhaseContext& ctx, int playerIndex) const;
 	// What player i's ally still offers them.
 	int fromAlly(const PhaseContext& ctx, int playerIndex) const;
-	// Pays `amount` for player i (own spice first, then the ally's offer)
-	// and announces the ally's part, "<ally> pays N spice toward <what>".
+	// What the Emperor still backs player i's bids with.
+	int fromBacker(const PhaseContext& ctx, int playerIndex) const;
+	// Pays `amount` for player i (own spice first, then the ally's offer, then
+	// the Emperor's backing) and announces the others' part, "<ally> pays N spice toward <what>".
 	void pay(PhaseContext& ctx, int playerIndex, int amount, const std::string& what);
 
 private:
 	std::vector<int> offered_;   // offered_[i] = spice i offers its ally
+	int backed_ = -1;            // who the Emperor backs, and with how much
+	int backing_ = 0;
 };
 
 // The Emperor may give spice to their ally (Emperor ALLIANCE text). Asked once

@@ -1,5 +1,6 @@
 #include <phases/bidding_phase.hpp>
 #include <phases/phase_context.hpp>
+#include "phases/deals.hpp"
 #include <cards/treachery_deck.hpp>
 #include <player.hpp>
 #include <set>
@@ -25,6 +26,9 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 	if (ctx.logger) {
 		ctx.logger->logDebug("BIDDING Phase");
 	}
+
+	// House rules (#124): spice gifts and card trades, before hands count.
+	playerDeals(ctx);
 
 	// Get view for this phase
 	auto view = ctx.getBiddingView();
@@ -64,6 +68,7 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 	// say how much of their spice the other may bid with.
 	offerEmperorGift(ctx);
 	allySupport.ask(ctx, "bids");
+	allySupport.askBacking(ctx);
 
 	// Step 3: Dealer deals cards (one for each eligible player)
 	if (ctx.logger) {
@@ -289,6 +294,8 @@ bool BiddingPhase::askPlayerToBid(PhaseContext& ctx, int playerIndex, int curren
 	if (IInteractionAdapter* adapter = ctx.adapterFor(playerIndex)) {
 		// Can't outbid: passing is the only answer, so don't ask.
 		const int canSpend = allySupport.buyingPower(ctx, playerIndex);
+		const int allySpice = allySupport.fromAlly(ctx, playerIndex);
+		const int backerSpice = allySupport.fromBacker(ctx, playerIndex);
 		if (canSpend <= currentBid) {
 			announcePass(ctx, player);
 			return false;
@@ -299,7 +306,8 @@ bool BiddingPhase::askPlayerToBid(PhaseContext& ctx, int playerIndex, int curren
 		req.topic = "bidding.bid";
 		req.prompt = player->getFactionName() + "'s bid (current: " +
 			std::to_string(currentBid) + ", your spice: " + std::to_string(player->getSpice()) +
-			(canSpend > player->getSpice() ? " + " + std::to_string(canSpend - player->getSpice()) + " from your ally" : "") +
+			(allySpice > 0 ? " + " + std::to_string(allySpice) + " from your ally" : "") +
+			(backerSpice > 0 ? " + " + std::to_string(backerSpice) + " from the Emperor" : "") +
 			"). Enter amount (0 to pass): ";
 		req.int_min = 0;
 		req.int_max = canSpend;
@@ -316,7 +324,8 @@ bool BiddingPhase::askPlayerToBid(PhaseContext& ctx, int playerIndex, int curren
 			{"high_bidder", auctionHighBidder >= 0 ? view.players[auctionHighBidder]->getFactionName() : ""},
 			{"still_in", stillIn},
 			{"spice", std::to_string(player->getSpice())},
-			{"ally_spice", std::to_string(canSpend - player->getSpice())},
+			{"ally_spice", std::to_string(allySpice)},
+			{"backer_spice", std::to_string(backerSpice)},
 			{"hand", std::to_string(player->getTreacheryCards().size())},
 			{"hand_limit", std::to_string(ability ? ability->getMaxTreacheryCards() : 4)},
 		};

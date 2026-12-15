@@ -366,6 +366,7 @@ static func parse_leader_option(opt: String) -> Dictionary:
 
 func _ask_leader() -> void:
 	var row := _choice_row()
+	var captured := str(_req.get("context", {}).get("captured", "")).split(",", false)
 	for opt_v in _req.get("options", []):
 		var opt := str(opt_v)
 		var l := parse_leader_option(opt)
@@ -378,7 +379,8 @@ func _ask_leader() -> void:
 			tile = CardArt.card_tile("Cheap Hero", _skin, PICK_CARD)
 		else:
 			tile = CardArt.leader_tile(l.name, l.power, _skin, PICK_LEADER)
-		var b := _tile_button(tile, opt if no_leader else "%s  (%d)" % [l.name, l.power])
+		var b := _tile_button(tile, opt if no_leader else "%s  (%d)%s" % [l.name, l.power,
+			"\ncaptured" if l.name in captured else ""])
 		b.set_meta("option", opt)
 		var remember := {"leader": "", "leader_power": 0} if no_leader else {"leader": l.name, "leader_power": l.power}
 		b.pressed.connect(func(): _answer(opt, remember))

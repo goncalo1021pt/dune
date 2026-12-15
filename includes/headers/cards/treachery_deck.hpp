@@ -26,6 +26,9 @@ struct treacheryCard {
 	// Future: cardType type, int cost, bool isTraitor, etc.
 };
 
+// Players hold cards by name: the type of the card with this name.
+treacheryCardType getTreacheryTypeFromName(const std::string& cardName);
+
 class TreacheryDeck {
 	private:
 		std::vector<treacheryCard> deck;

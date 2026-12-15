@@ -246,6 +246,10 @@ void Player::killLeader(size_t aliveIndex) {
 	}
 }
 
+void Player::addDeadLeader(const Leader& leader) {
+	deadLeaders.push_back(leader);
+}
+
 void Player::reviveLeader(size_t deadIndex) {
 	if (deadIndex < deadLeaders.size()) {
 		aliveLeaders.push_back(deadLeaders[deadIndex]);

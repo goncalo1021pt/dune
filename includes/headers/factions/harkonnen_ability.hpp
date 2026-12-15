@@ -20,18 +20,25 @@ public:
 
 	// --- Battle Phase hooks ---
 	// Called after Harkonnen wins a battle to capture a leader
-	void onBattleWon(PhaseContext& ctx, int opponentIndex) override;
+	void onBattleWon(PhaseContext& ctx, int opponentIndex, const std::string& territory) override;
 	
 	// --- Initialization ---
 	void setupAtStart(Player* player) override;
 	void placeStartingForces(PhaseContext& ctx) override;
 
-	// --- Captured Leaders management (explicit getter/setter pattern) ---
+	// --- Captured leaders ---
+	// Each may fight for the Harkonnen once, then goes home; all go home when
+	// the Harkonnen have no leader of their own left (rulebook).
 	const std::vector<Leader>& getCapturedLeaders() const;
 	void addCapturedLeader(const Leader& leader);
-	void removeCapturedLeader(int capturedIndex);
-	void clearCapturedLeaders();
-	bool hasCapturedLeaders() const;
+	// Marks a captured leader as fighting here for the Harkonnen.
+	void fieldCapturedLeader(const std::string& name, const std::string& territory);
+	// A captured leader dies: into its owner's Tanks. False if not captured.
+	bool killCapturedLeader(PhaseContext& ctx, const std::string& name);
+	// After a battle: sends home the leaders that must go.
+	void returnCapturedLeaders(PhaseContext& ctx);
+	// Start of a turn: they may fight anywhere again.
+	void resetCapturedLeaders();
 
 private:
 	std::vector<Leader> capturedLeaders;

@@ -79,6 +79,10 @@ struct GameFeatureSettings {
 	bool harkonnenTraitorRedraw = false;    // Harkonnen may redraw traitors when 2+ are their own leaders
 	bool leaderlessByChoice = false;        // you may fight without a leader (and without cards)
 	bool atreidesTwoSpiceCards = false;     // Atreides see the top 2 Spice cards (rulebook: 1)
+	bool capturedLeadersAreTraitors = false;   // a captured leader's own faction may call it as a traitor
+	bool cardTrading = false;               // players may trade Treachery Cards as Bidding starts
+	bool spiceGifts = false;                // players may give each other spice as Bidding starts
+	bool emperorBacksBids = false;          // the Emperor may back a non-ally's bids
 };
 
 // The Basic game.
