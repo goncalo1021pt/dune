@@ -108,6 +108,11 @@ std::set<int> GameMap::getStormSweep(int startSector, int move) {
 	return swept;
 }
 
+bool GameMap::stormHits(const territory& t) const {
+	if (t.name == "Imperial Basin" || t.name == "Arrakeen" || t.name == "Carthag") return shieldWallDestroyed_;
+	return t.terrain == terrainType::desert;
+}
+
 bool GameMap::canLeaveSector(int unitSector, int stormSector) {
 	return unitSector != stormSector;
 }

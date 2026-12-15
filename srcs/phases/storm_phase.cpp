@@ -42,11 +42,8 @@ void StormPhase::applyStormDamage(PhaseContext& ctx, int prevSector, int move) {
 		territory* terr = ctx.map.getTerritory(constTerr.name);
 		if (terr == nullptr) continue;
 
-		// Polar Sink is never affected by storm.
-		if (terr->terrain == terrainType::northPole) continue;
-		// Rock and city territories are always storm-safe.
-		if (terr->terrain == terrainType::rock)      continue;
-		if (terr->terrain == terrainType::city)      continue;
+		// Only sand is hit, and what the Shield Wall no longer protects.
+		if (!ctx.map.stormHits(*terr)) continue;
 
 		// Which sectors of this territory are inside the swept set?
 		std::set<int> damagedSectors;
@@ -210,6 +207,8 @@ void StormPhase::execute(PhaseContext& ctx) {
 	if (ctx.reactions) {
 		view.lastStormCard = ctx.reactions->dispatchBeforeStormMove(
 			ctx, view.lastStormCard, weatherController);
+		// The move is known now, but the storm hasn't moved yet.
+		ctx.reactions->dispatchFamilyAtomics(ctx, prevSector, view.lastStormCard);
 	}
 
 	moveStorm(view.lastStormCard, view.stormSector);

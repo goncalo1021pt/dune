@@ -101,7 +101,8 @@ to clients.
         ]
       }
       // ... one entry per territory on the board
-    ]
+    ],
+    "shield_wall_destroyed": <bool>   // Family Atomics was played: the storm hits the Imperial Basin, Arrakeen and Carthag
   },
 
   "treachery_discard": [<string>, ...],   // discard pile, public information
@@ -275,6 +276,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `ally.support` | int | at the start of Bidding and of Ship and Move: how much of your spice your ally (context `ally`) may use this phase for `purpose` (`bids` / `shipments`), 0..your spice |
 | `ally.share` | yn | in place of `ally.support`, for the Emperor (`bids`) and the Guild (`shipments`): let the ally pay with all your spice this phase; it comes straight back to you |
 | `ally.gift` | int | Emperor, once a turn at the start of Bidding: spice to give the ally (context `ally`), 0..your spice |
+| `storm.family_atomics` | yn | a holder of Family Atomics who can reach the Shield Wall, once the storm's move is known (after Weather Control) and before it moves. Context: `from`, `to` (sectors), `move` |
 | `harkonnen.kill_captured` | yn | Harkonnen, after a won battle: kill the leader just captured (context `leader`, `from`) for 2 spice, instead of keeping it to fight with once |
 | `deal.spice_to` / `deal.spice_amount` | select / int | House rule `spice_gifts` (#124), as Bidding starts: whom to give spice (`Nobody` or a faction), and how much (context `player`) |
 | `deal.card` / `deal.partner` / `deal.for` / `deal.price` | select / select / select / int | House rule `card_trading` (#124), as Bidding starts: the card to offer (`No trade` ends), to whom, for `Spice` or `One of their cards`, and the price. Context `card`, `player` |

@@ -183,6 +183,7 @@ func _draw() -> void:
 		_draw_choices()
 		_draw_hover_highlight()
 		if not _snapshot.is_empty():
+			_draw_destroyed_shield_wall()
 			_draw_storm_overlay_board()
 			_draw_units_and_spice()
 		_draw_hover_label()
@@ -191,6 +192,7 @@ func _draw() -> void:
 	if _snapshot.is_empty():
 		return
 	_draw_procedural_background()
+	_draw_destroyed_shield_wall()
 	_draw_storm_overlay()
 	_draw_units_and_spice()
 	_draw_polar_sink_label()
@@ -390,6 +392,18 @@ func _draw_hover_label() -> void:
 
 ## Sector of the Storm Start marker on the board (sector 1).
 const STORM_START_SECTOR := 1
+
+## Family Atomics: the Shield Wall is scorched and labelled for the rest of the game.
+func shield_wall_destroyed() -> bool:
+	return bool(_snapshot.get("map", {}).get("shield_wall_destroyed", false))
+
+func _draw_destroyed_shield_wall() -> void:
+	if not shield_wall_destroyed():
+		return
+	for poly in territory_view_polygons("Shield Wall"):
+		if poly.size() >= 3 and not Geometry2D.triangulate_polygon(poly).is_empty():
+			draw_colored_polygon(poly, Color(0.1, 0.05, 0.03, 0.6))
+	_draw_outlined_text(territory_center("Shield Wall"), "DESTROYED", 13, Color(1.0, 0.55, 0.35), Color.BLACK)
 
 ## Where to draw the storm, and whether it has been placed yet. The engine
 ## reports sector 0 until it places the storm on turn 1 (#82); until then

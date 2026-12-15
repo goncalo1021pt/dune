@@ -6,6 +6,7 @@
 #include "reactions/reaction_window.hpp"
 
 struct PhaseContext;
+class GameMap;
 class Player;
 class TreacheryDeck;
 
@@ -44,6 +45,14 @@ public:
 	// Sets weatherControllerOut to the reactor's player index, or -1.
 	int dispatchBeforeStormMove(PhaseContext& ctx, int defaultMove,
 		int& weatherControllerOut);
+
+	// Storm phase, once the storm's move is decided (after Weather Control):
+	// offers "Family Atomics" to a holder who can reach the Shield Wall. It
+	// destroys the Shield Wall and every force on it, and leaves the game.
+	void dispatchFamilyAtomics(PhaseContext& ctx, int stormSector, int move);
+	// Whether a player has fighters on the Shield Wall, or next to it with no
+	// storm in between (the card's condition).
+	static bool canReachShieldWall(const GameMap& map, int player, int stormSector);
 
 	// Movement phase, after a player completes a regular movement. If they
 	// hold "Hajr", asks whether to play it. Returns true iff Hajr was

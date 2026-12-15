@@ -61,6 +61,7 @@ TEST_CASE("no card is lost or doubled in whole games") {
 			if (ge.event.type == EventType::BIDDING_ENDED && ge.event.message.find("All cards") == std::string::npos) return;
 			int total = deck.remainingCards() + deck.discardSize();
 			for (int i = 0; i < 6; ++i) total += static_cast<int>(g.getPlayer(i)->getTreacheryCards().size());
+			if (g.getMap().shieldWallDestroyed()) ++total;   // Family Atomics leaves the game
 			if (total != deck.getTotalCards()) ++bad;
 		});
 		g.runGame();

@@ -10,6 +10,7 @@
 #include "map.hpp"
 
 #include <algorithm>
+#include <set>
 #include <random>
 #include <unordered_set>
 
@@ -31,6 +32,7 @@ bool playerHasCard(const Player* p, const std::string& name) {
 // handles Karama explicitly rather than going through this helper.
 ReactionWindow legalWindowForCard(const std::string& cardName) {
 	if (cardName == "Weather Control") return ReactionWindow::BeforeStormMove;
+	if (cardName == "Family Atomics")  return ReactionWindow::BeforeStormMove;
 	if (cardName == "Hajr")            return ReactionWindow::AfterMovement;
 	if (cardName == "Tleilaxu Ghola")  return ReactionWindow::AnytimeSafe;
 	return ReactionWindow::None;
@@ -168,6 +170,96 @@ int ReactionEngine::dispatchBeforeStormMove(PhaseContext& ctx, int defaultMove,
 	}
 
 	return chosenMove;
+}
+
+// --- Storm: Family Atomics ------------------------------------------------
+
+bool ReactionEngine::canReachShieldWall(const GameMap& map, int player, int stormSector) {
+	const territory* wall = map.getTerritory("Shield Wall");
+	if (!wall) return false;
+	if (map.getCombatUnitsInTerritory(wall->name, player) > 0) return true;
+	// Going the short way round from a force to the wall, is the storm strictly
+	// in between? (A force or a wall in the storm itself is fine: rulebook Q&A.)
+	auto stormBetween = [&](int from, int to) {
+		const int around = ((to - from) % TOTAL_SECTORS + TOTAL_SECTORS) % TOTAL_SECTORS;
+		const int step = around <= TOTAL_SECTORS / 2 ? 1 : -1;
+		const int distance = std::min(around, TOTAL_SECTORS - around);
+		for (int k = 1; k < distance; ++k) {
+			const int s = ((from - 1 + step * k) % TOTAL_SECTORS + TOTAL_SECTORS) % TOTAL_SECTORS + 1;
+			if (s == stormSector) return true;
+		}
+		return false;
+	};
+	for (const territory* next : wall->neighbourPtrs) {
+		for (const unitStack& stack : next->unitsPresent) {
+			if (stack.factionOwner != player || stack.advisor || stack.normal_units + stack.elite_units <= 0) continue;
+			for (int w : wall->sectors) {
+				if (!stormBetween(stack.sector, w)) return true;
+			}
+		}
+	}
+	return false;
+}
+
+namespace {
+
+// For the AI: how many more enemy forces than its own side's would die if the
+// Shield Wall went now, with the storm about to make this move.
+int atomicsGain(const PhaseContext& ctx, int player, int stormSector, int move) {
+	const std::set<int> swept = GameMap::getStormSweep(stormSector, move);
+	int gain = 0;
+	for (const char* name : {"Shield Wall", "Imperial Basin", "Arrakeen", "Carthag"}) {
+		const territory* t = ctx.map.getTerritory(name);
+		if (!t) continue;
+		for (const unitStack& s : t->unitsPresent) {
+			if (t->name != "Shield Wall" && !swept.count(s.sector)) continue;
+			const bool friendly = s.factionOwner == player || s.factionOwner == ctx.map.allyOf(player);
+			gain += (friendly ? -1 : 1) * (s.normal_units + s.elite_units);
+		}
+	}
+	return gain;
+}
+
+} // namespace
+
+void ReactionEngine::dispatchFamilyAtomics(PhaseContext& ctx, int stormSector, int move) {
+	if (ctx.map.shieldWallDestroyed()) return;
+	WindowGuard guard(*this, ReactionWindow::BeforeStormMove);
+	for (int idx : ctx.turnOrder) {
+		Player* player = ctx.players[idx];
+		if (!playerHasCard(player, "Family Atomics") || !canReachShieldWall(ctx.map, idx, stormSector)) continue;
+		const std::string name = player->getFactionName();
+		const int to = (stormSector - 1 + move) % TOTAL_SECTORS + 1;
+		if (!ctx.askYesNo(idx, "storm.family_atomics",
+				name + ", play Family Atomics? The storm is about to move " + countOf(move, "sector", "sectors") +
+					", from " + std::to_string(stormSector) + " to " + std::to_string(to) +
+					". It destroys the Shield Wall and all forces on it; the storm then hits the Imperial Basin, "
+					"Arrakeen and Carthag for the rest of the game.",
+				atomicsGain(ctx, idx, stormSector, move) >= 4,
+				{{"from", std::to_string(stormSector)}, {"to", std::to_string(to)}, {"move", std::to_string(move)}})) {
+			continue;
+		}
+		player->removeTreacheryCard("Family Atomics");   // out of the game, not discarded
+		ctx.map.destroyShieldWall();
+		logCardPlayed(ctx, ReactionWindow::BeforeStormMove, name, "Family Atomics",
+			"the Shield Wall is destroyed, and no longer protects the Imperial Basin, Arrakeen and Carthag from the storm");
+
+		territory* wall = ctx.map.getTerritory("Shield Wall");
+		// Off the board first, then into the Tanks.
+		const std::vector<unitStack> lost = std::move(wall->unitsPresent);
+		wall->unitsPresent.clear();
+		int total = 0;
+		for (const unitStack& s : lost) {
+			ctx.players[s.factionOwner]->destroyUnits(s.normal_units);
+			ctx.players[s.factionOwner]->destroyEliteUnits(s.elite_units);
+			total += s.normal_units + s.elite_units;
+		}
+		if (total > 0) {
+			ctx.announce(EventType::UNITS_KILLED,
+				"Family Atomics kill " + countOf(total, "force", "forces") + " on the Shield Wall", "", wall->name);
+		}
+		return;
+	}
 }
 
 // --- Movement: AfterMovement (Hajr) --------------------------------------

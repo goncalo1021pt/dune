@@ -53,6 +53,7 @@ class GameMap {
 		// territory where their ally has forces (except the Polar Sink).
 		std::vector<int> allyOf_;
 		bool advisorsWithAlly_ = false;
+		bool shieldWallDestroyed_ = false;
 		
 		void addTerritory(const std::string& name, terrainType terrain, int spiceAmount, const std::vector<int>& sectors);
 		void addTerritory(const std::string& name, terrainType terrain, int spiceAmount, const std::vector<int>& sectors, const int spiceSector);
@@ -194,6 +195,12 @@ class GameMap {
 		// join the ally; fighters still may not.
 		void setAdvisorsWithAlly(bool on) { advisorsWithAlly_ = on; }
 		bool advisorsWithAlly() const { return advisorsWithAlly_; }
+		// The Shield Wall keeps the storm off the Imperial Basin, Arrakeen and
+		// Carthag until Family Atomics destroys it.
+		void destroyShieldWall() { shieldWallDestroyed_ = true; }
+		bool shieldWallDestroyed() const { return shieldWallDestroyed_; }
+		// Whether a storm over this territory kills forces and removes spice.
+		bool stormHits(const territory& t) const;
 		bool canAddAdvisorToTerritory(const std::string& territoryName, int factionIndex) const;
 		
 		// Utility methods
