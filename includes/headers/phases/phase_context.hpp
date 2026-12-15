@@ -129,6 +129,11 @@ struct PhaseContext {
 		const std::vector<std::string>& options, int aiIndex,
 		const std::map<std::string, std::string>& context = {}) const;
 
+	// Moves a Treachery Card from a player's hand to the discard pile (nothing
+	// happens if they don't hold it). Every card spent must go through here or
+	// TreacheryDeck::discard, or it never comes back into the deck.
+	void discardCard(Player* player, const std::string& card) const;
+
 	// Index of the player of this faction, or -1 if it isn't in the game.
 	int playerOf(const std::string& factionName) const;
 

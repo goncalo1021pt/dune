@@ -1384,9 +1384,9 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			ctx.logger->logEvent(e);
 		};
 		auto discardPlayed = [&](Player* p, const std::string& weapon, const std::string& defense, bool cheapHero) {
-			if (!weapon.empty()) p->removeTreacheryCard(weapon);
-			if (!defense.empty()) p->removeTreacheryCard(defense);
-			if (cheapHero) p->removeTreacheryCard("Cheap Hero");
+			if (!weapon.empty()) ctx.discardCard(p, weapon);
+			if (!defense.empty()) ctx.discardCard(p, defense);
+			if (cheapHero) ctx.discardCard(p, "Cheap Hero");
 		};
 		auto loseEverything = [&](int idx, Player* p, const BattleLeaderChoice& leader,
 				const std::string& weapon, const std::string& defense) {
@@ -1427,7 +1427,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			attackerWins ? defenderDefense : attackerDefense);
 		// The winner keeps its forces and the cards it played; a Cheap Hero is
 		// still spent.
-		if (winnerLeader.usedCheapHero) winner->removeTreacheryCard("Cheap Hero");
+		if (winnerLeader.usedCheapHero) ctx.discardCard(winner, "Cheap Hero");
 		winner->addSpice(reward);
 		if (ctx.logger) {
 			ctx.logger->logDebug("Traitor reward: " + winner->getFactionName() + " gains " +
@@ -1496,12 +1496,12 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 				territoryName, {{"leader", AtreidesAbility::kKwisatzHaderachName}});
 		}
 
-		if (!attackerWeapon.empty()) attacker->removeTreacheryCard(attackerWeapon);
-		if (!attackerDefense.empty()) attacker->removeTreacheryCard(attackerDefense);
-		if (!defenderWeapon.empty()) defender->removeTreacheryCard(defenderWeapon);
-		if (!defenderDefense.empty()) defender->removeTreacheryCard(defenderDefense);
-		if (attackerChoice.usedCheapHero) attacker->removeTreacheryCard("Cheap Hero");
-		if (defenderChoice.usedCheapHero) defender->removeTreacheryCard("Cheap Hero");
+		if (!attackerWeapon.empty()) ctx.discardCard(attacker, attackerWeapon);
+		if (!attackerDefense.empty()) ctx.discardCard(attacker, attackerDefense);
+		if (!defenderWeapon.empty()) ctx.discardCard(defender, defenderWeapon);
+		if (!defenderDefense.empty()) ctx.discardCard(defender, defenderDefense);
+		if (attackerChoice.usedCheapHero) ctx.discardCard(attacker, "Cheap Hero");
+		if (defenderChoice.usedCheapHero) ctx.discardCard(defender, "Cheap Hero");
 
 		if (ctx.logger) {
 			Event e(EventType::BATTLE_RESOLVED,
@@ -1579,10 +1579,10 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 		Player* winner = view.players[winnerIdx];
 		Player* loser = view.players[loserIdx];
 
-		if (!attackerWeapon.empty() && attackerIdx == loserIdx) loser->removeTreacheryCard(attackerWeapon);
-		if (!attackerDefense.empty() && attackerIdx == loserIdx) loser->removeTreacheryCard(attackerDefense);
-		if (!defenderWeapon.empty() && defenderIdx == loserIdx) loser->removeTreacheryCard(defenderWeapon);
-		if (!defenderDefense.empty() && defenderIdx == loserIdx) loser->removeTreacheryCard(defenderDefense);
+		if (!attackerWeapon.empty() && attackerIdx == loserIdx) ctx.discardCard(loser, attackerWeapon);
+		if (!attackerDefense.empty() && attackerIdx == loserIdx) ctx.discardCard(loser, attackerDefense);
+		if (!defenderWeapon.empty() && defenderIdx == loserIdx) ctx.discardCard(loser, defenderWeapon);
+		if (!defenderDefense.empty() && defenderIdx == loserIdx) ctx.discardCard(loser, defenderDefense);
 
 		if (ctx.logger) {
 			ctx.logger->logDebug(loser->getFactionName() + " discards battle cards used this combat.");
@@ -1592,7 +1592,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			if (cardName.empty()) return;
 
 			if (isWorthlessCard(cardName)) {
-				winner->removeTreacheryCard(cardName);
+				ctx.discardCard(winner, cardName);
 				if (ctx.logger) {
 					ctx.logger->logDebug(winner->getFactionName() + " discards worthless card \"" + cardName + "\".");
 				}
@@ -1611,7 +1611,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			}
 
 			if (!keep) {
-				winner->removeTreacheryCard(cardName);
+				ctx.discardCard(winner, cardName);
 			}
 			ctx.announce(EventType::BATTLE_RESOLVED,
 				winner->getFactionName() + (keep ? " keeps " : " discards ") + cardName,
@@ -1627,13 +1627,13 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 		}
 
 		if (attackerChoice.usedCheapHero) {
-			attacker->removeTreacheryCard("Cheap Hero");
+			ctx.discardCard(attacker, "Cheap Hero");
 			if (ctx.logger) {
 				ctx.logger->logDebug(attacker->getFactionName() + " discards \"Cheap Hero\" after battle.");
 			}
 		}
 		if (defenderChoice.usedCheapHero) {
-			defender->removeTreacheryCard("Cheap Hero");
+			ctx.discardCard(defender, "Cheap Hero");
 			if (ctx.logger) {
 				ctx.logger->logDebug(defender->getFactionName() + " discards \"Cheap Hero\" after battle.");
 			}

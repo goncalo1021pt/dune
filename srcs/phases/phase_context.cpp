@@ -1,5 +1,6 @@
 #include "phases/phase_context.hpp"
 #include "player.hpp"
+#include "cards/treachery_deck.hpp"
 #include <algorithm>
 #include "game.hpp"
 #include "events/event.hpp"
@@ -96,6 +97,14 @@ int PhaseContext::askChoice(int playerIndex, const std::string& topic, const std
 		}
 	}
 	return std::clamp(aiIndex, 0, last);
+}
+
+void PhaseContext::discardCard(Player* player, const std::string& card) const {
+	const auto& hand = player->getTreacheryCards();
+	if (std::find(hand.begin(), hand.end(), card) == hand.end()) return;
+	const std::string name = card;   // `card` may live in the hand
+	player->removeTreacheryCard(name);
+	treacheryDeck.discard(name);
 }
 
 int PhaseContext::playerOf(const std::string& factionName) const {

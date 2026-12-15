@@ -132,4 +132,19 @@ TEST_CASE("the free advisor never follows the Fremen, who are already on Dune") 
 	CHECK(fremen > 0);
 }
 
+TEST_CASE("Basic game: a free force to the Polar Sink when others ship from off-planet") {
+	for (bool yes : {true, false}) {
+		CAPTURE(yes);
+		Table t("Bene Gesserit", GameFeatureSettings{});
+		t.adapter.answers = {{"ship.free_force", yes ? "y" : "n"}};
+		t.you.getFactionAbility()->onOtherFactionShipped(*t.ctx, 1, 1, "Arrakeen", true);
+		CHECK(t.map.getCombatUnitsInTerritory("Polar Sink", 0) == (yes ? 1 : 0));
+		CHECK(t.you.getUnitsReserve() == (yes ? 9 : 10));
+		CHECK(t.map.getUnitsInTerritory("Arrakeen", 0) == 0);
+	}
+	Table t("Bene Gesserit", GameFeatureSettings{});
+	t.you.getFactionAbility()->onOtherFactionShipped(*t.ctx, 1, 1, "The Great Flat", false);   // the Fremen
+	CHECK(t.adapter.asked.empty());
+}
+
 }

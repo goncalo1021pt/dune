@@ -192,9 +192,7 @@ void BeneGesseritAbility::onOtherFactionShipped(PhaseContext& ctx, int shippingF
 	if (shippingFactionIndex < 0 || shippingFactionIndex >= static_cast<int>(ctx.players.size())) {
 		return;
 	}
-	if (!ctx.featureSettings.beneGesseritAdvisors || !fromOffPlanet) {
-		return;
-	}
+	if (!fromOffPlanet) return;
 
 	beginTurn(ctx.turnNumber);
 
@@ -216,6 +214,26 @@ void BeneGesseritAbility::onOtherFactionShipped(PhaseContext& ctx, int shippingF
 		return;
 	}
 
+	// Basic game: the free force is a fighter, and goes to the Polar Sink.
+	if (!ctx.featureSettings.beneGesseritAdvisors) {
+		const std::string sink = "Polar Sink";
+		if (!ctx.askYesNo(beneIndex, "ship.free_force",
+				"[Bene Gesserit] Spiritual Advisors: ship 1 force to the Polar Sink for free?", true, {{"territory", sink}})) {
+			return;
+		}
+		ctx.map.addUnitsToTerritory(sink, beneIndex, 1, 0, -1);
+		bene->deployUnits(1);
+		if (ctx.logger) {
+			Event e(EventType::UNITS_SHIPPED, "Bene Gesserit send 1 force to the Polar Sink (Spiritual Advisors)",
+				ctx.turnNumber, "SHIP_AND_MOVE");
+			e.playerFaction = "Bene Gesserit";
+			e.territory = sink;
+			e.unitCount = 1;
+			ctx.logger->logEvent(e);
+		}
+		return;
+	}
+
 	// Not where an ally has forces, nor beside their own fighters (a territory
 	// holds only one kind of Bene Gesserit force).
 	if (!ctx.map.canAddAdvisorToTerritory(destinationTerritory, beneIndex) ||
@@ -228,6 +246,8 @@ void BeneGesseritAbility::onOtherFactionShipped(PhaseContext& ctx, int shippingF
 		DecisionRequest req;
 		req.kind = "yn";
 		req.actor_index = beneIndex;
+		req.topic = "ship.free_force";
+		req.context = {{"territory", destinationTerritory}};
 		req.prompt = "[Bene Gesserit] Spiritual Advisors: ship 1 advisor to " +
 			destinationTerritory + " for free?";
 		auto resp = ctx.adapter->requestDecision(req);

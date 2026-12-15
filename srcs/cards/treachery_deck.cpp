@@ -1,5 +1,6 @@
 #include <cards/treachery_deck.hpp>
 #include <algorithm>
+#include <stdexcept>
 #include <iostream>
 
 TreacheryDeck::TreacheryDeck(std::mt19937& rng_)
@@ -61,23 +62,40 @@ void TreacheryDeck::initialize(int extraKarama) {
 		}
 	}
 
+	allCards = deck;
+
 	// Shuffle the deck
 	std::shuffle(deck.begin(), deck.end(), rng);
 }
 
 void TreacheryDeck::reshuffle() {
-	std::shuffle(deck.begin(), deck.end(), rng);
+	deck.clear();
 	deckIndex = 0;
+	for (const std::string& name : discardPile) {
+		auto it = std::find_if(allCards.begin(), allCards.end(),
+			[&](const treacheryCard& c) { return c.name == name; });
+		if (it != allCards.end()) deck.push_back(*it);
+	}
+	discardPile.clear();
+	std::shuffle(deck.begin(), deck.end(), rng);
+}
+
+bool TreacheryDeck::canDraw() const {
+	return deckIndex < deck.size() || !discardPile.empty();
 }
 
 treacheryCard TreacheryDeck::drawCard() {
 	if (deckIndex >= deck.size()) {
 		reshuffle();
 	}
+	if (deck.empty()) throw std::logic_error("TreacheryDeck: no card left to draw");
+	return deck[deckIndex++];
+}
 
-	treacheryCard card = deck[deckIndex];
-	deckIndex++;
-	return card;
+void TreacheryDeck::returnToTop(const std::vector<treacheryCard>& cards) {
+	deck.erase(deck.begin(), deck.begin() + static_cast<std::ptrdiff_t>(deckIndex));
+	deckIndex = 0;
+	deck.insert(deck.begin(), cards.begin(), cards.end());
 }
 
 int TreacheryDeck::remainingCards() const {
@@ -88,7 +106,7 @@ int TreacheryDeck::remainingCards() const {
 }
 
 int TreacheryDeck::getTotalCards() const {
-	return deck.size();
+	return allCards.size();
 }
 
 void TreacheryDeck::discard(const std::string& cardName) {

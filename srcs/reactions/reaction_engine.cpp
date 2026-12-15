@@ -160,7 +160,7 @@ int ReactionEngine::dispatchBeforeStormMove(PhaseContext& ctx, int defaultMove,
 			}
 		}
 
-		ctx.players[idx]->removeTreacheryCard("Weather Control");
+		ctx.discardCard(ctx.players[idx], "Weather Control");
 		weatherControllerOut = idx;
 		logCardPlayed(ctx, ReactionWindow::BeforeStormMove, ctx.players[idx]->getFactionName(),
 			"Weather Control", "the storm moves " + std::to_string(chosenMove) + " sectors");
@@ -194,7 +194,7 @@ bool ReactionEngine::dispatchAfterMovementHajr(PhaseContext& ctx,
 	}
 	if (!playHajr) return false;
 
-	player->removeTreacheryCard("Hajr");
+	ctx.discardCard(player, "Hajr");
 	logCardPlayed(ctx, ReactionWindow::AfterMovement, player->getFactionName(), "Hajr", "a second movement");
 	return true;
 }
@@ -383,6 +383,7 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 
 		if (!applied) continue;
 
+		ctx.treacheryDeck.discard("Tleilaxu Ghola");
 		logCardPlayed(ctx, ReactionWindow::AnytimeSafe, player->getFactionName(), "Tleilaxu Ghola",
 			"revives " + detail);
 	}
