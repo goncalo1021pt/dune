@@ -62,6 +62,11 @@ void RevivalPhase::reviveLeader(PhaseContext& ctx, int playerIdx) {
 		{{"leader", chosen.name}, {"spice", std::to_string(chosen.power)}});
 }
 
+namespace {
+// The AI pays to revive forces only up to this many in reserve.
+constexpr int kAiReserve = 10;
+} // namespace
+
 // Force revival (rulebook p. 9): each faction revives its free forces, then
 // may pay 2 spice per force for more, never more than 3 in all per turn.
 // Alliance powers (#107):
@@ -83,7 +88,9 @@ void RevivalPhase::execute(PhaseContext& ctx) {
 		reviveLeader(ctx, static_cast<int>(i));
 		int destroyedNormal = player->getUnitsDestroyed();
 		int destroyedElite = player->getEliteUnitsDestroyed();
-		int destroyedTotal = destroyedNormal + destroyedElite;
+		// Only one Sardaukar or Fedaykin may be revived a turn (rulebook).
+		const int revivableElite = std::min(destroyedElite, 1);
+		int destroyedTotal = destroyedNormal + revivableElite;
 		if (destroyedTotal <= 0) {
 			continue;
 		}
@@ -106,7 +113,20 @@ void RevivalPhase::execute(PhaseContext& ctx) {
 		if (ability && ability->canBuyAdditionalRevivals()) {
 			int destroyedAfterFree = destroyedTotal - revivedForFree;
 			int affordablePaidRevives = player->getSpice() / spiceCostPerPaidRevive;
-			revivedPaid = std::min({destroyedAfterFree, affordablePaidRevives, revivalLimit - revivedForFree});
+			const int maxPaid = std::min({destroyedAfterFree, affordablePaidRevives, revivalLimit - revivedForFree});
+			if (maxPaid > 0) {
+				// The AI keeps its spice while it has forces waiting to ship.
+				const int waiting = player->getUnitsReserve() + player->getEliteUnitsReserve() + revivedForFree;
+				const int aiPaid = waiting < kAiReserve ? std::min(maxPaid, kAiReserve - waiting) : 0;
+				const std::string spiceNow = std::to_string(player->getSpice());
+				revivedPaid = ctx.askNumber(static_cast<int>(i), "revival.forces",
+					(revivedForFree > 0 ? "You revive " + countOf(revivedForFree, "force", "forces") + " for free. " : "") +
+						"Revive how many more for " + std::to_string(spiceCostPerPaidRevive) + " spice each? (you have " +
+						spiceNow + " spice, and " + countOf(destroyedAfterFree, "more force", "more forces") +
+						" you could revive)",
+					0, maxPaid, aiPaid, {{"free", std::to_string(revivedForFree)},
+						{"cost_each", std::to_string(spiceCostPerPaidRevive)}, {"spice", spiceNow}});
+			}
 		}
 
 		int revivedByEmperor = 0;
@@ -129,9 +149,9 @@ void RevivalPhase::execute(PhaseContext& ctx) {
 			continue;
 		}
 
-		// Normal forces come back first, then elite ones.
-		int revivedNormalTotal = std::min(totalRevived, destroyedNormal);
-		int revivedEliteTotal = totalRevived - revivedNormalTotal;
+		// The elite force first: it costs the same and is worth more.
+		const int revivedEliteTotal = std::min(totalRevived, revivableElite);
+		const int revivedNormalTotal = totalRevived - revivedEliteTotal;
 
 		int spicePaid = revivedPaid * spiceCostPerPaidRevive;
 		if (spicePaid > 0) {

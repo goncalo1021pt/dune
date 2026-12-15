@@ -270,6 +270,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `battle.leader` (house rule) | select | With `leaderless_by_choice` (#124) the options end with `No leader (and no cards)` |
 | `battle.kwisatz_haderach` | yn | Atreides with the Kwisatz Haderach rule (#94): send it with the chosen leader (context `leader`, `territory`): +2, and that leader can't turn traitor |
 | `revival.leader` | select | Revival: a player with no leader left to fight picks one dead leader to revive for its strength in spice (options = affordable leader names, plus `Kwisatz Haderach` if it was killed, then `Don't revive a leader`; context `spice`) |
+| `revival.forces` | int | Revival: how many forces to revive for spice, on top of the free ones (context `free`, `cost_each`, `spice`). Asked only when some can be bought |
 | `ally.free_revival` | yn | Fremen: let the ally (context `ally`) revive up to 3 forces free this turn |
 | `ally.revival` | int | Emperor: how many extra forces of the ally (context `ally`, `cost_each`) to pay to revive, 0..3 |
 | `ally.worm_protect` | yn | Fremen: protect the ally's forces (context `ally`, `territory`) from the worm |
