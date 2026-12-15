@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <memory>
 #include <random>
+#include <set>
 #include <string>
 
 namespace {
@@ -99,7 +100,7 @@ TEST_CASE("and with the storm and ally table rules, answered at random") {
 	rules.cardTrading = true;
 	rules.spiceGifts = true;
 	rules.emperorBacksBids = true;
-	int entered = 0, mixed = 0;
+	int entered = 0, mixed = 0, crowded = 0;
 	for (unsigned int seed = 1; seed <= 30; ++seed) {
 		CAPTURE(seed);
 		Game g(6, seed, true, rules);
@@ -114,6 +115,12 @@ TEST_CASE("and with the storm and ally table rules, answered at random") {
 					if (s.factionOwner == 5) (s.advisor ? advisors : fighters) = true;
 				}
 				if (fighters && advisors) ++mixed;
+				// A stronghold never has fighters of three factions.
+				std::set<int> armies;
+				for (const auto& s : t.unitsPresent) {
+					if (!s.advisor && s.normal_units + s.elite_units > 0) armies.insert(s.factionOwner);
+				}
+				if (t.terrain == terrainType::city && armies.size() > 2) ++crowded;
 			}
 		});
 		checkForces(g);
@@ -121,6 +128,7 @@ TEST_CASE("and with the storm and ally table rules, answered at random") {
 	}
 	CHECK(entered > 0);
 	CHECK(mixed == 0);
+	CHECK(crowded == 0);
 }
 
 } // TEST_SUITE

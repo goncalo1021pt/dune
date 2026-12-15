@@ -238,6 +238,8 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 			// Staying with their ally (advisorsWithAlly), they can't become fighters.
 			if (view.map.advisorsWithAlly() && terr.terrain != terrainType::northPole &&
 				view.map.allyHasForcesIn(terr.name, beneIndex)) continue;
+			// Two other factions already fill the stronghold.
+			if (view.map.strongholdFull(terr.name, beneIndex)) continue;
 
 			bool doFlip = false;
 			if (ctx.adapterFor(beneIndex)) {

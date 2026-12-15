@@ -147,4 +147,25 @@ TEST_CASE("Basic game: a free force to the Polar Sink when others ship from off-
 	CHECK(t.adapter.asked.empty());
 }
 
+TEST_CASE("advisors can't become the third army in a stronghold") {
+	for (int others : {1, 2}) {
+		CAPTURE(others);
+		Table t("Bene Gesserit", advisorRules());
+		const std::string city = "Arrakeen";
+		t.place(0, city, 1, sectorOf(t, city), true);
+		t.place(1, city, 2, sectorOf(t, city));
+		if (others == 2) t.map.addUnitsToTerritory(city, 2, 3, 0, sectorOf(t, city));
+		auto* bg = dynamic_cast<BeneGesseritAbility*>(t.you.getFactionAbility());
+		bg->beginTurn(t.turn);
+		CHECK(bg->flipAdvisorsToFighters(*t.ctx, city) == (others == 1 ? 1 : 0));
+		CHECK(t.map.getAdvisorUnitsInTerritory(city, 0) == (others == 1 ? 0 : 1));
+		// Nor is the question asked.
+		t.adapter.asked.clear();
+		if (others == 2) {
+			t.play();
+			for (const auto& q : t.adapter.asked) CHECK(q.prompt.find("Declare battle from advisors in Arrakeen") == std::string::npos);
+		}
+	}
+}
+
 }
