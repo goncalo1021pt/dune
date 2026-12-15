@@ -52,6 +52,7 @@ class GameMap {
 		// -1. Kept here because it's a board rule: allies may not enter a
 		// territory where their ally has forces (except the Polar Sink).
 		std::vector<int> allyOf_;
+		bool advisorsWithAlly_ = false;
 		
 		void addTerritory(const std::string& name, terrainType terrain, int spiceAmount, const std::vector<int>& sectors);
 		void addTerritory(const std::string& name, terrainType terrain, int spiceAmount, const std::vector<int>& sectors, const int spiceSector);
@@ -183,6 +184,11 @@ class GameMap {
 		int allyOf(int factionIndex) const;
 		// Whether factionIndex's ally has any forces (advisors too) in the territory.
 		bool allyHasForcesIn(const std::string& territoryName, int factionIndex) const;
+		// Table rule (#124): Bene Gesserit advisors may share a territory with
+		// their ally. Then allyHasForcesIn ignores advisors, and advisors may
+		// join the ally; fighters still may not.
+		void setAdvisorsWithAlly(bool on) { advisorsWithAlly_ = on; }
+		bool advisorsWithAlly() const { return advisorsWithAlly_; }
 		bool canAddAdvisorToTerritory(const std::string& territoryName, int factionIndex) const;
 		
 		// Utility methods

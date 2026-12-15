@@ -234,6 +234,9 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 		for (const auto& terr : view.map.getTerritories()) {
 			int advisors = view.map.getAdvisorUnitsInTerritory(terr.name, beneIndex);
 			if (advisors <= 0) continue;
+			// Staying with their ally (advisorsWithAlly), they can't become fighters.
+			if (view.map.advisorsWithAlly() && terr.terrain != terrainType::northPole &&
+				view.map.allyHasForcesIn(terr.name, beneIndex)) continue;
 
 			bool doFlip = false;
 			if (ctx.adapterFor(beneIndex)) {
@@ -545,8 +548,19 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 
 	const int cost = crossCost(*dest);
 	allySupport.pay(ctx, factionIndex, cost, player->getFactionName() + "'s shipment");
-	view.map.removeUnitsFromTerritorySector(source.territory, factionIndex, normalUnits, eliteUnits, source.sector);
-	view.map.addUnitsToTerritory(toTerritory, factionIndex, normalUnits, eliteUnits, toSector);
+	// Bene Gesserit advisors (with the Guild as ally) leave their own stack,
+	// and stay advisors where others have fighters.
+	const int fighters = view.map.getCombatUnitsInTerritorySector(source.territory, factionIndex, source.sector);
+	const int fromFighters = std::min(normalUnits, std::max(0, fighters - eliteUnits));
+	const int fromAdvisors = normalUnits - fromFighters;
+	const bool arriveAsAdvisors = fromAdvisors > 0 && view.map.countCombatFactionsInTerritory(toTerritory) > 0;
+	if (fromFighters + eliteUnits > 0) {
+		view.map.removeUnitsFromTerritorySector(source.territory, factionIndex, fromFighters, eliteUnits, source.sector);
+	}
+	if (fromAdvisors > 0) {
+		view.map.removeUnitsFromTerritorySector(source.territory, factionIndex, fromAdvisors, 0, source.sector, true);
+	}
+	view.map.addUnitsToTerritory(toTerritory, factionIndex, normalUnits, eliteUnits, toSector, arriveAsAdvisors);
 
 	ctx.announce(EventType::UNITS_SHIPPED,
 		player->getFactionName() + " ships " + countOf(totalUnits, "force", "forces") + " from " + source.territory +
@@ -597,6 +611,39 @@ bool ShipAndMovePhase::executeGuildReturnToReserveShipment(PhaseContext& ctx, Pl
 	return true;
 }
 
+// The storm sector that stops this faction's shipments / moves: kNoStorm when
+// it may enter the storm. Fremen reserves may, at half loss (rulebook,
+// fremenStormLosses); their forces on the board only with the table rule
+// fremenMoveIntoStorm (#124).
+int ShipAndMovePhase::shipStorm(const PhaseContext& ctx, int factionIndex) const {
+	const bool enters = (ctx.featureSettings.fremenStormLosses || ctx.featureSettings.fremenMoveIntoStorm) &&
+		factionIndex == ctx.playerOf("Fremen");
+	return enters ? kNoStorm : ctx.stormSector;
+}
+
+int ShipAndMovePhase::moveStorm(const PhaseContext& ctx, int factionIndex) const {
+	const bool enters = ctx.featureSettings.fremenMoveIntoStorm && factionIndex == ctx.playerOf("Fremen");
+	return enters ? kNoStorm : ctx.stormSector;
+}
+
+// Forces that just arrived in a storm sector on sand: half die (rounded up,
+// normal and elite apart, as when the storm passes over them).
+void ShipAndMovePhase::applyStormEntryLosses(PhaseContext& ctx, int factionIndex,
+	const std::string& territoryName, int sector, int normalUnits, int eliteUnits) const {
+	const territory* terr = ctx.map.getTerritory(territoryName);
+	if (terr == nullptr || terr->terrain != terrainType::desert || sector != ctx.stormSector) return;
+	const int normalLost = (normalUnits + 1) / 2;
+	const int eliteLost = (eliteUnits + 1) / 2;
+	if (normalLost + eliteLost <= 0) return;
+	ctx.map.removeUnitsFromTerritorySector(territoryName, factionIndex, normalLost, eliteLost, sector);
+	ctx.players[factionIndex]->destroyUnits(normalLost);
+	ctx.players[factionIndex]->destroyEliteUnits(eliteLost);
+	ctx.announce(EventType::UNITS_KILLED,
+		ctx.players[factionIndex]->getFactionName() + " lose " + countOf(normalLost + eliteLost, "force", "forces") +
+			" entering the storm in " + territoryName,
+		ctx.players[factionIndex]->getFactionName(), territoryName);
+}
+
 int ShipAndMovePhase::calculateDeploymentCost(const territory* terr, int unitCount, Player* player) const {
 	if (terr == nullptr || unitCount <= 0 || player == nullptr) return 0;
 	
@@ -631,8 +678,11 @@ std::vector<std::string> ShipAndMovePhase::getValidDeploymentTargets(
 	
 	auto isValid = [&](const territory& terr) -> bool {
 		// Cannot ship into a sector that is fully in storm.
-		if (!GameMap::canEnterTerritory(&terr, ctx.stormSector)) return false;
-		if (beneAdvanced) return true;
+		if (!GameMap::canEnterTerritory(&terr, shipStorm(ctx, factionIndex))) return false;
+		// Bene Gesserit forces arrive as advisors where others have fighters.
+		if (beneAdvanced && view.map.countCombatFactionsInTerritory(terr.name) > 0) {
+			return view.map.canAddAdvisorToTerritory(terr.name, factionIndex);
+		}
 		return view.map.canAddFactionToTerritory(terr.name, factionIndex);
 	};
 
@@ -668,7 +718,7 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 
 	if (asAdvisor) {
 		territory* checkTerr = view.map.getTerritory(territoryName);
-		if (totalUnits <= 0 || checkTerr == nullptr || !GameMap::canEnterTerritory(checkTerr, ctx.stormSector) ||
+		if (totalUnits <= 0 || checkTerr == nullptr || !GameMap::canEnterTerritory(checkTerr, shipStorm(ctx, player->getFactionIndex())) ||
 			!view.map.canAddAdvisorToTerritory(territoryName, player->getFactionIndex())) {
 			if (ctx.logger) ctx.logger->logDebug("Deployment FAILED: Invalid advisor deployment");
 			return false;
@@ -684,7 +734,7 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 	// Resolve sector if not set.
 	int effectiveSector = sector;
 	if (effectiveSector == -1) {
-		effectiveSector = GameMap::firstSafeSector(terr, ctx.stormSector);
+		effectiveSector = GameMap::firstSafeSector(terr, shipStorm(ctx, player->getFactionIndex()));
 	}
 	if (effectiveSector == -1) {
 		if (ctx.logger) ctx.logger->logDebug("Deployment FAILED: No safe sector available");
@@ -766,6 +816,7 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 		e.spiceValue    = cost;
 		ctx.logger->logEvent(e);
 	}
+	applyStormEntryLosses(ctx, player->getFactionIndex(), territoryName, effectiveSector, normalUnits, eliteUnits);
 	
 	return true;
 }
@@ -779,7 +830,7 @@ bool ShipAndMovePhase::isValidDeployment(PhaseContext& ctx, int factionIndex,
 	
 	territory* terr = view.map.getTerritory(territoryName);
 	if (terr == nullptr) return false;
-	if (!GameMap::canEnterTerritory(terr, ctx.stormSector)) return false;
+	if (!GameMap::canEnterTerritory(terr, shipStorm(ctx, factionIndex))) return false;
 	
 	return view.map.canAddFactionToTerritory(territoryName, factionIndex);
 }
@@ -824,7 +875,7 @@ bool ShipAndMovePhase::executePlayerMovement(PhaseContext& ctx, Player* player) 
 		const territory* src = view.map.getTerritory(decision.fromTerritory);
 		if (src) {
 			for (int s : src->sectors) {
-				if (GameMap::canLeaveSector(s, ctx.stormSector) &&
+				if (GameMap::canLeaveSector(s, moveStorm(ctx, player->getFactionIndex())) &&
 				    view.map.getUnitsInTerritorySector(decision.fromTerritory,
 				                                        player->getFactionIndex(), s) > 0) {
 					decision.fromSector = s;
@@ -835,7 +886,7 @@ bool ShipAndMovePhase::executePlayerMovement(PhaseContext& ctx, Player* player) 
 	}
 	if (decision.toSector == -1) {
 		const territory* dest = view.map.getTerritory(decision.toTerritory);
-		decision.toSector = GameMap::firstSafeSector(dest, ctx.stormSector);
+		decision.toSector = GameMap::firstSafeSector(dest, moveStorm(ctx, player->getFactionIndex()));
 	}
 
 	if (decision.fromSector == -1 || decision.toSector == -1) {
@@ -867,7 +918,7 @@ bool ShipAndMovePhase::executePlayerMovement(PhaseContext& ctx, Player* player) 
 				const territory* src = view.map.getTerritory(extraDecision.fromTerritory);
 				if (src) {
 					for (int s : src->sectors) {
-						if (GameMap::canLeaveSector(s, ctx.stormSector) &&
+						if (GameMap::canLeaveSector(s, moveStorm(ctx, player->getFactionIndex())) &&
 							view.map.getUnitsInTerritorySector(extraDecision.fromTerritory,
 								player->getFactionIndex(), s) > 0) {
 							extraDecision.fromSector = s;
@@ -878,7 +929,7 @@ bool ShipAndMovePhase::executePlayerMovement(PhaseContext& ctx, Player* player) 
 			}
 			if (extraDecision.toSector == -1) {
 				const territory* dest = view.map.getTerritory(extraDecision.toTerritory);
-				extraDecision.toSector = GameMap::firstSafeSector(dest, ctx.stormSector);
+				extraDecision.toSector = GameMap::firstSafeSector(dest, moveStorm(ctx, player->getFactionIndex()));
 			}
 			if (extraDecision.fromSector != -1 && extraDecision.toSector != -1) {
 				(void)moveUnits(ctx, player->getFactionIndex(),
@@ -918,9 +969,14 @@ std::vector<std::string> ShipAndMovePhase::getReachableTerritories(
 	
 	auto view = ctx.getShipAndMoveView();
 	std::vector<std::string> reachable;
+	const int storm = moveStorm(ctx, factionIndex);
+	// Advisors may join their ally (advisorsWithAlly).
+	const bool advisors = view.map.advisorsWithAlly() &&
+		view.map.getAdvisorUnitsInTerritorySector(sourceTerritoryName, factionIndex, sourceUnitSector) > 0 &&
+		view.map.getCombatUnitsInTerritorySector(sourceTerritoryName, factionIndex, sourceUnitSector) == 0;
 	
 	// Units cannot leave if their sector is in storm.
-	if (!GameMap::canLeaveSector(sourceUnitSector, ctx.stormSector)) {
+	if (!GameMap::canLeaveSector(sourceUnitSector, storm)) {
 		if (ctx.logger) {
 			ctx.logger->logDebug("Movement blocked: units in sector " +
 				std::to_string(sourceUnitSector) + " cannot leave (storm)");
@@ -944,8 +1000,9 @@ std::vector<std::string> ShipAndMovePhase::getReachableTerritories(
 		queue.pop();
 		
 		if (distance > 0 &&
-		    GameMap::canEnterTerritory(currentTerr, ctx.stormSector) &&
-		    view.map.canAddFactionToTerritory(currentTerr->name, factionIndex)) {
+		    GameMap::canEnterTerritory(currentTerr, storm) &&
+		    (view.map.canAddFactionToTerritory(currentTerr->name, factionIndex) ||
+		     (advisors && view.map.allyHasForcesIn(currentTerr->name, factionIndex)))) {
 			reachable.push_back(currentTerr->name);
 		}
 		
@@ -955,7 +1012,7 @@ std::vector<std::string> ShipAndMovePhase::getReachableTerritories(
 			if (visited.count(neighbor->name)) continue;
 			// Cannot pass through a territory that is entirely in storm.
 			// (Units can move through it only if it has a safe sector to traverse.)
-			if (!GameMap::canEnterTerritory(neighbor, ctx.stormSector)) {
+			if (!GameMap::canEnterTerritory(neighbor, storm)) {
 				visited.insert(neighbor->name);
 				continue;  // Blocked — do not explore through this territory.
 			}
@@ -1057,7 +1114,11 @@ bool ShipAndMovePhase::moveUnits(PhaseContext& ctx, int factionIndex,
 	if (movingAsAdvisor) {
 		bool destinationHasCombat = (view.map.countCombatFactionsInTerritory(toTerritory) > 0);
 		bool keepAdvisor = destinationHasCombat; // AI default: keep advisor when combat present
-		if (destinationHasCombat && ctx.adapter) {
+		const bool withAlly = view.map.allyHasForcesIn(toTerritory, factionIndex) &&
+			view.map.getTerritory(toTerritory)->terrain != terrainType::northPole;
+		if (withAlly) {
+			keepAdvisor = true;   // fighters may not join their ally
+		} else if (destinationHasCombat && ctx.adapterFor(factionIndex)) {
 			DecisionRequest req;
 			req.kind = "yn";
 			req.actor_index = factionIndex;
@@ -1109,6 +1170,7 @@ bool ShipAndMovePhase::moveUnits(PhaseContext& ctx, int factionIndex,
 		e.details       = {{"from", fromTerritory}};   // the board draws the move (#72)
 		ctx.logger->logEvent(e);
 	}
+	applyStormEntryLosses(ctx, factionIndex, toTerritory, toSector, normalUnits, eliteUnits);
 	
 	return true;
 }
@@ -1225,6 +1287,8 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::aiDecideDeployment(
 		while (affordable > 0 && calculateDeploymentCost(terr, affordable, player) > budget) --affordable;
 		if (affordable <= 0) continue;
 
+		// Open to advisors only (advisorsWithAlly): nothing to take there.
+		if (view.map.allyHasForcesIn(name, me)) continue;
 		const int enemy = enemyForcesIn(ctx, name, me);
 		const int mine = view.map.getCombatUnitsInTerritory(name, me);
 		int score = 0;
@@ -1273,6 +1337,12 @@ StepAnswer askStep(IInteractionAdapter* adapter, const DecisionRequest& req, std
 	return StepAnswer::Value;
 }
 
+// Warns that a sector is in the storm (only offered to forces that may enter it).
+std::string stormNote(const PhaseContext& ctx, const territory* t, int sector) {
+	if (t == nullptr || sector != ctx.stormSector) return "";
+	return t->terrain == terrainType::desert ? " (in the storm: half of them die)" : " (in the storm, but sheltered)";
+}
+
 bool parseInt(const std::string& value, int& out) {
 	try { out = std::stoi(value); return true; } catch (...) { return false; }
 }
@@ -1295,6 +1365,7 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 	if (validTargets.empty()) return decision;
 
 	const int factionIndex = player->getFactionIndex();
+	const int storm = shipStorm(ctx, factionIndex);
 	const int normalReserve = player->getUnitsReserve();
 	const int eliteReserve  = player->getEliteUnitsReserve();
 	const int totalReserve  = normalReserve + eliteReserve;
@@ -1357,7 +1428,8 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 			const int costMax = calculateDeploymentCost(destTerr, maxAffordable, player);
 			req.prompt = "How many forces to ship to " + territoryName + "? 1 costs " + std::to_string(costOne) +
 				" spice, " + std::to_string(maxAffordable) + " cost " + std::to_string(costMax) +
-				" (you have " + spiceText + ")";
+				" (you have " + spiceText + ")" +
+				(GameMap::canEnterTerritory(destTerr, ctx.stormSector) ? "" : stormNote(ctx, destTerr, ctx.stormSector));
 			req.int_min = 0;
 			req.int_max = maxAffordable;
 			const StepAnswer a = askStep(adapter, req, value);
@@ -1392,9 +1464,9 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 			std::vector<int> safeSectors;
 			std::vector<std::string> sectorOptions;
 			for (int s : destTerr->sectors) {
-				if (GameMap::canLeaveSector(s, ctx.stormSector)) {
+				if (GameMap::canLeaveSector(s, storm)) {
 					safeSectors.push_back(s);
-					sectorOptions.push_back("Sector " + std::to_string(s));
+					sectorOptions.push_back("Sector " + std::to_string(s) + stormNote(ctx, destTerr, s));
 				}
 			}
 			if (safeSectors.empty()) return decision;   // the whole territory is in the storm
@@ -1447,6 +1519,7 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 	if (territoriesWithUnits.empty()) return decision;
 
 	const int factionIndex = player->getFactionIndex();
+	const int storm = moveStorm(ctx, factionIndex);
 
 	// Only stacks that can go somewhere are offered (sector out of the storm,
 	// at least one territory in range), so no answer leads to a dead end.
@@ -1456,7 +1529,7 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 		if (!t) return out;
 		for (const auto& stack : t->unitsPresent) {
 			if (stack.factionOwner != factionIndex) continue;
-			if (!GameMap::canLeaveSector(stack.sector, ctx.stormSector)) continue;
+			if (!GameMap::canLeaveSector(stack.sector, storm)) continue;
 			const int count = stack.normal_units + stack.elite_units;
 			if (count <= 0) continue;
 			if (getReachableTerritories(ctx, name, stack.sector, movementRange, factionIndex).empty()) continue;
@@ -1562,6 +1635,8 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 			req.context = {{"from", fromTerritory}, {"to", toTerritory}};
 			req.prompt = "How many forces to move from " + fromTerritory + " to " + toTerritory + " (0-" +
 				std::to_string(unitsAvailableInSector) + ")?";
+			const territory* dest = view.map.getTerritory(toTerritory);
+			if (!GameMap::canEnterTerritory(dest, ctx.stormSector)) req.prompt += stormNote(ctx, dest, ctx.stormSector);
 			req.int_min = 0;
 			req.int_max = unitsAvailableInSector;
 			const StepAnswer a = askStep(adapter, req, value);
@@ -1599,9 +1674,9 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 			std::vector<int> safeDestSectors;
 			std::vector<std::string> destSectorOptions;
 			for (int s : dest->sectors) {
-				if (GameMap::canLeaveSector(s, ctx.stormSector)) {
+				if (GameMap::canLeaveSector(s, storm)) {
 					safeDestSectors.push_back(s);
-					destSectorOptions.push_back("Sector " + std::to_string(s));
+					destSectorOptions.push_back("Sector " + std::to_string(s) + stormNote(ctx, dest, s));
 				}
 			}
 			if (safeDestSectors.empty()) return decision;

@@ -140,6 +140,10 @@ void resolveAlliesSharingTerritories(PhaseContext& ctx) {
 			const int ally = ctx.map.allyOf(p);
 			if (ally < 0 || ctx.map.getUnitsInTerritory(t.name, p) <= 0 ||
 				ctx.map.getUnitsInTerritory(t.name, ally) <= 0) continue;
+			// Table rule (#124): advisors may stay with their ally.
+			if (ctx.map.advisorsWithAlly() &&
+				(ctx.map.getCombatUnitsInTerritory(t.name, p) <= 0 ||
+				ctx.map.getCombatUnitsInTerritory(t.name, ally) <= 0)) continue;
 			const int loser = position(p) > position(ally) ? p : ally;
 			territory* terr = ctx.map.getTerritory(t.name);
 			int lost = 0;

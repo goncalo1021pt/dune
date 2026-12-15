@@ -91,6 +91,11 @@ public:
 	bool dispatchKaramaBlock(PhaseContext& ctx, int ownerIdx,
 		const std::string& advantageLabel);
 
+	// Table rule karamaWholePhase (#124): whether a Karama already stopped this
+	// power of ownerIdx in the current phase. dispatchKaramaBlock then blocks
+	// it again without another card.
+	bool blockedThisPhase(const PhaseContext& ctx, int ownerIdx, const std::string& advantageLabel) const;
+
 	// Open a BeforeShipment window and offer the Spacing Guild — and only
 	// Guild — the chance to play a real Karama to cancel an off-planet
 	// shipment (advanced Karama power). Returns true if Guild cancelled
@@ -170,6 +175,10 @@ public:
 
 private:
 	ReactionWindow currentWindow_ = ReactionWindow::None;
+
+	// Powers a Karama stopped for a whole phase (karamaWholePhase).
+	struct PhaseBlock { int turn; int phase; int owner; std::string label; };
+	std::vector<PhaseBlock> phaseBlocks_;
 
 	// Announces a treachery card play (TREACHERY_CARD_PLAYED): "<faction>
 	// plays <card>: <effect>". details: card, window.

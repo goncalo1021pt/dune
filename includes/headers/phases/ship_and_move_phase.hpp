@@ -41,6 +41,13 @@ private:
 
 	int calculateMovementRange(PhaseContext& ctx, int factionIndex) const;
 
+	// A storm sector no force is in: nothing is blocked.
+	static constexpr int kNoStorm = -100;
+	int shipStorm(const PhaseContext& ctx, int factionIndex) const;
+	int moveStorm(const PhaseContext& ctx, int factionIndex) const;
+	void applyStormEntryLosses(PhaseContext& ctx, int factionIndex, const std::string& territoryName,
+		int sector, int normalUnits, int eliteUnits) const;
+
 	// sourceUnitSector: the sector within sourceTerritoryName where the moving
 	// units currently sit. The storm check uses this to decide if they can leave.
 	std::vector<std::string> getReachableTerritories(

@@ -824,6 +824,7 @@ bool GameMap::allyHasForcesIn(const std::string& territoryName, int factionIndex
 	const territory* terr = getTerritory(territoryName);
 	if (terr == nullptr) return false;
 	for (const auto& stack : terr->unitsPresent) {
+		if (advisorsWithAlly_ && stack.advisor) continue;
 		if (stack.factionOwner == ally && (stack.normal_units > 0 || stack.elite_units > 0)) return true;
 	}
 	return false;
@@ -857,8 +858,9 @@ bool GameMap::strongholdFull(const std::string& territoryName, int factionIndex)
 bool GameMap::canAddAdvisorToTerritory(const std::string& territoryName, int factionIndex) const {
 	const territory* terr = getTerritory(territoryName);
 	if (terr == nullptr) return false;
-	// Advisors coexist with anyone, except an ally (allies never share a territory).
-	return terr->terrain == terrainType::northPole || !allyHasForcesIn(territoryName, factionIndex);
+	// Advisors coexist with anyone, except an ally (allies never share a
+	// territory, unless the table rule lets advisors).
+	return advisorsWithAlly_ || terr->terrain == terrainType::northPole || !allyHasForcesIn(territoryName, factionIndex);
 }
 
 std::vector<std::string> GameMap::getTerritoriesWithUnits(int factionIndex) const {

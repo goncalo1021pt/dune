@@ -252,7 +252,8 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `battle.traitor` | yn | reveal the traitor leading the opposing forces. Harkonnen are also asked in their ally's battles (#107); then `context.ally` names the ally who wins |
 | `battle.keep_card` | yn | the winner keeps a card it played (named in the prompt in quotes) |
 | `battle.casualties` | int | how many elite forces survive |
-| `battle.voice` / `battle.voice_command` | yn / select | Bene Gesserit Voice, also against their ally's opponent (#107) |
+| `battle.voice` / `battle.voice_command` | yn / select | Bene Gesserit Voice, also against their ally's opponent (#107). With the rule `voice_exact_card` the command is only "Must play" / "Must not play", followed by `battle.voice_card` |
+| `battle.voice_card` | select | Rule `voice_exact_card`: the one card the Voice names (options = card names) |
 | `battle.prescience` | select | Atreides prescience: which element to see, also in their ally's battles (#107; the answer is known by Atreides and the ally) |
 | `bidding.bid` | int | your bid; `0` passes, anything else must beat `current_bid` (`int_max` = your spice plus what your ally lets you use; you're only asked when you can raise). Context: `card_number`, `card_count`, `current_bid`, `high_bidder` (`""` = none yet), `still_in` (comma-separated factions), `spice` (your own), `ally_spice` (what your ally lets you use, #107), `hand`, `hand_limit`, and `card` (the card's name) only when Atreides is asked (prescience) |
 | `nexus.break` | yn | break your alliance (context `ally`) |

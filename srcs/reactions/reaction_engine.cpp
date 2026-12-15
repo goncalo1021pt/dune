@@ -724,13 +724,32 @@ int ReactionEngine::applyHarkonnenKaramaHandSwap(Player& harkonnen, Player& targ
 	return swapped;
 }
 
+bool ReactionEngine::blockedThisPhase(const PhaseContext& ctx, int ownerIdx,
+	const std::string& advantageLabel) const {
+	if (!ctx.featureSettings.karamaWholePhase) return false;
+	for (const PhaseBlock& b : phaseBlocks_) {
+		if (b.turn == ctx.turnNumber && b.phase == static_cast<int>(ctx.currentPhase) &&
+			b.owner == ownerIdx && b.label == advantageLabel) return true;
+	}
+	return false;
+}
+
 bool ReactionEngine::dispatchKaramaBlock(PhaseContext& ctx, int ownerIdx,
 	const std::string& advantageLabel) {
 	if (ownerIdx < 0 || ownerIdx >= static_cast<int>(ctx.players.size())) {
 		return false;
 	}
 
+	if (blockedThisPhase(ctx, ownerIdx, advantageLabel)) {
+		ctx.announce(EventType::FACTION_ABILITY_USED,
+			ctx.players[ownerIdx]->getFactionName() + " can't use " + advantageLabel +
+				": a Karama stops it for the rest of the phase",
+			ctx.players[ownerIdx]->getFactionName());
+		return true;
+	}
+
 	WindowGuard guard(*this, ReactionWindow::BeforeFactionAdvantage);
+	const std::string span = ctx.featureSettings.karamaWholePhase ? " for the rest of the phase" : "";
 
 	// AI default: never spend a Karama. Preserves seed-42 regression and
 	// matches the conservative policy locked in elsewhere.
@@ -748,7 +767,7 @@ bool ReactionEngine::dispatchKaramaBlock(PhaseContext& ctx, int ownerIdx,
 		req.actor_index = idx;
 		req.prompt = opp->getFactionName() + ", play " + karamaCard +
 			" as Karama to block " + ctx.players[ownerIdx]->getFactionName() +
-			"'s " + advantageLabel + "?";
+			"'s " + advantageLabel + span + "?";
 		auto resp = ctx.adapter->requestDecision(req);
 		bool play = resp && resp->valid && resp->payload_json == "y";
 		if (!play) continue;
@@ -757,7 +776,10 @@ bool ReactionEngine::dispatchKaramaBlock(PhaseContext& ctx, int ownerIdx,
 
 		logCardPlayed(ctx, ReactionWindow::BeforeFactionAdvantage, opp->getFactionName(), karamaCard,
 			std::string(karamaCard == "Karama" ? "" : "as a Karama, ") + "blocks " +
-				ctx.players[ownerIdx]->getFactionName() + "'s " + advantageLabel);
+				ctx.players[ownerIdx]->getFactionName() + "'s " + advantageLabel + span);
+		if (ctx.featureSettings.karamaWholePhase) {
+			phaseBlocks_.push_back({ctx.turnNumber, static_cast<int>(ctx.currentPhase), ownerIdx, advantageLabel});
+		}
 		return true;
 	}
 	return false;
