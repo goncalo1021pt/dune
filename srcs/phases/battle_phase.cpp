@@ -358,6 +358,9 @@ struct BeneVoiceState {
 	int targetIdx = -1;
 	bool demandPlay = false;
 	BeneVoiceTarget target = BeneVoiceTarget::WEAPON_POISON;
+	// Table rule voiceExactCard (#124): the one card named (its kind is
+	// `target`); empty = any card of that kind.
+	std::string card;
 	bool worthlessSatisfied = false;
 };
 
@@ -388,9 +391,36 @@ bool cardMatchesVoiceTarget(const std::string& card, BeneVoiceTarget target) {
 	return false;
 }
 
-bool anyMatchingCard(const std::vector<std::string>& cards, BeneVoiceTarget target) {
+bool matchesVoice(const std::string& card, const BeneVoiceState& voice) {
+	return voice.card.empty() ? cardMatchesVoiceTarget(card, voice.target) : card == voice.card;
+}
+
+// What the Voice names, for the log: "poison weapon", or the exact card.
+std::string voiceSubject(const BeneVoiceState& voice) {
+	return voice.card.empty() ? "a " + beneVoiceTargetToString(voice.target) : voice.card;
+}
+
+// The cards the Voice may name with voiceExactCard: everything a battle plan
+// can hold, with its kind.
+const std::vector<std::pair<std::string, BeneVoiceTarget>>& voiceCards() {
+	static const std::vector<std::pair<std::string, BeneVoiceTarget>> cards = {
+		{"Crysknife", BeneVoiceTarget::WEAPON_PROJECTILE}, {"Maula Pistol", BeneVoiceTarget::WEAPON_PROJECTILE},
+		{"Slip Tip", BeneVoiceTarget::WEAPON_PROJECTILE}, {"Stunner", BeneVoiceTarget::WEAPON_PROJECTILE},
+		{"Chaumas", BeneVoiceTarget::WEAPON_POISON}, {"Chaumurky", BeneVoiceTarget::WEAPON_POISON},
+		{"Ellaca Drug", BeneVoiceTarget::WEAPON_POISON}, {"Gom Jabbar", BeneVoiceTarget::WEAPON_POISON},
+		{"Lasgun", BeneVoiceTarget::WEAPON_LASGUN},
+		{"Shield", BeneVoiceTarget::DEFENSE_SHIELD}, {"Snooper", BeneVoiceTarget::DEFENSE_SNOOPER},
+		{"Baliset", BeneVoiceTarget::WORTHLESS}, {"Jubba Cloak", BeneVoiceTarget::WORTHLESS},
+		{"Kulon", BeneVoiceTarget::WORTHLESS}, {"La La La", BeneVoiceTarget::WORTHLESS},
+		{"Trip to Gamont", BeneVoiceTarget::WORTHLESS},
+		{"Cheap Hero", BeneVoiceTarget::CHEAP_HERO},
+	};
+	return cards;
+}
+
+bool anyMatchingCard(const std::vector<std::string>& cards, const BeneVoiceState& voice) {
 	for (const std::string& c : cards) {
-		if (cardMatchesVoiceTarget(c, target)) return true;
+		if (matchesVoice(c, voice)) return true;
 	}
 	return false;
 }
@@ -405,16 +435,16 @@ bool canComplyWithBeneVoice(const Player* targetPlayer, const BeneVoiceState& vo
 	if (voice.target == BeneVoiceTarget::WORTHLESS) {
 		std::vector<std::string> offense = collectBattleCards(targetPlayer, true);
 		std::vector<std::string> defense = collectBattleCards(targetPlayer, false);
-		return anyMatchingCard(offense, voice.target) || anyMatchingCard(defense, voice.target);
+		return anyMatchingCard(offense, voice) || anyMatchingCard(defense, voice);
 	}
 
 	if (voice.target == BeneVoiceTarget::DEFENSE_SHIELD || voice.target == BeneVoiceTarget::DEFENSE_SNOOPER) {
 		std::vector<std::string> defense = collectBattleCards(targetPlayer, false);
-		return anyMatchingCard(defense, voice.target);
+		return anyMatchingCard(defense, voice);
 	}
 
 	std::vector<std::string> offense = collectBattleCards(targetPlayer, true);
-	return anyMatchingCard(offense, voice.target);
+	return anyMatchingCard(offense, voice);
 }
 
 bool voiceAffectsOffense(BeneVoiceTarget target) {
@@ -440,7 +470,7 @@ std::vector<std::string> applyVoiceConstraintToSlot(const std::vector<std::strin
 
 	std::vector<std::string> filtered;
 	for (const std::string& c : cards) {
-		bool match = cardMatchesVoiceTarget(c, voice.target);
+		bool match = matchesVoice(c, voice);
 		if ((voice.demandPlay && match) || (!voice.demandPlay && !match)) {
 			filtered.push_back(c);
 		}
@@ -487,6 +517,8 @@ BeneVoiceState prepareBeneVoiceForBattle(PhaseContext& ctx, int attackerIdx, int
 		if (!benePlayer) return voice;
 	}
 	const bool forAlly = beneIdx != attackerIdx && beneIdx != defenderIdx;
+	// A Karama already stopped the Voice for this phase (karamaWholePhase).
+	if (ctx.reactions && ctx.reactions->blockedThisPhase(ctx, beneIdx, "Voice")) return voice;
 
 	voice.active = true;
 	voice.beneIdx = beneIdx;
@@ -504,9 +536,18 @@ BeneVoiceState prepareBeneVoiceForBattle(PhaseContext& ctx, int attackerIdx, int
 		const bool hasSnooper = std::find(hand.begin(), hand.end(), "Snooper") != hand.end();
 		voice.demandPlay = false;
 		voice.target = hasSnooper ? BeneVoiceTarget::WEAPON_PROJECTILE : BeneVoiceTarget::WEAPON_POISON;
+		if (ctx.featureSettings.voiceExactCard) {
+			// One card of that kind it doesn't hold itself.
+			std::vector<std::string> names;
+			for (const auto& [name, kind] : voiceCards()) {
+				if (kind == voice.target && std::find(hand.begin(), hand.end(), name) == hand.end()) names.push_back(name);
+			}
+			if (names.empty()) { voice.active = false; return voice; }
+			std::uniform_int_distribution<std::size_t> pick(0, names.size() - 1);
+			voice.card = names[pick(ctx.rng)];
+		}
 		ctx.announce(EventType::FACTION_ABILITY_USED,
-			"Bene Gesserit use the Voice: " + targetPlayer->getFactionName() + " must not play a " +
-				beneVoiceTargetToString(voice.target),
+			"Bene Gesserit use the Voice: " + targetPlayer->getFactionName() + " must not play " + voiceSubject(voice),
 			"Bene Gesserit");
 		return voice;
 	}
@@ -531,47 +572,59 @@ BeneVoiceState prepareBeneVoiceForBattle(PhaseContext& ctx, int attackerIdx, int
 		return voice;
 	}
 
-	static const std::vector<std::string> voiceOptions = {
-		"PLAY poison weapon", "DON'T PLAY poison weapon",
-		"PLAY projectile weapon", "DON'T PLAY projectile weapon",
-		"PLAY lasgun", "DON'T PLAY lasgun",
-		"PLAY shield", "DON'T PLAY shield",
-		"PLAY snooper", "DON'T PLAY snooper",
-		"PLAY worthless card", "DON'T PLAY worthless card",
-		"PLAY cheap hero", "DON'T PLAY cheap hero"
-	};
+	if (ctx.featureSettings.voiceExactCard) {
+		// Two questions: the order, then the card.
+		const bool play = ctx.askChoice(beneIdx, "battle.voice_command",
+			"[Bene Voice] Command " + targetPlayer->getFactionName() + ":", {"Must play", "Must not play"}, 1) == 0;
+		std::vector<std::string> names;
+		for (const auto& entry : voiceCards()) names.push_back(entry.first);
+		const int pick = ctx.askChoice(beneIdx, "battle.voice_card",
+			"[Bene Voice] " + targetPlayer->getFactionName() + (play ? " must play:" : " must not play:"), names, 0);
+		voice.demandPlay = play;
+		voice.card = voiceCards()[static_cast<std::size_t>(pick)].first;
+		voice.target = voiceCards()[static_cast<std::size_t>(pick)].second;
+	} else {
+		static const std::vector<std::string> voiceOptions = {
+			"PLAY poison weapon", "DON'T PLAY poison weapon",
+			"PLAY projectile weapon", "DON'T PLAY projectile weapon",
+			"PLAY lasgun", "DON'T PLAY lasgun",
+			"PLAY shield", "DON'T PLAY shield",
+			"PLAY snooper", "DON'T PLAY snooper",
+			"PLAY worthless card", "DON'T PLAY worthless card",
+			"PLAY cheap hero", "DON'T PLAY cheap hero"
+		};
 
-	int cmd = 0;
-	{
-		DecisionRequest req;
-		req.kind = "select";
-		req.actor_index = voice.beneIdx;
-		req.topic = "battle.voice_command";
-		req.prompt = "[Bene Voice] Command type:";
-		req.options = voiceOptions;
-		req.allow_none = false;
-		auto resp = ctx.adapterFor(beneIdx)->requestDecision(req);
-		if (resp && resp->valid) {
-			for (int i = 0; i < (int)voiceOptions.size(); ++i) {
-				if (voiceOptions[i] == resp->payload_json) { cmd = i + 1; break; }
+		int cmd = 0;
+		{
+			DecisionRequest req;
+			req.kind = "select";
+			req.actor_index = voice.beneIdx;
+			req.topic = "battle.voice_command";
+			req.prompt = "[Bene Voice] Command type:";
+			req.options = voiceOptions;
+			req.allow_none = false;
+			auto resp = ctx.adapterFor(beneIdx)->requestDecision(req);
+			if (resp && resp->valid) {
+				for (int i = 0; i < (int)voiceOptions.size(); ++i) {
+					if (voiceOptions[i] == resp->payload_json) { cmd = i + 1; break; }
+				}
 			}
 		}
-	}
-	if (cmd == 0) { voice.active = false; return voice; }
+		if (cmd == 0) { voice.active = false; return voice; }
 
-	voice.demandPlay = (cmd % 2 == 1);
-	switch (cmd) {
-		case 1: case 2: voice.target = BeneVoiceTarget::WEAPON_POISON; break;
-		case 3: case 4: voice.target = BeneVoiceTarget::WEAPON_PROJECTILE; break;
-		case 5: case 6: voice.target = BeneVoiceTarget::WEAPON_LASGUN; break;
-		case 7: case 8: voice.target = BeneVoiceTarget::DEFENSE_SHIELD; break;
-		case 9: case 10: voice.target = BeneVoiceTarget::DEFENSE_SNOOPER; break;
-		case 11: case 12: voice.target = BeneVoiceTarget::WORTHLESS; break;
-		case 13: case 14: voice.target = BeneVoiceTarget::CHEAP_HERO; break;
+		voice.demandPlay = (cmd % 2 == 1);
+		switch (cmd) {
+			case 1: case 2: voice.target = BeneVoiceTarget::WEAPON_POISON; break;
+			case 3: case 4: voice.target = BeneVoiceTarget::WEAPON_PROJECTILE; break;
+			case 5: case 6: voice.target = BeneVoiceTarget::WEAPON_LASGUN; break;
+			case 7: case 8: voice.target = BeneVoiceTarget::DEFENSE_SHIELD; break;
+			case 9: case 10: voice.target = BeneVoiceTarget::DEFENSE_SNOOPER; break;
+			case 11: case 12: voice.target = BeneVoiceTarget::WORTHLESS; break;
+			case 13: case 14: voice.target = BeneVoiceTarget::CHEAP_HERO; break;
+		}
 	}
 
-	const std::string command = std::string(voice.demandPlay ? "play a " : "not play a ") +
-		beneVoiceTargetToString(voice.target);
+	const std::string command = std::string(voice.demandPlay ? "play " : "not play ") + voiceSubject(voice);
 	if (!canComplyWithBeneVoice(targetPlayer, voice) && voice.demandPlay) {
 		ctx.announce(EventType::FACTION_ABILITY_USED,
 			"Bene Gesserit use the Voice: " + targetPlayer->getFactionName() + " must " + command +
@@ -724,7 +777,7 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 			locked.weapon = selectBattleCard(ctx, opponent, offenseChoices, "offense (locked)");
 			locked.hasWeapon = true;
 			if (voice.active && voice.demandPlay && voice.target == BeneVoiceTarget::WORTHLESS &&
-				peek.opponentIdx == voice.targetIdx && isWorthlessCard(locked.weapon)) {
+				peek.opponentIdx == voice.targetIdx && matchesVoice(locked.weapon, voice)) {
 				voice.worthlessSatisfied = true;
 			}
 			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
@@ -743,7 +796,7 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 			locked.defense = selectBattleCard(ctx, opponent, defenseChoices, "defense (locked)");
 			locked.hasDefense = true;
 			if (voice.active && voice.demandPlay && voice.target == BeneVoiceTarget::WORTHLESS &&
-				peek.opponentIdx == voice.targetIdx && isWorthlessCard(locked.defense)) {
+				peek.opponentIdx == voice.targetIdx && matchesVoice(locked.defense, voice)) {
 				voice.worthlessSatisfied = true;
 			}
 			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
@@ -1056,7 +1109,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			if (thisIsLockedOpponent && lockedElement.hasWeapon) {
 				outWeapon = lockedElement.weapon;
 				if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
-					isWorthlessCard(outWeapon)) {
+					matchesVoice(outWeapon, beneVoice)) {
 					beneVoice.worthlessSatisfied = true;
 				}
 			} else {
@@ -1074,7 +1127,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 				}
 				outWeapon = selectBattleCard(ctx, player, offenseChoices, "offense", offenseAllowNone);
 				if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
-					isWorthlessCard(outWeapon)) {
+					matchesVoice(outWeapon, beneVoice)) {
 					beneVoice.worthlessSatisfied = true;
 				}
 			}
@@ -1082,7 +1135,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			if (thisIsLockedOpponent && lockedElement.hasDefense) {
 				outDefense = lockedElement.defense;
 				if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
-					isWorthlessCard(outDefense)) {
+					matchesVoice(outDefense, beneVoice)) {
 					beneVoice.worthlessSatisfied = true;
 				}
 			} else {
@@ -1101,7 +1154,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 						!beneVoice.worthlessSatisfied) {
 						std::vector<std::string> worthlessOnly;
 						for (const std::string& c : defenseChoices) {
-							if (isWorthlessCard(c)) worthlessOnly.push_back(c);
+							if (matchesVoice(c, beneVoice)) worthlessOnly.push_back(c);
 						}
 						if (!worthlessOnly.empty()) {
 							defenseChoices = worthlessOnly;
@@ -1111,7 +1164,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 				}
 				outDefense = selectBattleCard(ctx, player, defenseChoices, "defense", defenseAllowNone);
 				if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
-					isWorthlessCard(outDefense)) {
+					matchesVoice(outDefense, beneVoice)) {
 					beneVoice.worthlessSatisfied = true;
 				}
 			}
@@ -1395,16 +1448,20 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 
 		territory* terr = view.map.getTerritory(territoryName);
 		if (terr) {
-			for (const auto& stack : terr->unitsPresent) {
+			// Off the board first: counting the losses may announce something.
+			const std::vector<unitStack> destroyed = std::move(terr->unitsPresent);
+			terr->unitsPresent.clear();
+			for (const auto& stack : destroyed) {
 				if (stack.normal_units > 0) {
 					ctx.players[stack.factionOwner]->destroyUnits(stack.normal_units);
 				}
 				if (stack.elite_units > 0) {
 					ctx.players[stack.factionOwner]->destroyEliteUnits(stack.elite_units);
 				}
+			}
+			for (const auto& stack : destroyed) {
 				if (!stack.advisor) noteBattleLosses(ctx, stack.factionOwner, stack.normal_units + stack.elite_units);
 			}
-			terr->unitsPresent.clear();
 			view.map.removeAllSpiceFromTerritory(territoryName);
 		}
 

@@ -305,6 +305,7 @@ void Game::initializeGame() {
 	}
 	
 	_map.initializeMap();
+	_map.setAdvisorsWithAlly(featureSettings.advisorsWithAlly);
 	if (eventLogger) {
 		eventLogger->logDebug("Map initialized with " + std::to_string(_map.getTerritories().size()) + " territories");
 	}

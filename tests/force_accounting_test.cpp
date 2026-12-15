@@ -6,10 +6,14 @@
 #include "doctest/doctest.h"
 #include "events/game_event.hpp"
 #include "game.hpp"
+#include "interaction/interaction_adapter.hpp"
 #include "settings.hpp"
 #include "map.hpp"
 #include "player.hpp"
 
+#include <algorithm>
+#include <memory>
+#include <random>
 #include <string>
 
 namespace {
@@ -29,6 +33,48 @@ int totalForces(const Player* p) {
 		p->getEliteUnitsDeployed() + p->getUnitsDestroyed() + p->getEliteUnitsDestroyed();
 }
 
+// Plays the game and checks every player's forces after every event.
+void checkForces(Game& g) {
+	int starting[6] = {};
+	bool started = false;
+	int failures = 0;   // keep the output short: stop checking after one
+	auto id = g.getEventBus().subscribe([&](const GameEvent& ge) {
+		if (failures > 0) return;
+		const Event& e = ge.event;
+		if (e.turnNumber < 1) return;   // setup places the starting forces
+		for (int i = 0; i < 6; ++i) {
+			const Player* p = g.getPlayer(i);
+			if (!started) starting[i] = totalForces(p);
+			CAPTURE(i);
+			CAPTURE(e.message);
+			const bool ok = forcesOnMap(g, i) == p->getUnitsDeployed() + p->getEliteUnitsDeployed() &&
+				totalForces(p) == starting[i];
+			CHECK(forcesOnMap(g, i) == p->getUnitsDeployed() + p->getEliteUnitsDeployed());
+			CHECK(totalForces(p) == starting[i]);   // nothing vanishes or appears
+			if (!ok) ++failures;
+		}
+		started = true;
+	});
+	g.runGame();
+	g.getEventBus().unsubscribe(id);
+}
+
+// Answers at random, to reach what the AI never does (entering the storm,
+// walking advisors into an ally's territory).
+struct RandomAnswers : IInteractionAdapter {
+	std::mt19937 rng;
+	explicit RandomAnswers(unsigned int seed) : rng(seed) {}
+	int pick(int lo, int hi) { return std::uniform_int_distribution<int>(lo, std::max(lo, hi))(rng); }
+	std::optional<DecisionResponse> requestDecision(const DecisionRequest& req) override {
+		DecisionResponse r;
+		r.correlation_id = req.correlation_id;
+		if (req.kind == "yn") r.payload_json = pick(0, 1) ? "y" : "n";
+		else if (req.kind == "int") r.payload_json = std::to_string(pick(req.int_min, req.int_max));
+		else if (!req.options.empty()) r.payload_json = req.options[static_cast<std::size_t>(pick(0, static_cast<int>(req.options.size()) - 1))];
+		return r;
+	}
+};
+
 } // namespace
 
 TEST_SUITE("ForceAccounting") {
@@ -39,29 +85,29 @@ TEST_CASE("the board always matches each player's deployed forces") {
 	for (unsigned int seed = 1; seed <= 30; ++seed) {
 		CAPTURE(seed);
 		Game g(6, seed, false, (seed % 2) ? advancedFeatureSettings() : defaultFeatureSettings());
-		int starting[6] = {};
-		bool started = false;
-		int failures = 0;   // keep the output short: stop checking after one
+		checkForces(g);
+	}
+}
+
+TEST_CASE("and with the storm and ally table rules, answered at random") {
+	GameFeatureSettings rules = advancedFeatureSettings();
+	rules.fremenMoveIntoStorm = true;
+	rules.advisorsWithAlly = true;
+	rules.voiceExactCard = true;
+	rules.karamaWholePhase = true;
+	int entered = 0;
+	for (unsigned int seed = 1; seed <= 30; ++seed) {
+		CAPTURE(seed);
+		Game g(6, seed, true, rules);
+		g.setInteractionAdapter(std::make_unique<RandomAnswers>(seed));
+		g.setHumanSeats({false, false, true, false, false, true});   // Fremen, Bene Gesserit
 		auto id = g.getEventBus().subscribe([&](const GameEvent& ge) {
-			if (failures > 0) return;
-			const Event& e = ge.event;
-			if (e.turnNumber < 1) return;   // setup places the starting forces
-			for (int i = 0; i < 6; ++i) {
-				const Player* p = g.getPlayer(i);
-				if (!started) starting[i] = totalForces(p);
-				CAPTURE(i);
-				CAPTURE(e.message);
-				const bool ok = forcesOnMap(g, i) == p->getUnitsDeployed() + p->getEliteUnitsDeployed() &&
-					totalForces(p) == starting[i];
-				CHECK(forcesOnMap(g, i) == p->getUnitsDeployed() + p->getEliteUnitsDeployed());
-				CHECK(totalForces(p) == starting[i]);   // nothing vanishes or appears
-				if (!ok) ++failures;
-			}
-			started = true;
+			if (ge.event.message.find("entering the storm") != std::string::npos) ++entered;
 		});
-		g.runGame();
+		checkForces(g);
 		g.getEventBus().unsubscribe(id);
 	}
+	CHECK(entered > 0);
 }
 
 } // TEST_SUITE

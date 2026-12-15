@@ -52,7 +52,7 @@ struct GameFeatureSettings {
 	bool atreidesKwisatzHaderach = false;   // +2 to a leader after 7 battle losses (#94)
 	bool harkonnenCapture = false;          // capture or kill a leader after a win
 	bool fremenStormDeck = false;           // the Storm Deck moves the storm; Fremen see it first
-	bool fremenStormLosses = false;         // half losses in the storm
+	bool fremenStormLosses = false;         // half losses in the storm, and reserves may ship into it at half loss
 	bool fremenExtraWorms = false;          // place later Shai-Hulud
 	bool fremenFedaykin = false;            // 3 Fedaykin, worth 2 in battle
 	bool emperorSardaukar = false;          // 5 Sardaukar, worth 2 (1 against Fremen)
@@ -69,6 +69,10 @@ struct GameFeatureSettings {
 	bool contestedStrongholdsDontCount = false;   // a stronghold shared with an enemy counts for nobody
 	bool ornithoptersBeforeShipping = false;      // ornithopters only if you held Arrakeen/Carthag as Ship and Move began
 	bool noGuildSpecialVictory = false;     // the Guild don't win when nobody else has
+	bool fremenMoveIntoStorm = false;       // Fremen forces on the board may enter, leave and cross the storm
+	bool advisorsWithAlly = false;          // Bene Gesserit advisors may share a territory with their ally
+	bool voiceExactCard = false;            // the Voice names one card, not a kind of card
+	bool karamaWholePhase = false;          // a Karama stops a faction power for the rest of the phase
 
 	// House rules (#124).
 	bool extraKarama = false;               // 3 more Karama cards in the deck
