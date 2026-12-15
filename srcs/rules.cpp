@@ -89,6 +89,9 @@ const std::vector<BoolRule>& boolRules() {
 		{"leaderless_by_choice", "house", "Fight without a leader",
 			"You may choose to fight without a leader even when you have one (and then play no cards).",
 			&GameFeatureSettings::leaderlessByChoice, true},
+		{"atreides_two_spice_cards", "house", "Atreides see two Spice cards",
+			"Before anyone moves, the Atreides look at the top two cards of the Spice deck (rulebook: the top card only).",
+			&GameFeatureSettings::atreidesTwoSpiceCards, true},
 	};
 	return rules;
 }

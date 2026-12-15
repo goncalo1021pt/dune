@@ -36,6 +36,11 @@ class SpiceDeck {
 		spiceCard peekTopCard();
 		std::vector<spiceCard> peekNextCards(int count);
 		void discardCard(const spiceCard& card, int discardPileIndex);
+		// Shuffles cards back into the rest of the deck (the worms set aside
+		// on the first turn).
+		void returnToDeck(const std::vector<spiceCard>& cards);
+		// Puts cards on top of the deck, first card first (tests).
+		void stack(const std::vector<spiceCard>& top);
 		
 		// Getters
 		int remainingCards() const;

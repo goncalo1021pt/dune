@@ -28,7 +28,7 @@ At the start every faction draws four [b]traitor[/b] cards and secretly keeps on
 
 const PHASES := [
 	["Storm", "The storm moves 2 to 6 sectors around the board (two random 1-3 dials; the first storm is placed anywhere). Forces and spice in the desert sectors it passes or stops on are destroyed. Nobody can move through the storm, and forces in it, or split by it within a territory, do not battle."],
-	["Spice Blow", "Spice appears in a desert territory, or a sandworm appears and devours what's there (devoured forces go to the Tleilaxu Tanks)."],
+	["Spice Blow", "Spice cards are turned over until one shows a desert territory, where that much spice appears. A sandworm (Shai-Hulud) turned over first devours everything in the last territory spice appeared in (devoured forces go to the Tleilaxu Tanks); a second one in the same blow does nothing, unless the Fremen advanced advantage lets the Fremen send it anywhere in the sand. On the first turn sandworms are set aside and shuffled back. With the double Spice Blow this happens twice, on piles A and B, each worm striking its own pile's last territory. Before anyone moves, the Atreides see the top Spice card."],
 	["CHOAM Charity", "Factions with 0 or 1 spice can collect charity to get back up to 2."],
 	["Bidding", "Treachery cards are auctioned face down: bid spice for weapons, defenses and special cards. The bidding screen shows the high bid, who is still in and the bids so far; Pass, a quick bid, or any amount on the slider."],
 	["Revival", "Bring forces and leaders back from the Tleilaxu Tanks: your free forces, then 2 spice each, at most 3 a turn. When none of your own leaders is left to fight, you may revive one leader a turn for its strength in spice, until all are back."],
