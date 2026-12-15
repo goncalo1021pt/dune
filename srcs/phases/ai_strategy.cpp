@@ -176,9 +176,14 @@ double holdChance(const PhaseContext& ctx, int me, Forces mine, int spice, const
 	if (fought) return p;
 	// Nobody there yet: the more forces, the less inviting it is, above all
 	// to those still to move this turn.
+	// The Guild may act out of turn, so it can always come last.
+	auto actsAfter = [&](int a, int b) {
+		const int guild = ctx.featureSettings.guildOutOfTurn ? ctx.playerOf("Spacing Guild") : -1;
+		return b != guild && (a == guild || position(a) > position(b));
+	};
 	int later = 0;
 	for (int foe = 0; foe < ctx.playerCount; ++foe) {
-		if (foe != me && foe != ally && position(foe) > position(me)) ++later;
+		if (foe != me && foe != ally && actsAfter(foe, me)) ++later;
 	}
 	const double n = mine.total() + 0.3 * mine.elite;
 	return n / (n + 1.5 + 0.5 * later);

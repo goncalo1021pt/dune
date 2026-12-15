@@ -238,6 +238,8 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 			// Staying with their ally (advisorsWithAlly), they can't become fighters.
 			if (view.map.advisorsWithAlly() && terr.terrain != terrainType::northPole &&
 				view.map.allyHasForcesIn(terr.name, beneIndex)) continue;
+			// Two other factions already fill the stronghold.
+			if (view.map.strongholdFull(terr.name, beneIndex)) continue;
 
 			bool doFlip = false;
 			if (ctx.adapterFor(beneIndex)) {
@@ -291,18 +293,6 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 		didAny[playerIndex] = didAny[playerIndex] || didMovement;
 	};
 
-	auto runShipmentStep = [&](const std::vector<int>& order) {
-		for (int playerIndex : order) {
-			executeShipmentForPlayer(playerIndex);
-		}
-	};
-
-	auto runMovementStep = [&](const std::vector<int>& order) {
-		for (int playerIndex : order) {
-			executeMovementForPlayer(playerIndex);
-		}
-	};
-
 	auto logPasses = [&]() {
 		for (int playerIndex : view.turnOrder) {
 			if (!didAny[playerIndex]) {
@@ -337,10 +327,14 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 	nonGuildOrder.erase(std::remove(nonGuildOrder.begin(), nonGuildOrder.end(), guildIndex), nonGuildOrder.end());
 
 	if (!ctx.adapterFor(guildIndex)) {
-		runShipmentStep(nonGuildOrder);
+		// Each player ships, then moves, before the next one does. The AI Guild
+		// waits until everyone else is done.
+		for (int playerIndex : nonGuildOrder) {
+			executeShipmentForPlayer(playerIndex);
+			executeMovementForPlayer(playerIndex);
+		}
 		executeShipmentForPlayer(guildIndex);
 		executeMovementForPlayer(guildIndex);
-		runMovementStep(nonGuildOrder);
 		logPasses();
 		return;
 	}
@@ -508,7 +502,7 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 		if (terr.name == source.territory) continue;
 		if (!GameMap::canEnterTerritory(&terr, ctx.stormSector)) continue;
 		if (!view.map.canAddFactionToTerritory(terr.name, factionIndex)) continue;
-		if (crossCost(terr) > canSpend(ctx, player)) continue;
+		if (crossCost(terr) > player->getSpice()) continue;
 		destinationTerritories.push_back(terr.name);
 	}
 	if (destinationTerritories.empty()) {
@@ -548,7 +542,8 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 	}
 
 	const int cost = crossCost(*dest);
-	allySupport.pay(ctx, factionIndex, cost, player->getFactionName() + "'s shipment");
+	// Paid to the bank, not to the Guild, so never with an ally's spice.
+	player->removeSpice(cost);
 	// Bene Gesserit advisors (with the Guild as ally) leave their own stack,
 	// and stay advisors where others have fighters.
 	const int fighters = view.map.getCombatUnitsInTerritorySector(source.territory, factionIndex, source.sector);

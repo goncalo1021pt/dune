@@ -10,6 +10,10 @@ struct PhaseContext;
 // Movement phase each other's shipments. At the start of those phases each
 // allied player says how much of their spice their ally may use; a purchase
 // is paid from the buyer's own spice first, the rest from that offer.
+//
+// The Emperor is paid for cards and the Guild for shipments, so what they pay
+// for their ally comes straight back: they share all their spice or none, it
+// is spent before the ally's own, and it can be used again and again.
 class AllySupport {
 public:
 	// Asks every allied player with spice how much their ally may use for
@@ -27,12 +31,13 @@ public:
 	int fromAlly(const PhaseContext& ctx, int playerIndex) const;
 	// What the Emperor still backs player i's bids with.
 	int fromBacker(const PhaseContext& ctx, int playerIndex) const;
-	// Pays `amount` for player i (own spice first, then the ally's offer, then
-	// the Emperor's backing) and announces the others' part, "<ally> pays N spice toward <what>".
+	// Pays `amount` for player i (own spice first, then the ally's offer, or the
+	// other way round when the ally is the one being paid, then the Emperor's backing) and announces the others' part, "<ally> pays N spice toward <what>".
 	void pay(PhaseContext& ctx, int playerIndex, int amount, const std::string& what);
 
 private:
 	std::vector<int> offered_;   // offered_[i] = spice i offers its ally
+	int payee_ = -1;             // who is paid this phase: the Emperor or the Guild
 	int backed_ = -1;            // who the Emperor backs, and with how much
 	int backing_ = 0;
 };

@@ -176,4 +176,34 @@ TEST_CASE("a human seat is asked at the Nexus and can form an alliance") {
 	CHECK(formedWithHuman);
 }
 
+TEST_CASE("an AI doesn't propose to a faction it refused, or that refused it, at the same Nexus") {
+	int declined = 0;
+	for (bool human : {false, true}) {   // a human Fremen who proposes to everyone, or only AIs
+		for (unsigned int seed = 1; seed <= 80; ++seed) {
+			CAPTURE(human);
+			CAPTURE(seed);
+			Game g(6, seed, human);
+			if (human) {
+				g.setInteractionAdapter(std::make_unique<Agreeable>());
+				g.setHumanSeats({false, false, true, false, false, false});
+			}
+			std::set<std::set<std::string>> refused;
+			for (const json& e : runEvents(g)) {
+				const std::string type = e["type"], msg = e.value("message", "");
+				if (type == "NEXUS" && msg.find("Nexus:") == 0) refused.clear();
+				const std::size_t at = msg.find(" decline an alliance with ");
+				if (type == "NEXUS" && at != std::string::npos) {
+					++declined;
+					const std::set<std::string> pair{msg.substr(0, at), msg.substr(at + 26)};
+					CHECK(refused.insert(pair).second);   // never asked twice
+				}
+				if (type == "ALLIANCE_FORMED") {
+					CHECK(refused.count({std::string(e["details"]["a"]), std::string(e["details"]["b"])}) == 0);
+				}
+			}
+		}
+	}
+	CHECK(declined > 0);
+}
+
 } // TEST_SUITE

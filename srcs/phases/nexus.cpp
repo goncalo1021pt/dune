@@ -7,7 +7,9 @@
 
 #include <algorithm>
 #include <random>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -29,22 +31,36 @@ bool roll(PhaseContext& ctx, int percent) {
 	return d(ctx.rng) <= percent;
 }
 
-// The AI's alliance policy: deliberately simple and seeded (#71 is the smarter
-// AI). It rarely breaks an alliance, proposes to the strongest free faction
-// some of the time, and accepts most proposals.
+// The AI's alliance policy. It rarely breaks an alliance, proposes to the
+// strongest free faction some of the time, and is pickier about weak ones.
 bool aiBreaks(PhaseContext& ctx) { return roll(ctx, 10); }
+
+// How strong a faction looks from across the table: the strongholds it holds
+// and its forces on the board (its spice and cards are secret).
+int strengthSeen(PhaseContext& ctx, int i) {
+	const Player* p = ctx.players[i];
+	return 10 * strongholdsHeld(ctx, i) + p->getUnitsDeployed() + p->getEliteUnitsDeployed();
+}
 
 int aiProposeTo(PhaseContext& ctx, const std::vector<int>& candidates) {
 	if (candidates.empty() || !roll(ctx, 40)) return -1;
 	int best = candidates.front();
-	auto score = [&](int i) { return 3 * strongholdsHeld(ctx, i) + ctx.players[i]->getSpice(); };
 	for (int c : candidates) {
-		if (score(c) > score(best)) best = c;
+		if (strengthSeen(ctx, c) > strengthSeen(ctx, best)) best = c;
 	}
 	return best;
 }
 
-bool aiAccepts(PhaseContext& ctx) { return roll(ctx, 70); }
+// Accepts one of the two strongest free factions nearly always, others half
+// of the time.
+bool aiAccepts(PhaseContext& ctx, int me, int from) {
+	int stronger = 0;
+	for (int q : ctx.turnOrder) {
+		if (q == me || q == from || ctx.map.allyOf(q) >= 0) continue;
+		if (strengthSeen(ctx, q) > strengthSeen(ctx, from)) ++stronger;
+	}
+	return roll(ctx, stronger < 2 ? 90 : 50);
+}
 
 bool askYesNo(IInteractionAdapter* adapter, int actor, const std::string& topic,
 	const std::map<std::string, std::string>& context, const std::string& prompt) {
@@ -83,6 +99,8 @@ void runNexus(PhaseContext& ctx) {
 
 	// 2. In turn order, each faction without an ally may propose an alliance to
 	// another faction without one, who accepts or declines.
+	// An AI doesn't ask a faction it refused, or that refused it, this Nexus.
+	std::set<std::pair<int, int>> refused;
 	for (int p : ctx.turnOrder) {
 		if (ctx.map.allyOf(p) >= 0) continue;
 		std::vector<int> candidates;
@@ -107,6 +125,8 @@ void runNexus(PhaseContext& ctx) {
 				}
 			}
 		} else {
+			candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+				[&](int q) { return refused.count(std::minmax(p, q)) > 0; }), candidates.end());
 			target = aiProposeTo(ctx, candidates);
 		}
 		if (target < 0) continue;
@@ -116,9 +136,10 @@ void runNexus(PhaseContext& ctx) {
 			accepted = askYesNo(adapter, target, "nexus.accept", {{"from", nameOf(ctx, p)}},
 				nameOf(ctx, target) + ", " + nameOf(ctx, p) + " propose an alliance. Accept?");
 		} else {
-			accepted = aiAccepts(ctx);
+			accepted = aiAccepts(ctx, target, p);
 		}
 		if (!accepted) {
+			refused.insert(std::minmax(p, target));
 			ctx.announce(EventType::NEXUS,
 				nameOf(ctx, target) + " decline an alliance with " + nameOf(ctx, p), nameOf(ctx, target));
 			continue;

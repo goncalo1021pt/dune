@@ -156,6 +156,8 @@ int BeneGesseritAbility::flipAdvisorsToFighters(PhaseContext& ctx, const std::st
 		}
 	}
 	if (beneIndex < 0) return 0;
+	// As fighters they count towards a stronghold's two factions.
+	if (ctx.map.strongholdFull(territoryName, beneIndex)) return 0;
 
 	int flipped = ctx.map.flipAdvisorsToFighters(territoryName, beneIndex);
 	if (flipped > 0) {

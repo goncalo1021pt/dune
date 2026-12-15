@@ -5,14 +5,28 @@
 #include "player.hpp"
 
 #include <algorithm>
+#include <limits>
 
 void AllySupport::ask(PhaseContext& ctx, const std::string& purpose) {
 	offered_.assign(static_cast<size_t>(ctx.playerCount), 0);
+	payee_ = ctx.playerOf(purpose == "bids" ? "Emperor" : "Spacing Guild");
 	for (int i = 0; i < ctx.playerCount; ++i) {
 		const int ally = ctx.map.allyOf(i);
 		const int spice = ctx.players[i]->getSpice();
-		if (ally < 0 || spice <= 0) continue;
+		if (ally < 0) continue;
 		const std::string allyName = ctx.players[ally]->getFactionName();
+		if (i == payee_) {
+			// It all comes back, so it's all or nothing, and counts what they
+			// receive during the phase too.
+			if (ctx.askYesNo(i, "ally.share",
+					"May your ally " + allyName + " pay for " + purpose +
+						" with your spice this phase? What they pay comes straight back to you.",
+					true, {{"ally", allyName}, {"purpose", purpose}})) {
+				offered_[static_cast<size_t>(i)] = std::numeric_limits<int>::max();
+			}
+			continue;
+		}
+		if (spice <= 0) continue;
 		offered_[static_cast<size_t>(i)] = ctx.askNumber(i, "ally.support",
 			"How much of your " + std::to_string(spice) + " spice may your ally " + allyName +
 				" use for " + purpose + " this phase?",
@@ -74,8 +88,13 @@ void AllySupport::askBacking(PhaseContext& ctx) {
 void AllySupport::pay(PhaseContext& ctx, int playerIndex, int amount, const std::string& what) {
 	if (amount <= 0) return;
 	Player* buyer = ctx.players[playerIndex];
-	const int own = std::min(amount, buyer->getSpice());
-	const int rest = std::min(amount - own, fromAlly(ctx, playerIndex));
+	// The buyer's own spice goes first, unless their ally is the one being paid:
+	// then the ally's spice goes first, as it returns at once.
+	const int ally = ctx.map.allyOf(playerIndex);
+	const bool returns = ally >= 0 && ally == payee_;
+	const int allyFirst = returns ? std::min(amount, fromAlly(ctx, playerIndex)) : 0;
+	const int own = std::min(amount - allyFirst, buyer->getSpice());
+	const int rest = returns ? allyFirst : std::min(amount - own, fromAlly(ctx, playerIndex));
 	const int backed = std::min(amount - own - rest, fromBacker(ctx, playerIndex));
 	buyer->removeSpice(own);
 	auto contribute = [&](int payer, int spice) {
@@ -86,8 +105,7 @@ void AllySupport::pay(PhaseContext& ctx, int playerIndex, int amount, const std:
 			{{"ally", buyer->getFactionName()}, {"amount", std::to_string(spice)}});
 	};
 	if (rest > 0) {
-		const int ally = ctx.map.allyOf(playerIndex);
-		offered_[static_cast<size_t>(ally)] -= rest;
+		if (!returns) offered_[static_cast<size_t>(ally)] -= rest;
 		contribute(ally, rest);
 	}
 	if (backed > 0) {

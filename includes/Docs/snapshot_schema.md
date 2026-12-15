@@ -273,6 +273,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `ally.revival` | int | Emperor: how many extra forces of the ally (context `ally`, `cost_each`) to pay to revive, 0..3 |
 | `ally.worm_protect` | yn | Fremen: protect the ally's forces (context `ally`, `territory`) from the worm |
 | `ally.support` | int | at the start of Bidding and of Ship and Move: how much of your spice your ally (context `ally`) may use this phase for `purpose` (`bids` / `shipments`), 0..your spice |
+| `ally.share` | yn | in place of `ally.support`, for the Emperor (`bids`) and the Guild (`shipments`): let the ally pay with all your spice this phase; it comes straight back to you |
 | `ally.gift` | int | Emperor, once a turn at the start of Bidding: spice to give the ally (context `ally`), 0..your spice |
 | `harkonnen.kill_captured` | yn | Harkonnen, after a won battle: kill the leader just captured (context `leader`, `from`) for 2 spice, instead of keeping it to fight with once |
 | `deal.spice_to` / `deal.spice_amount` | select / int | House rule `spice_gifts` (#124), as Bidding starts: whom to give spice (`Nobody` or a faction), and how much (context `player`) |

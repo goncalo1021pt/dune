@@ -120,4 +120,31 @@ TEST_CASE("without the Guild and the Fremen, the most strongholds win at the tur
 	}
 }
 
+TEST_CASE("each player ships and moves before the next one does") {
+	for (bool advanced : {false, true}) {   // the AI Guild acts out of turn in Advanced
+		CAPTURE(advanced);
+		int interleaved = 0, moves = 0, guildNotLast = 0;
+		for (unsigned int seed = 1; seed <= 30; ++seed) {
+			Game g(6, seed, false, advanced ? advancedFeatureSettings() : defaultFeatureSettings());
+			std::vector<std::string> order;   // who acted this turn
+			auto id = g.getEventBus().subscribe([&](const GameEvent& ge) {
+				const Event& e = ge.event;
+				if (e.type == EventType::TURN_STARTED) order.clear();
+				if (e.type != EventType::UNITS_SHIPPED && e.type != EventType::UNITS_MOVED) return;
+				if (e.currentPhase != "SHIP_AND_MOVE" || e.message.find("(Spiritual Advisors)") != std::string::npos) return;
+				if (e.type == EventType::UNITS_MOVED) ++moves;
+				if (!order.empty() && order.back() == e.playerFaction) return;
+				if (std::find(order.begin(), order.end(), e.playerFaction) != order.end()) ++interleaved;
+				if (advanced && !order.empty() && order.back() == "Spacing Guild") ++guildNotLast;
+				order.push_back(e.playerFaction);
+			});
+			g.runGame();
+			g.getEventBus().unsubscribe(id);
+		}
+		CHECK(moves > 0);
+		CHECK(interleaved == 0);
+		CHECK(guildNotLast == 0);
+	}
+}
+
 }

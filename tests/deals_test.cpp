@@ -210,4 +210,38 @@ TEST_CASE("a rich AI Emperor backs a broke player") {
 	CHECK(support.fromBacker(*t.ctx, 0) == 0);
 }
 
+TEST_CASE("the Emperor's ally bids with the Emperor's spice, which comes back") {
+	Table t;
+	t.map.setAlliance(0, 1);   // Fremen and the Emperor
+	t.e.setSpice(0);
+	AllySupport support;
+	support.ask(*t.ctx, "bids");   // even with nothing yet: it collects during the phase
+	CHECK(support.buyingPower(*t.ctx, 0) == 10);
+	t.e.setSpice(8);
+	CHECK(support.buyingPower(*t.ctx, 0) == 18);
+	for (int card = 0; card < 3; ++card) {
+		support.pay(*t.ctx, 0, 7, "Fremen's card");
+		CHECK(t.e.getSpice() == 1);
+		CHECK(t.f.getSpice() == 10);   // theirs is untouched
+		t.e.getFactionAbility()->onOtherFactionPaidForCard(*t.ctx, 0, 7);
+		CHECK(t.e.getSpice() == 8);
+	}
+	// More than the Emperor has: the rest is the bidder's own.
+	support.pay(*t.ctx, 0, 12, "Fremen's card");
+	CHECK(t.e.getSpice() == 0);
+	CHECK(t.f.getSpice() == 6);
+}
+
+TEST_CASE("a human Emperor may refuse to share") {
+	for (bool share : {true, false}) {
+		Table t;
+		t.human = {false, true, false};
+		t.map.setAlliance(0, 1);
+		t.answers.by["ally.share"] = {share ? "y" : "n"};
+		AllySupport support;
+		support.ask(*t.ctx, "bids");
+		CHECK(support.buyingPower(*t.ctx, 0) == (share ? 20 : 10));
+	}
+}
+
 } // TEST_SUITE
