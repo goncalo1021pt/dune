@@ -9,6 +9,7 @@
 #include "events/event.hpp"
 #include "logger/event_logger.hpp"
 #include "interaction/interaction_adapter.hpp"
+#include "phases/ai_cards.hpp"
 #include "reactions/reaction_engine.hpp"
 #include "reactions/truthtrance.hpp"
 #include <iostream>
@@ -287,12 +288,14 @@ int BiddingPhase::biddingRoundForCard(PhaseContext& ctx, int startingPlayerIndex
 }
 
 // Karama (card text): bid more spice than you have, and take the card without
-// paying for it. Below that, the winner may still choose to. The AI doesn't.
+// paying for it. Below that, the winner may still choose to. The AI bids
+// within its means, and plays it when the price is worth the card.
 bool BiddingPhase::takesWithKarama(PhaseContext& ctx, int winner, int price) {
-	if (price <= 0 || !ctx.isHuman(winner) || !ReactionEngine::holdsKarama(ctx, winner)) return false;
+	if (price <= 0 || !ReactionEngine::holdsKarama(ctx, winner)) return false;
 	const bool canPay = price <= allySupport.buyingPower(ctx, winner);
 	if (canPay && !ctx.askYesNo(winner, "bidding.karama",
-			"You win this card for " + std::to_string(price) + " spice. Play a Karama to take it without paying?", false,
+			"You win this card for " + std::to_string(price) + " spice. Play a Karama to take it without paying?",
+			price >= AiCards::karamaWorth(ctx, winner),
 			{{"price", std::to_string(price)}})) {
 		return false;
 	}

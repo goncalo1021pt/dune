@@ -1,4 +1,5 @@
 #include "reactions/reaction_engine.hpp"
+#include "phases/ai_cards.hpp"
 #include "phases/phase_context.hpp"
 #include "player.hpp"
 #include "factions/faction_ability.hpp"
@@ -146,6 +147,12 @@ int ReactionEngine::dispatchBeforeStormMove(PhaseContext& ctx, int defaultMove,
 				", play Weather Control to set storm movement (0-10)?";
 			auto resp = ctx.adapter->requestDecision(req);
 			play = resp && resp->valid && resp->payload_json == "y";
+		} else {
+			const bool atomics = !ctx.map.shieldWallDestroyed() && playerHasCard(ctx.players[idx], "Family Atomics") &&
+				canReachShieldWall(ctx.map, idx, ctx.stormSector);
+			const int move = AiCards::weatherMove(ctx, idx, defaultMove, atomics);
+			play = move >= 0;
+			if (play) chosenMove = move;
 		}
 		if (!play) continue;
 
@@ -202,27 +209,6 @@ bool ReactionEngine::canReachShieldWall(const GameMap& map, int player, int stor
 	return false;
 }
 
-namespace {
-
-// For the AI: how many more enemy forces than its own side's would die if the
-// Shield Wall went now, with the storm about to make this move.
-int atomicsGain(const PhaseContext& ctx, int player, int stormSector, int move) {
-	const std::set<int> swept = GameMap::getStormSweep(stormSector, move);
-	int gain = 0;
-	for (const char* name : {"Shield Wall", "Imperial Basin", "Arrakeen", "Carthag"}) {
-		const territory* t = ctx.map.getTerritory(name);
-		if (!t) continue;
-		for (const unitStack& s : t->unitsPresent) {
-			if (t->name != "Shield Wall" && !swept.count(s.sector)) continue;
-			const bool friendly = s.factionOwner == player || s.factionOwner == ctx.map.allyOf(player);
-			gain += (friendly ? -1 : 1) * (s.normal_units + s.elite_units);
-		}
-	}
-	return gain;
-}
-
-} // namespace
-
 void ReactionEngine::dispatchFamilyAtomics(PhaseContext& ctx, int stormSector, int move) {
 	if (ctx.map.shieldWallDestroyed()) return;
 	WindowGuard guard(*this, ReactionWindow::BeforeStormMove);
@@ -236,7 +222,9 @@ void ReactionEngine::dispatchFamilyAtomics(PhaseContext& ctx, int stormSector, i
 					", from " + std::to_string(stormSector) + " to " + std::to_string(to) +
 					". It destroys the Shield Wall and all forces on it; the storm then hits the Imperial Basin, "
 					"Arrakeen and Carthag for the rest of the game.",
-				atomicsGain(ctx, idx, stormSector, move) >= 4,
+				// The AI: it must kill at least 4 more enemy forces than the storm alone.
+				AiCards::stormGain(ctx, idx, move, true) >= 4 &&
+					AiCards::stormGain(ctx, idx, move, true) - AiCards::stormGain(ctx, idx, move, false) >= 4,
 				{{"from", std::to_string(stormSector)}, {"to", std::to_string(to)}, {"move", std::to_string(move)}})) {
 			continue;
 		}
@@ -314,11 +302,10 @@ void ReactionEngine::dispatchBeforeBattlePlanReveal(PhaseContext& ctx,
 	int attackerIdx, int defenderIdx) {
 	WindowGuard guard(*this, ReactionWindow::BeforeBattlePlanReveal);
 	(void)ctx;
-	(void)attackerIdx;
-	(void)defenderIdx;
+	battleAttacker_ = attackerIdx;
+	battleDefender_ = defenderIdx;
 	// State machines for Voice and Peek live in battle_phase.cpp. This is a
-	// pure window marker — legality checks see the window, but nothing here
-	// mutates state and we don't emit a log line (the existing Voice/Peek
+	// window marker that also notes who fights (for Karama blocks); we don't emit a log line (the existing Voice/Peek
 	// log lines already document the in-window decisions).
 }
 
@@ -388,6 +375,101 @@ int promptLeaderReviveIndex(PhaseContext& ctx, int playerIndex, const Player& pl
 	return -1;
 }
 
+// Whether and what to revive with a Tleilaxu Ghola or the Emperor's Karama:
+// one dead leader or up to `maxForces` forces. Nothing = the card is kept.
+AiCards::Revival chooseRevival(PhaseContext& ctx, int idx, const std::string& prompt, int maxForces) {
+	const Player& player = *ctx.players[idx];
+	const bool hasDeadLeader = !player.getDeadLeaders().empty();
+	const int destroyedForces = player.getUnitsDestroyed() + player.getEliteUnitsDestroyed();
+	if (!hasDeadLeader && destroyedForces <= 0) return {};
+	if (!ctx.isHuman(idx)) return AiCards::revival(ctx, idx, maxForces);
+	if (!ctx.askYesNo(idx, "", prompt, false)) return {};
+	// Only ask which kind when there are both.
+	bool leader = hasDeadLeader;
+	if (hasDeadLeader && destroyedForces > 0) {
+		DecisionRequest req;
+		req.kind = "select";
+		req.actor_index = idx;
+		req.prompt = "Revive a leader or forces?";
+		req.options = {"leader", "forces"};
+		auto resp = ctx.adapterFor(idx)->requestDecision(req);
+		if (!resp || !resp->valid) return {};
+		if (resp->payload_json != "leader" && resp->payload_json != "forces") return {};
+		leader = resp->payload_json == "leader";
+	}
+	if (leader) return {promptLeaderReviveIndex(ctx, idx, player), 0};
+	return {-1, promptForceReviveCount(ctx, idx, destroyedForces, maxForces)};
+}
+
+// The Harkonnen's questions for a blind hand-swap: with whom, how many cards,
+// and which to give. False if they call it off.
+bool askHandSwap(PhaseContext& ctx, int idx, const std::vector<int>& candIdx,
+	const std::vector<std::string>& candNames, int swappable, int& targetIdx, std::vector<std::string>& giveBack) {
+	const Player& harkonnen = *ctx.players[idx];
+	DecisionRequest ynReq;
+	ynReq.kind = "yn";
+	ynReq.actor_index = idx;
+	ynReq.prompt = harkonnen.getFactionName() +
+		", play Karama for a blind hand-swap with another player?";
+	auto ynResp = ctx.adapter->requestDecision(ynReq);
+	if (!ynResp || !ynResp->valid || ynResp->payload_json != "y") return false;
+
+	DecisionRequest tReq;
+	tReq.kind = "select";
+	tReq.actor_index = idx;
+	tReq.prompt = "Choose a player to swap with:";
+	tReq.options = candNames;
+	auto tResp = ctx.adapter->requestDecision(tReq);
+	if (!tResp || !tResp->valid || tResp->payload_json.empty()) return false;
+	for (std::size_t k = 0; k < candNames.size(); ++k) {
+		if (candNames[k] == tResp->payload_json) { targetIdx = candIdx[k]; break; }
+	}
+	if (targetIdx < 0) return false;
+
+	const Player* target = ctx.players[targetIdx];
+	int targetSize = static_cast<int>(target->getTreacheryCards().size());
+	int maxSwap = std::min(swappable, targetSize);
+	if (maxSwap <= 0) return false;
+
+	DecisionRequest cReq;
+	cReq.kind = "int";
+	cReq.actor_index = idx;
+	cReq.prompt = "How many cards to swap (1-" + std::to_string(maxSwap) + ")?";
+	cReq.int_min = 1;
+	cReq.int_max = maxSwap;
+	auto cResp = ctx.adapter->requestDecision(cReq);
+	if (!cResp || !cResp->valid) return false;
+	int count = 0;
+	try { count = std::stoi(cResp->payload_json); } catch (...) {}
+	if (count <= 0) return false;
+
+	// Pick which cards to give. Pre-select all 'count' cards before
+	// applying so the player sees a stable choice list each iteration.
+	for (int i = 0; i < count; ++i) {
+		std::vector<std::string> hand = harkonnen.getTreacheryCards();
+		for (const auto& promised : giveBack) {
+			auto it = std::find(hand.begin(), hand.end(), promised);
+			if (it != hand.end()) hand.erase(it);
+		}
+		std::vector<std::string> options;
+		for (const auto& c : hand) {
+			if (c != "Karama") options.push_back(c);
+		}
+		if (options.empty()) return false;
+
+		DecisionRequest gReq;
+		gReq.kind = "select";
+		gReq.actor_index = idx;
+		gReq.prompt = "Choose card #" + std::to_string(i + 1) +
+			" to give to " + target->getFactionName() + ":";
+		gReq.options = options;
+		auto gResp = ctx.adapter->requestDecision(gReq);
+		if (!gResp || !gResp->valid || gResp->payload_json.empty()) return false;
+		giveBack.push_back(gResp->payload_json);
+	}
+	return true;
+}
+
 } // namespace
 
 void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
@@ -416,136 +498,50 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 	WindowGuard guard(*this, ReactionWindow::AnytimeSafe);
 	(void)checkpointLabel;
 
-	// AI default (no adapter): never play Ghola or advanced Karama —
-	// preserves seed-42 regression and matches the conservative "do
-	// nothing" policy used elsewhere.
-	if (!ctx.adapter) return;
-
 	for (int idx : ctx.turnOrder) {
-		if (!ctx.adapterFor(idx)) continue;   // AI seats never play these (see above)
 		Player* player = ctx.players[idx];
 		if (!playerHasCard(player, "Tleilaxu Ghola")) continue;
-
-		bool hasDeadLeader = !player->getDeadLeaders().empty();
-		int destroyedForces = player->getUnitsDestroyed() + player->getEliteUnitsDestroyed();
-		if (!hasDeadLeader && destroyedForces <= 0) continue;
-
-		// Ask whether to play.
-		DecisionRequest ynReq;
-		ynReq.kind = "yn";
-		ynReq.actor_index = idx;
-		ynReq.prompt = player->getFactionName() +
-			", play Tleilaxu Ghola for an extra revival?";
-		auto ynResp = ctx.adapter->requestDecision(ynReq);
-		bool play = ynResp && ynResp->valid && ynResp->payload_json == "y";
-		if (!play) continue;
-
-		// Choose target type. Only offer "leader" if there is a dead leader,
-		// only offer "forces" if there are destroyed units. Both can be true.
-		std::string choice;
-		if (hasDeadLeader && destroyedForces > 0) {
-			DecisionRequest selReq;
-			selReq.kind = "select";
-			selReq.actor_index = idx;
-			selReq.prompt = "Revive a leader or forces?";
-			selReq.options = {"leader", "forces"};
-			auto selResp = ctx.adapter->requestDecision(selReq);
-			if (!selResp || !selResp->valid) continue;
-			choice = selResp->payload_json;
-		} else if (hasDeadLeader) {
-			choice = "leader";
-		} else {
-			choice = "forces";
-		}
-
-		bool applied = false;
+		const AiCards::Revival pick = chooseRevival(ctx, idx,
+			player->getFactionName() + ", play Tleilaxu Ghola for an extra revival?", 5);
 		std::string detail;
-		if (choice == "leader") {
-			int deadIdx = promptLeaderReviveIndex(ctx, idx, *player);
-			if (deadIdx < 0) continue;
-			std::string leaderName = player->getDeadLeaders()[deadIdx].name;
-			applied = applyGholaLeaderRevive(*player, static_cast<std::size_t>(deadIdx));
-			if (applied) detail = "leader " + leaderName;
-		} else if (choice == "forces") {
-			int requested = promptForceReviveCount(ctx, idx, destroyedForces, 5);
-			if (requested <= 0) continue;
-			int revived = applyGholaForceRevive(*player, requested);
-			applied = revived > 0;
-			if (applied) detail = std::to_string(revived) + " forces";
+		if (pick.leader >= 0) {
+			const std::string name = player->getDeadLeaders()[static_cast<std::size_t>(pick.leader)].name;
+			if (applyGholaLeaderRevive(*player, static_cast<std::size_t>(pick.leader))) detail = "leader " + name;
+		} else if (pick.forces > 0) {
+			const int revived = applyGholaForceRevive(*player, pick.forces);
+			if (revived > 0) detail = countOf(revived, "force", "forces");
 		}
-
-		if (!applied) continue;
-
+		if (detail.empty()) continue;
 		ctx.treacheryDeck.discard("Tleilaxu Ghola");
 		logCardPlayed(ctx, ReactionWindow::AnytimeSafe, player->getFactionName(), "Tleilaxu Ghola",
 			"revives " + detail);
 	}
 
 	// --- Emperor advanced Karama: free 1-leader OR 1-3 force revival ---
-	for (int idx : ctx.turnOrder) {
-		if (!ctx.adapterFor(idx)) continue;   // AI seats never play these (see above)
-		Player* player = ctx.players[idx];
-		auto* ability = player->getFactionAbility();
-		if (!advancedKarama || !ability || ability->getFactionName() != "Emperor") continue;
-		// Faction-specific advanced Karama powers require a real Karama in
-		// hand; BG worthless-as-Karama only triggers the basic block path.
-		if (!playerHasCard(player, "Karama")) continue;
-
-		bool hasDeadLeader = !player->getDeadLeaders().empty();
-		int destroyedForces = player->getUnitsDestroyed() + player->getEliteUnitsDestroyed();
-		if (!hasDeadLeader && destroyedForces <= 0) continue;
-
-		DecisionRequest ynReq;
-		ynReq.kind = "yn";
-		ynReq.actor_index = idx;
-		ynReq.prompt = player->getFactionName() +
-			", play Karama for the Imperial revival (1 leader OR up to 3 forces)?";
-		auto ynResp = ctx.adapter->requestDecision(ynReq);
-		if (!ynResp || !ynResp->valid || ynResp->payload_json != "y") continue;
-
-		std::string choice;
-		if (hasDeadLeader && destroyedForces > 0) {
-			DecisionRequest selReq;
-			selReq.kind = "select";
-			selReq.actor_index = idx;
-			selReq.prompt = "Revive a leader or forces?";
-			selReq.options = {"leader", "forces"};
-			auto selResp = ctx.adapter->requestDecision(selReq);
-			if (!selResp || !selResp->valid) continue;
-			choice = selResp->payload_json;
-		} else if (hasDeadLeader) {
-			choice = "leader";
-		} else {
-			choice = "forces";
-		}
-
-		bool applied = false;
+	// Faction-specific advanced Karama powers require a real Karama in hand;
+	// BG worthless-as-Karama only triggers the basic uses.
+	const int emperor = advancedKarama ? ctx.playerOf("Emperor") : -1;
+	if (emperor >= 0 && playerHasCard(ctx.players[emperor], "Karama")) {
+		Player* player = ctx.players[emperor];
+		const AiCards::Revival pick = chooseRevival(ctx, emperor,
+			"Emperor, play Karama for the Imperial revival (1 leader OR up to 3 forces)?", 3);
 		std::string detail;
-		if (choice == "leader") {
-			int deadIdx = promptLeaderReviveIndex(ctx, idx, *player);
-			if (deadIdx < 0) continue;
-			std::string leaderName = player->getDeadLeaders()[deadIdx].name;
-			applied = applyEmperorKaramaLeaderRevive(*player, ctx.treacheryDeck,
-				static_cast<std::size_t>(deadIdx));
-			if (applied) detail = "leader " + leaderName;
-		} else {
-			int requested = promptForceReviveCount(ctx, idx, destroyedForces, 3);
-			if (requested <= 0) continue;
-			int revived = applyEmperorKaramaForceRevive(*player, ctx.treacheryDeck, requested);
-			applied = revived > 0;
-			if (applied) detail = std::to_string(revived) + " forces";
+		if (pick.leader >= 0) {
+			const std::string name = player->getDeadLeaders()[static_cast<std::size_t>(pick.leader)].name;
+			if (applyEmperorKaramaLeaderRevive(*player, ctx.treacheryDeck, static_cast<std::size_t>(pick.leader))) {
+				detail = "leader " + name;
+			}
+		} else if (pick.forces > 0) {
+			const int revived = applyEmperorKaramaForceRevive(*player, ctx.treacheryDeck, pick.forces);
+			if (revived > 0) detail = countOf(revived, "force", "forces");
 		}
-
-		if (!applied) continue;
-
-		logCardPlayed(ctx, ReactionWindow::AnytimeSafe, player->getFactionName(), "Karama",
-			"Imperial revival of " + detail);
-		break;  // Only one Emperor in a game; no need to keep iterating.
+		if (!detail.empty()) {
+			logCardPlayed(ctx, ReactionWindow::AnytimeSafe, "Emperor", "Karama", "Imperial revival of " + detail);
+		}
 	}
 
 	// --- Fremen advanced Karama: place a sandworm in any desert territory ---
 	for (int idx : ctx.turnOrder) {
-		if (!ctx.adapterFor(idx)) continue;   // AI seats never play these (see above)
 		Player* player = ctx.players[idx];
 		auto* ability = player->getFactionAbility();
 		if (!advancedKarama || !ability || ability->getFactionName() != "Fremen") continue;
@@ -554,22 +550,20 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 		std::vector<std::string> deserts = SpiceBlowPhase::getDesertTerritories(ctx.map);
 		if (deserts.empty()) continue;
 
-		DecisionRequest ynReq;
-		ynReq.kind = "yn";
-		ynReq.actor_index = idx;
-		ynReq.prompt = player->getFactionName() +
-			", play Karama to summon a sandworm to a desert territory?";
-		auto ynResp = ctx.adapter->requestDecision(ynReq);
-		if (!ynResp || !ynResp->valid || ynResp->payload_json != "y") continue;
-
-		DecisionRequest selReq;
-		selReq.kind = "select";
-		selReq.actor_index = idx;
-		selReq.prompt = "Choose a desert territory to send the sandworm to:";
-		selReq.options = deserts;
-		auto selResp = ctx.adapter->requestDecision(selReq);
-		if (!selResp || !selResp->valid || selResp->payload_json.empty()) continue;
-		const std::string& target = selResp->payload_json;
+		std::string target;
+		if (ctx.isHuman(idx)) {
+			if (!ctx.askYesNo(idx, "", player->getFactionName() +
+					", play Karama to summon a sandworm to a desert territory?", false)) continue;
+			DecisionRequest selReq;
+			selReq.kind = "select";
+			selReq.actor_index = idx;
+			selReq.prompt = "Choose a desert territory to send the sandworm to:";
+			selReq.options = deserts;
+			auto selResp = ctx.adapterFor(idx)->requestDecision(selReq);
+			if (selResp && selResp->valid) target = selResp->payload_json;
+		} else {
+			target = AiCards::wormTarget(ctx, idx, deserts);
+		}
 		if (std::find(deserts.begin(), deserts.end(), target) == deserts.end()) continue;
 
 		if (!applyFremenKaramaSandworm(ctx, *player, ctx.treacheryDeck, target)) continue;
@@ -581,7 +575,6 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 
 	// --- Harkonnen advanced Karama: blind hand-swap ---
 	for (int idx : ctx.turnOrder) {
-		if (!ctx.adapterFor(idx)) continue;   // AI seats never play these (see above)
 		Player* harkonnen = ctx.players[idx];
 		auto* ability = harkonnen->getFactionAbility();
 		if (!advancedKarama || !ability || ability->getFactionName() != "Harkonnen") continue;
@@ -604,79 +597,30 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 		}
 		if (candIdx.empty()) continue;
 
-		DecisionRequest ynReq;
-		ynReq.kind = "yn";
-		ynReq.actor_index = idx;
-		ynReq.prompt = harkonnen->getFactionName() +
-			", play Karama for a blind hand-swap with another player?";
-		auto ynResp = ctx.adapter->requestDecision(ynReq);
-		if (!ynResp || !ynResp->valid || ynResp->payload_json != "y") continue;
-
-		DecisionRequest tReq;
-		tReq.kind = "select";
-		tReq.actor_index = idx;
-		tReq.prompt = "Choose a player to swap with:";
-		tReq.options = candNames;
-		auto tResp = ctx.adapter->requestDecision(tReq);
-		if (!tResp || !tResp->valid || tResp->payload_json.empty()) continue;
 		int targetIdx = -1;
-		for (std::size_t k = 0; k < candNames.size(); ++k) {
-			if (candNames[k] == tResp->payload_json) { targetIdx = candIdx[k]; break; }
+		std::vector<std::string> giveBack;
+		if (!ctx.isHuman(idx)) {
+			// The fullest hand that isn't an ally's.
+			giveBack = AiCards::cardsToSwap(ctx, idx);
+			for (int t : candIdx) {
+				if (t == ctx.map.allyOf(idx)) continue;
+				if (targetIdx < 0 || ctx.players[t]->getTreacheryCards().size() > ctx.players[targetIdx]->getTreacheryCards().size()) {
+					targetIdx = t;
+				}
+			}
+			if (targetIdx < 0 || giveBack.empty()) continue;
+			giveBack.resize(std::min(giveBack.size(), ctx.players[targetIdx]->getTreacheryCards().size()));
+		} else if (!askHandSwap(ctx, idx, candIdx, candNames, swappable, targetIdx, giveBack)) {
+			continue;
 		}
-		if (targetIdx < 0) continue;
 
 		Player* target = ctx.players[targetIdx];
-		int targetSize = static_cast<int>(target->getTreacheryCards().size());
-		int maxSwap = std::min(swappable, targetSize);
-		if (maxSwap <= 0) continue;
-
-		DecisionRequest cReq;
-		cReq.kind = "int";
-		cReq.actor_index = idx;
-		cReq.prompt = "How many cards to swap (1-" + std::to_string(maxSwap) + ")?";
-		cReq.int_min = 1;
-		cReq.int_max = maxSwap;
-		auto cResp = ctx.adapter->requestDecision(cReq);
-		if (!cResp || !cResp->valid) continue;
-		int count = 0;
-		try { count = std::stoi(cResp->payload_json); } catch (...) {}
-		if (count <= 0) continue;
-
-		// Pick which cards to give. Pre-select all 'count' cards before
-		// applying so the player sees a stable choice list each iteration.
-		std::vector<std::string> giveBack;
-		bool aborted = false;
-		for (int i = 0; i < count; ++i) {
-			std::vector<std::string> hand = harkonnen->getTreacheryCards();
-			for (const auto& promised : giveBack) {
-				auto it = std::find(hand.begin(), hand.end(), promised);
-				if (it != hand.end()) hand.erase(it);
-			}
-			std::vector<std::string> options;
-			for (const auto& c : hand) {
-				if (c != "Karama") options.push_back(c);
-			}
-			if (options.empty()) { aborted = true; break; }
-
-			DecisionRequest gReq;
-			gReq.kind = "select";
-			gReq.actor_index = idx;
-			gReq.prompt = "Choose card #" + std::to_string(i + 1) +
-				" to give to " + target->getFactionName() + ":";
-			gReq.options = options;
-			auto gResp = ctx.adapter->requestDecision(gReq);
-			if (!gResp || !gResp->valid || gResp->payload_json.empty()) {
-				aborted = true; break;
-			}
-			giveBack.push_back(gResp->payload_json);
-		}
-		if (aborted) continue;
-
+		const int count = static_cast<int>(giveBack.size());
 		// Generate random take indices. Hand size is stable across iterations
 		// (one card removed and one added per pair), so all indices in
 		// [0, targetSize) remain valid.
 		std::vector<int> takeIndices;
-		std::uniform_int_distribution<int> dist(0, targetSize - 1);
+		std::uniform_int_distribution<int> dist(0, static_cast<int>(target->getTreacheryCards().size()) - 1);
 		for (int i = 0; i < count; ++i) takeIndices.push_back(dist(ctx.rng));
 
 		std::vector<std::string> taken;
@@ -860,25 +804,15 @@ bool ReactionEngine::dispatchKaramaBlock(PhaseContext& ctx, int ownerIdx,
 	WindowGuard guard(*this, ReactionWindow::BeforeFactionAdvantage);
 	const std::string span = ctx.featureSettings.karamaWholePhase ? " for the rest of the phase" : "";
 
-	// AI default: never spend a Karama. Preserves seed-42 regression and
-	// matches the conservative policy locked in elsewhere.
-	if (!ctx.adapter) return false;
-
 	for (int idx : ctx.turnOrder) {
 		if (idx == ownerIdx) continue;
-		if (!ctx.adapterFor(idx)) continue;   // AI seats never spend Karama
 		Player* opp = ctx.players[idx];
 		std::string karamaCard = findKaramaCard(*opp, ctx.featureSettings.beneGesseritWorthlessKarama);
 		if (karamaCard.empty()) continue;
 
-		DecisionRequest req;
-		req.kind = "yn";
-		req.actor_index = idx;
-		req.prompt = opp->getFactionName() + ", play " + karamaCard +
-			" as Karama to block " + ctx.players[ownerIdx]->getFactionName() +
-			"'s " + advantageLabel + span + "?";
-		auto resp = ctx.adapter->requestDecision(req);
-		bool play = resp && resp->valid && resp->payload_json == "y";
+		const bool play = ctx.askYesNo(idx, "", opp->getFactionName() + ", play " + karamaCard +
+				" as Karama to block " + ctx.players[ownerIdx]->getFactionName() + "'s " + advantageLabel + span + "?",
+			AiCards::blocks(ctx, idx, ownerIdx, advantageLabel, battleAttacker_, battleDefender_));
 		if (!play) continue;
 
 		if (!applyKaramaPlay(*opp, ctx.treacheryDeck, karamaCard)) continue;
@@ -903,8 +837,6 @@ bool ReactionEngine::dispatchBeforeShipment(PhaseContext& ctx, int shipperIdx) {
 
 	WindowGuard guard(*this, ReactionWindow::BeforeShipment);
 
-	// AI default declines, preserving seed-42 regression.
-	if (!ctx.adapter) return false;
 	if (!ctx.featureSettings.advancedKarama) return false;
 
 	// Locate the Spacing Guild player. Only Guild has this advanced power.
@@ -917,16 +849,11 @@ bool ReactionEngine::dispatchBeforeShipment(PhaseContext& ctx, int shipperIdx) {
 		}
 	}
 	if (guildIdx < 0 || guildIdx == shipperIdx) return false;
-	if (!ctx.adapterFor(guildIdx)) return false;   // an AI Guild declines (AI default)
 	if (!playerHasCard(ctx.players[guildIdx], "Karama")) return false;
 
-	DecisionRequest req;
-	req.kind = "yn";
-	req.actor_index = guildIdx;
-	req.prompt = "Spacing Guild, play Karama to stop " +
-		ctx.players[shipperIdx]->getFactionName() + "'s off-planet shipment?";
-	auto resp = ctx.adapter->requestDecision(req);
-	if (!resp || !resp->valid || resp->payload_json != "y") return false;
+	if (!ctx.askYesNo(guildIdx, "", "Spacing Guild, play Karama to stop " +
+			ctx.players[shipperIdx]->getFactionName() + "'s off-planet shipment?",
+			AiCards::stopsShipment(ctx, guildIdx, shipperIdx))) return false;
 
 	if (!applyKaramaPlay(*ctx.players[guildIdx], ctx.treacheryDeck, "Karama")) {
 		return false;

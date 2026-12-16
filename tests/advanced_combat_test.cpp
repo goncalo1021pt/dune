@@ -133,7 +133,7 @@ TEST_CASE("a human is asked for spice, then a dial in half steps; the Fremen onl
 	for (int seat : {0, 2}) {   // Atreides, Fremen
 		CAPTURE(seat);
 		int spiceAsked = 0, dials = 0;
-		for (unsigned int seed = 1; seed <= 30 && dials == 0; ++seed) {
+		for (unsigned int seed = 1; seed <= 30 && (dials == 0 || (seat != 2 && spiceAsked == 0)); ++seed) {
 			Game g(6, seed, true, withCombat());
 			auto adapter = std::make_unique<Answers>();
 			Answers* a = adapter.get();

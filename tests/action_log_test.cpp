@@ -97,7 +97,9 @@ TEST_CASE("every bid and pass is logged, and the winning bid is the price") {
 			} else if (type == "CARD_WON" && e.count("details")) {
 				++auctions;
 				CHECK(e["player_faction"] == lastBidder);
-				CHECK(std::stoi(e["details"]["price"].get<std::string>()) == lastBid);
+				// ... unless a Karama took the card for nothing.
+				const bool karama = e["message"].get<std::string>().find("without paying") != std::string::npos;
+				CHECK(std::stoi(e["details"]["price"].get<std::string>()) == (karama ? 0 : lastBid));
 			}
 		}
 		CHECK(auctions > 0);
@@ -109,7 +111,8 @@ TEST_CASE("auctions never name the card (it is won face down)") {
 	REQUIRE(cards.size() > 10);
 	for (unsigned int seed : {42u, 7u}) {
 		for (const json& e : runEvents(seed)) {
-			if (e["phase"] != "BIDDING") continue;
+			// A card played in the open (Karama, Tleilaxu Ghola) is named.
+			if (e["phase"] != "BIDDING" || e["type"] == "TREACHERY_CARD_PLAYED") continue;
 			const std::string msg = e["message"];
 			for (const auto& c : cards) {
 				CAPTURE(msg);
@@ -165,8 +168,9 @@ TEST_CASE("secrets reach only the players who know them (#87)") {
 			if (e.count("known_by")) knownBy = e["known_by"].get<std::vector<int>>();
 			for (int k : knownBy) CHECK((k >= 0 && k < 6));
 			if (msg.empty()) CHECK_FALSE(knownBy.empty());   // private-only events say who sees them
-			// Setup and bidding never show a card or leader name publicly.
-			if (e["phase"] == "SETUP" || e["phase"] == "BIDDING") {
+			// Setup and bidding never show a card or leader name publicly, except
+			// a card played in the open.
+			if ((e["phase"] == "SETUP" || e["phase"] == "BIDDING") && type != "TREACHERY_CARD_PLAYED") {
 				CHECK_FALSE(namesAny(msg, cards));
 				CHECK_FALSE(namesAny(msg, leaders));
 			}

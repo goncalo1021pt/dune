@@ -5,6 +5,7 @@
 #include "phases/ship_and_move_phase.hpp"
 #include "factions/bene_gesserit_ability.hpp"
 #include "map.hpp"
+#include "phases/ai_cards.hpp"
 #include "phases/ai_strategy.hpp"
 #include "phases/phase_context.hpp"
 #include "player.hpp"
@@ -48,6 +49,8 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::aiDecideDeployment(PhaseC
 	DeploymentDecision decision{"", 0, 0, -1, 0, false};
 	const Forces reserve{player->getUnitsReserve(), player->getEliteUnitsReserve()};
 	const int purse = canSpend(ctx, player);
+	const bool karama = karamaShipsCheaper(ctx, player);
+	const int karamaWorth = std::max(1, AiCards::karamaWorth(ctx, me));
 	double best = 0;
 
 	for (const std::string& name : getValidDeploymentTargets(ctx, me)) {
@@ -63,14 +66,21 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::aiDecideDeployment(PhaseC
 		const double before = worthOfHolding(ctx, me, *t, there, purse);
 		const double risk = AiStrategy::stormRisk(ctx, *t, sector, me) * AiStrategy::forceWorth(ctx);
 		for (int n = 1; n <= reserve.total(); ++n) {
-			const int cost = calculateDeploymentCost(t, n, player);
-			if (cost > purse) break;
+			const int full = calculateDeploymentCost(t, n, player);
+			// At the Guild's price with a Karama, when that saves enough.
+			const int reduced = karama ? calculateDeploymentCost(t, n, player, true) : full;
+			const bool withKarama = full - reduced >= karamaWorth;
+			const int cost = withKarama ? reduced : full;
+			if (cost > purse) {
+				if (karama && reduced <= purse) continue;   // more forces may make it worth playing
+				break;
+			}
 			const Forces sent = pickForces(reserve, n, stronghold);
 			const double gain = worthOfHolding(ctx, me, *t, plus(there, sent), purse - cost) - before -
-				cost * AiStrategy::spiceWorth(ctx) - n * (risk + AiStrategy::forceWorth(ctx));
+				(cost + (withKarama ? karamaWorth : 0)) * AiStrategy::spiceWorth(ctx) - n * (risk + AiStrategy::forceWorth(ctx));
 			if (gain <= best) continue;
 			best = gain;
-			decision = {name, sent.normal, sent.elite, sector, cost, true};
+			decision = {name, sent.normal, sent.elite, sector, cost, true, withKarama};
 		}
 	}
 	return decision;
