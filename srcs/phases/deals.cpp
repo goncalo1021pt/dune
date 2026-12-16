@@ -1,7 +1,7 @@
 #include "phases/deals.hpp"
 #include "cards/treachery_deck.hpp"
 #include "events/event.hpp"
-#include "interaction/interaction_adapter.hpp"
+#include "interaction/question_chain.hpp"
 #include "phases/phase_context.hpp"
 #include "player.hpp"
 
@@ -10,6 +10,9 @@
 #include <vector>
 
 namespace {
+
+using QuestionChain::ask;
+using QuestionChain::question;
 
 const char* const kNobody = "Nobody";
 const char* const kNoTrade = "No trade";
@@ -56,35 +59,6 @@ int worthTo(const PhaseContext& ctx, int playerIndex, const std::string& card) {
 		case treacheryCardType::SPECIAL: return 3;
 		default: return 4;   // weapons and defenses
 	}
-}
-
-// One question of a deal, asked of a human seat. Returns the answer, or
-// kDecisionBack (also for an answer that isn't legal on a later question).
-std::string ask(const PhaseContext& ctx, DecisionRequest req) {
-	auto resp = ctx.adapterFor(req.actor_index)->requestDecision(req);
-	const std::string fallback = req.allow_back ? kDecisionBack : "";
-	if (!resp || !resp->valid) return fallback;
-	const std::string& a = resp->payload_json;
-	if (req.allow_back && a == kDecisionBack) return a;
-	if (req.kind == "int") {
-		try {
-			return std::to_string(std::clamp(std::stoi(a), req.int_min, req.int_max));
-		} catch (...) {
-			return fallback;
-		}
-	}
-	return std::find(req.options.begin(), req.options.end(), a) != req.options.end() ? a : fallback;
-}
-
-DecisionRequest question(int actor, const std::string& kind, const std::string& topic, const std::string& prompt,
-	bool allowBack) {
-	DecisionRequest req;
-	req.kind = kind;
-	req.actor_index = actor;
-	req.topic = topic;
-	req.prompt = prompt;
-	req.allow_back = allowBack;
-	return req;
 }
 
 void offerSpiceGift(PhaseContext& ctx, int giver) {

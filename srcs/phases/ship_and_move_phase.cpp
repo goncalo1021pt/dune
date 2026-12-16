@@ -14,8 +14,8 @@
 #include "events/event.hpp"
 #include "logger/event_logger.hpp"
 #include "reactions/reaction_engine.hpp"
+#include "reactions/truthtrance.hpp"
 #include "interaction/interaction_adapter.hpp"
-#include "reactions/reaction_engine.hpp"
 
 namespace {
 
@@ -199,6 +199,7 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 	if (ctx.logger) {
 		ctx.logger->logDebug("SHIP_AND_MOVE Phase");
 	}
+	Truthtrance::offer(ctx);
 	heldCityAtStart.assign(ctx.players.size(), false);
 	for (size_t i = 0; i < ctx.players.size(); ++i) {
 		const int p = static_cast<int>(i);

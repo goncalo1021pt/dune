@@ -124,6 +124,10 @@ A card is in the deck, in a hand or in the discard pile, never in two places. Ev
 
 `ReactionEngine` holds every use: the block (`dispatchKaramaBlock`), the advanced powers (`dispatchAnytimeSafe`, `dispatchBeforeShipment`), and `holdsKarama` / `playKarama` for the card text's other two. In Bidding a holder may bid past their means and take the card without paying (`BiddingPhase::takesWithKarama`, `bidding.karama`); in Shipment the `KARAMA` step (`ship.karama`) gives the Guild's price, paid to the bank, and the card is spent only when the forces land. AI seats never play a Karama. `tests/karama_uses_test.cpp`.
 
+### Truthtrance
+
+`Truthtrance::offer` (`srcs/reactions/truthtrance.cpp`) asks a human holder whom to question and what, from a fixed list the engine answers itself (a card in hand, a traitor, an amount of spice, the Bene Gesserit prediction), and announces the answer to everyone. It's offered as Bidding and Ship and Move start and before battle plans (fighters and their allies). Question chains with Back, like this and deals, use `QuestionChain` (`interaction/question_chain.hpp`). `tests/truthtrance_test.cpp`.
+
 ### Deals (house rules, #124)
 
 `playerDeals` (`srcs/phases/deals.cpp`) runs as Bidding starts, before hands are counted: spice gifts (`spiceGifts`), then card trades (`cardTrading`, at most 3 offers each a turn, within hand limits). Only human seats start a deal; an AI answers by what a card is worth to it (`worthTo`). Cards are named only to the two players. The Emperor's backing (`emperorBacksBids`) is part of `AllySupport`: `buyingPower` and `pay` use the bidder's own spice, then their ally's, then the Emperor's. `tests/deals_test.cpp`.

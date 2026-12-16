@@ -10,6 +10,7 @@
 #include "logger/event_logger.hpp"
 #include "interaction/interaction_adapter.hpp"
 #include "reactions/reaction_engine.hpp"
+#include "reactions/truthtrance.hpp"
 #include <iostream>
 
 namespace {
@@ -30,6 +31,7 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 
 	// House rules (#124): spice gifts and card trades, before hands count.
 	playerDeals(ctx);
+	Truthtrance::offer(ctx);
 
 	// Get view for this phase
 	auto view = ctx.getBiddingView();

@@ -285,6 +285,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `deal.accept` / `deal.swap` / `deal.confirm` | yn / select / yn | Answers to an offer: buy `card` from `player` for `price`; pick the card to give back (`No trade` refuses); the seller agrees to get `for_card` |
 | `emperor.back_bids` / `emperor.back_amount` | select / int | House rule `emperor_backs_bids` (#124), as Bidding starts: the non-ally whose bids the Emperor backs (or `Nobody`), and with how much spice |
 | `ship.free_force` | yn | Bene Gesserit, when another faction ships from off-planet: send 1 force free to `territory` (the Polar Sink; with the advisors rule, an advisor to the same territory) |
+| `truthtrance.player` / `truthtrance.question` / `truthtrance.detail` | select / select / select or int | A holder of Truthtrance, as Bidding and Ship and Move start and before the plans of their (or their ally's) battles: whom to ask (`Not now` keeps the card), which question (context `player`), and its card, leader, amount of spice, faction or turn (context `player`, `question`). The `TREACHERY_CARD_PLAYED` event carries `player`, `question`, `answer` (`yes` / `no`) |
 | `ship.type` | select | Spacing Guild: normal shipment, cross-ship or back to reserves. The Guild's ally gets the first two (#107) |
 | `ship.from` / `ship.to` | select | territory to ship from (Guild) / to. Options are territory names. `ship.to` context: `forces` (in reserve), `spice` (yours plus your ally's offer). Only territories where one force is affordable are offered |
 | `ship.karama` | yn | after `ship.to`, when you hold a Karama: play it to ship at the Guild's price (context `territory`) |
@@ -294,7 +295,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `move.count` | int | forces to move. Context: `from`, `to` |
 | `elite.count` | int | how many of the forces shipped or moved are elite |
 
-**Back (#103).** Shipping, moving and deals (`deal.*`, for the player making the offer) are chains of questions (where, how
+**Back (#103).** Shipping, moving, Truthtrance and deals (`deal.*`, for the player making the offer) are chains of questions (where, how
 many, elite, which sector). Every question after the first has
 `allow_back: true`: submitting the value `"<back>"` re-asks the previous
 question of the chain, so a misclick never commits an action. The first
