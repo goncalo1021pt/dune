@@ -54,9 +54,9 @@ func _test() -> Variant:
 	_check(panel.get_hand_names() == sample.treachery_cards, "the hand lists every card in order")
 	_check(panel.get_leader_names().size() == 5, "alive and dead leaders are shown (5)")
 	_check(panel.get_traitor_names() == sample.traitor_cards, "traitors are shown as leader tiles")
-	var tip: String = panel._traitors.get_child(0).tooltip_text
-	_check(tip.contains("Atreides") and tip.contains("power 2"), "a traitor tile names the faction and power (%s)" % tip)
-	_check(panel._extra.text.contains("Captured: Lady Jessica, Stilgar"), "Harkonnen captures are shown")
+	var tip: String = str(panel._traitors.get_child(0).get_meta("note", ""))
+	_check(tip.contains("works for you"), "a traitor tile says what it is (%s)" % tip)
+	_check(panel._extra.get_parsed_text().contains("Captured: Lady Jessica, Stilgar"), "Harkonnen captures are shown")
 	_check(panel._hand_title.text == "Hand  8/8", "Harkonnen's hand limit is 8 (%s)" % panel._hand_title.text)
 	panel.show_player({"faction_name": "Bene Gesserit", "spice": 5, "treachery_cards": [],
 		"prediction": {"set": true, "faction": "Emperor", "turn": 4}}, null)

@@ -22,6 +22,9 @@ signal submitted(value: String)
 ## engine), legal when the request has allow_back.
 const BACK := "<back>"
 
+const NameLinks := preload("res://scripts/ui/name_links.gd")
+const GameData := preload("res://scripts/game/game_data.gd")
+
 const PROMPT_FONT_SIZE := 20
 ## Option buttons shown before the list scrolls.
 const OPTIONS_VISIBLE := 7
@@ -31,7 +34,7 @@ const OPTIONS_VISIBLE := 7
 var faction_names: Array = []
 
 @onready var _vbox: VBoxContainer = VBoxContainer.new()
-@onready var _prompt: Label = Label.new()
+@onready var _prompt: RichTextLabel = RichTextLabel.new()
 @onready var _actor: Label = Label.new()
 @onready var _yn_row: HBoxContainer = HBoxContainer.new()
 @onready var _hint: Label = Label.new()
@@ -59,8 +62,10 @@ func _ready() -> void:
 	_actor.add_theme_font_size_override("font_size", 22)
 	_vbox.add_child(_actor)
 
-	_prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_prompt.add_theme_font_size_override("font_size", PROMPT_FONT_SIZE)
+	_prompt.bbcode_enabled = true
+	_prompt.fit_content = true
+	_prompt.add_theme_font_size_override("normal_font_size", PROMPT_FONT_SIZE)
+	NameLinks.watch(_prompt)   # cards and leaders in the question can be read (#98)
 	_vbox.add_child(_prompt)
 
 	# "Click a highlighted territory on the board" when the board can answer (#55).
@@ -153,7 +158,7 @@ func show_decision(req: Dictionary) -> void:
 		_actor.text = "Decision for %s" % faction_names[actor_idx]
 	else:
 		_actor.text = "Decision for player %d" % actor_idx
-	_prompt.text = str(req.get("prompt", "")) if _kind != "" else "(no pending decision)"
+	_prompt.text = NameLinks.link(NameLinks.escape(str(req.get("prompt", "")))) if _kind != "" else "(no pending decision)"
 
 	_allow_back = bool(req.get("allow_back", false))
 	_back.visible = _allow_back
@@ -179,6 +184,11 @@ func show_decision(req: Dictionary) -> void:
 			var opt := String(opt_v)
 			var btn := Button.new()
 			btn.text = opt if not opt.is_empty() else "(empty)"
+			# A card or leader to choose: hover or right-click reads it (#98).
+			if GameData.card_names().has(opt):
+				btn.set_meta("card", opt)
+			elif GameData.leader_names().has(opt):
+				btn.set_meta("leader", opt)
 			btn.pressed.connect(func(): _emit(opt))
 			_select_grid.add_child(btn)
 		_select_skip.visible = bool(req.get("allow_none", false))

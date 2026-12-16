@@ -38,6 +38,11 @@ static func card_names() -> Array:
 	_load()
 	return _cards.keys()
 
+## Every leader that fights (the faction heads, power "Special", don't).
+static func leader_names() -> Array:
+	_load()
+	return _leaders.keys().filter(func(n): return leader_power(n) > 0)
+
 ## The faction a leader belongs to, or "" if unknown.
 static func leader_faction(leader_name: String) -> String:
 	_load()

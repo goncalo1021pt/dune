@@ -8,8 +8,10 @@ extends RefCounted
 #   CardArt.card_tile("Lasgun", skin, Vector2(96, 134))    -> Control (meta "card")
 #   CardArt.leader_tile("Stilgar", 7, skin, Vector2(64, 80)) -> Control (meta "leader")
 #
-# Tiles pass mouse events on (tooltips still show), so they can sit inside a
-# Button.
+# The Inspector autoload previews and opens whatever has those metas (#98);
+# the meta "note" adds a line about it here. Tiles pass mouse events on, so
+# they can sit inside a Button: give the button the tile's metas with
+# copy_subject().
 
 const GameData := preload("res://scripts/game/game_data.gd")
 
@@ -23,7 +25,7 @@ static func card_tile(card_name: String, skin, size: Vector2) -> Control:
 	tile.custom_minimum_size = size
 	tile.mouse_filter = Control.MOUSE_FILTER_PASS
 	tile.set_meta("card", card_name)
-	tile.tooltip_text = "%s\n%s\n\n%s" % [card_name, info.type, info.description]
+	tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var tex: Texture2D = skin.card_texture(card_name) if skin != null else null
 	var style := StyleBoxFlat.new()
 	style.set_corner_radius_all(6)
@@ -47,7 +49,7 @@ static func card_tile(card_name: String, skin, size: Vector2) -> Control:
 	var box := VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.add_child(box)
-	var font := 16 if size.x >= 90 else 13
+	var font := 30 if size.x >= 300 else (16 if size.x >= 90 else 13)
 	box.add_child(_label(card_name, font, TEXT))
 	box.add_child(_label(info.type, font - 4, Color(TEXT, 0.7)))
 	return tile
@@ -74,7 +76,11 @@ static func leader_tile(leader_name: String, power: int, skin, size: Vector2, de
 	chip.custom_minimum_size = size
 	chip.mouse_filter = Control.MOUSE_FILTER_PASS
 	chip.set_meta("leader", leader_name)
-	chip.tooltip_text = "%s, power %d%s%s" % [leader_name, power, " (dead)" if dead else "", note]
+	chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	if dead:
+		note = "Dead: in the Tleilaxu Tanks" + ("" if note.is_empty() else "\n" + note)
+	if not note.is_empty():
+		chip.set_meta("note", note)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.12, 0.13, 0.16)
 	style.border_color = SAND if not dead else MUTED
@@ -117,6 +123,13 @@ static func leader_tile(leader_name: String, power: int, skin, size: Vector2, de
 	if dead:
 		chip.modulate = Color(1, 1, 1, 0.35)
 	return chip
+
+## Makes `to` (a button around a tile) show the same card or leader when
+## inspected.
+static func copy_subject(from: Control, to: Control) -> void:
+	for key in ["card", "leader", "note"]:
+		if from.has_meta(key):
+			to.set_meta(key, from.get_meta(key))
 
 static func _label(text: String, font_size: int, color: Color) -> Label:
 	var l := Label.new()

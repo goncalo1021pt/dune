@@ -12,6 +12,7 @@ extends PanelContainer
 #   panel.show_player(snapshot_player_dict, skin_or_null)
 
 const CardArt := preload("res://scripts/ui/card_art.gd")
+const NameLinks := preload("res://scripts/ui/name_links.gd")
 const GameData := preload("res://scripts/game/game_data.gd")
 
 const SAND := Color("#d9a75b")
@@ -29,7 +30,7 @@ var _icon: TextureRect
 var _name: Label
 var _spice: Label
 var _forces: Label
-var _extra: Label
+var _extra: RichTextLabel
 var _hand_title: Label
 var _hand: HBoxContainer
 var _leaders: GridContainer
@@ -104,17 +105,15 @@ func show_player(player: Dictionary, skin = null) -> void:
 	var pred: Dictionary = player.get("prediction", {})
 	if bool(pred.get("set", false)):
 		extras.append("You predicted %s wins on turn %d" % [str(pred.get("faction", "?")), int(pred.get("turn", 0))])
-	_extra.text = "\n".join(extras)
+	_extra.text = NameLinks.link(NameLinks.escape("\n".join(extras)))
 	_extra.visible = not extras.is_empty()
 	visible = true
 
 func _traitor_tile(leader: String, discarded: bool) -> Control:
 	var owner := GameData.leader_faction(leader)
-	var tile := CardArt.leader_tile(leader, GameData.leader_power(leader), _skin, TRAITOR_SIZE)
-	tile.tooltip_text = "%s (%s, power %d)\n%s" % [leader, owner if not owner.is_empty() else "?",
-		GameData.leader_power(leader),
+	var tile := CardArt.leader_tile(leader, GameData.leader_power(leader), _skin, TRAITOR_SIZE, false,
 		"Not a traitor: you discarded this card." if discarded
-		else ("Your own leader: no effect." if owner == faction_name else "Secretly works for you.")]
+		else ("Your own leader: no effect as a traitor." if owner == faction_name else "Your traitor: secretly works for you."))
 	if discarded:
 		tile.modulate = Color(1, 1, 1, 0.45)
 	return tile
@@ -163,8 +162,12 @@ func _build() -> void:
 	who.add_child(_spice)
 	_forces = _muted("")
 	who.add_child(_forces)
-	_extra = _muted("")
-	_extra.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_extra = RichTextLabel.new()
+	_extra.bbcode_enabled = true
+	_extra.fit_content = true
+	_extra.add_theme_font_size_override("normal_font_size", 15)
+	_extra.add_theme_color_override("default_color", MUTED)
+	NameLinks.watch(_extra)
 	who.add_child(_extra)
 
 	# Hand: scrolls sideways (Harkonnen can hold 8).
@@ -214,7 +217,7 @@ func _card_tile(card_name: String) -> Control:
 
 func _leader_chip(l: Dictionary, dead: bool) -> Control:
 	return CardArt.leader_tile(str(l.get("name", "?")), int(l.get("power", 0)), _skin, LEADER_SIZE, dead,
-		" (has fought this turn)" if bool(l.get("has_battled", false)) else "")
+		"Has fought this turn" if bool(l.get("has_battled", false)) else "")
 
 func _muted(text: String) -> Label:
 	var l := Label.new()

@@ -71,8 +71,6 @@ func _choice(leader: String) -> Button:
 	b.custom_minimum_size = Vector2(TILE.x + 24, TILE.y + 112)
 	b.set_meta("option", leader)
 	b.set_meta("own", own)
-	b.tooltip_text = "%s, %s leader, power %d%s" % [leader, owner, power,
-		"\nYour own leader: keeping it has no effect." if own else ""]
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	box.offset_left = 12
@@ -82,7 +80,9 @@ func _choice(leader: String) -> Button:
 	box.add_theme_constant_override("separation", 4)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(box)
-	var tile := CardArt.leader_tile(leader, power, _skin, TILE)
+	var tile := CardArt.leader_tile(leader, power, _skin, TILE, false,
+		"Your own leader: keeping it has no effect." if own else "")
+	CardArt.copy_subject(tile, b)
 	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(tile)

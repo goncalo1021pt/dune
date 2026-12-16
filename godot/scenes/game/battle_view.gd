@@ -607,7 +607,7 @@ func _choice_row() -> HBoxContainer:
 func _tile_button(tile: Control, caption: String) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(tile.custom_minimum_size.x + 16, tile.custom_minimum_size.y + 44)
-	b.tooltip_text = tile.tooltip_text
+	CardArt.copy_subject(tile, b)
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	box.offset_left = 8
