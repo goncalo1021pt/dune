@@ -122,7 +122,7 @@ A card is in the deck, in a hand or in the discard pile, never in two places. Ev
 
 ### Karama
 
-`ReactionEngine` holds every use: the block (`dispatchKaramaBlock`), the advanced powers (`dispatchAnytimeSafe`, `dispatchBeforeShipment`), and `holdsKarama` / `playKarama` for the card text's other two. In Bidding a holder may bid past their means and take the card without paying (`BiddingPhase::takesWithKarama`, `bidding.karama`); in Shipment the `KARAMA` step (`ship.karama`) gives the Guild's price, paid to the bank, and the card is spent only when the forces land. AI seats never play a Karama. `tests/karama_uses_test.cpp`.
+`ReactionEngine` holds every use: the block (`dispatchKaramaBlock`), the advanced powers (`dispatchAnytimeSafe`, `dispatchBeforeShipment`), and `holdsKarama` / `playKarama` for the card text's other two. In Bidding a holder may bid past their means and take the card without paying (`BiddingPhase::takesWithKarama`, `bidding.karama`); in Shipment the `KARAMA` step (`ship.karama`) gives the Guild's price, paid to the bank, and the card is spent only when the forces land. `tests/karama_uses_test.cpp`.
 
 ### Truthtrance
 
@@ -135,6 +135,8 @@ A card is in the deck, in a hand or in the discard pile, never in two places. Ev
 ### AI (#71)
 
 The AI branches (no `adapterFor` seat) play to win. `AiStrategy` (`srcs/phases/ai_strategy.cpp`) is the one model of the board they share: `winChance` / `holdChance` (forces, elites, leaders, spice, its own cards; leaders already needed in other battles don't count twice), `strongholdValue` in spice (most when it wins the game or stops a win), `spiceWorth` / `forceWorth` (falling towards turn 10), `stormRisk`, and `bestPlan` for the battle dial and spice. It only uses what a player at the table could see, never an opponent's cards or spice. `ship_and_move_ai.cpp` scores every possible shipment and move by the change in what the AI holds, minus its cost, and does the best one above zero. The Bene Gesserit step aside (flip to advisors) when they would likely lose. Bidding values a card by hand room (Atreides by what they foresee); the Voice forbids the weapon type they can't defend against. All randomness uses `ctx.rng`. `tests/ai_outcomes_test.cpp` plays 100 seeds of each preset and fails if too few are won by strongholds, too many end in the Guild's default win (20%) or on turn 1 (15%); it prints the breakdown. 600 games take under a second with optimisation on, so when tuning, compare versions over thousands of games with both playing in the same game (3 seats each), not by outcomes alone: a weaker AI also ends games sooner.
+
+**AI cards:** `AiCards` (`srcs/phases/ai_cards.cpp`) decides when an AI seat plays Weather Control, Tleilaxu Ghola and every use of a Karama; `ReactionEngine` asks it where it would ask a human. Truthtrance is the one card an AI never plays. Like `AiStrategy`, it uses only what that seat could know (only the Fremen may look at the drawn storm move). `tests/ai_cards_test.cpp`.
 
 ### Faction abilities
 

@@ -371,15 +371,20 @@ TEST_CASE("allies pay toward each other's cards and shipments, and nobody goes b
 	CHECK(allyPayments > 0);
 }
 
-TEST_CASE("the Guild's ally ships at half price; everyone else pays full price") {
+TEST_CASE("the Guild's ally ships at half price, as does a Karama; everyone else pays full price") {
 	const std::set<std::string> cities = {"Arrakeen", "Carthag", "Sietch Tabr", "Habbanya Sietch", "Tuek's Sietch"};
 	int halfPrice = 0;
 	for (unsigned int seed = 1; seed <= 40; ++seed) {
 		CAPTURE(seed);
 		Game g(6, seed, false);
 		Alliances al;
+		std::string karama;   // who just played one for their shipment
 		for (const json& e : runEvents(g)) {
 			al.see(e);
+			if (e["type"] == "TREACHERY_CARD_PLAYED" &&
+				e.value("message", "").find("this shipment costs the Guild's price") != std::string::npos) {
+				karama = e["player_faction"];
+			}
 			if (e["type"] != "UNITS_SHIPPED") continue;
 			const std::string who = e["player_faction"];
 			const std::string msg = e.value("message", "");
@@ -393,6 +398,9 @@ TEST_CASE("the Guild's ally ships at half price; everyone else pays full price")
 			if (al.of("Spacing Guild") == who) {
 				++halfPrice;
 				CHECK(cost == (base + 1) / 2);
+			} else if (karama == who) {
+				CHECK(cost == (base + 1) / 2);
+				karama.clear();
 			} else {
 				CHECK(cost == base);
 			}

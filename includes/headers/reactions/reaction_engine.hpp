@@ -95,8 +95,8 @@ public:
 	// Open a BeforeFactionAdvantage window and offer each opponent (other
 	// than ownerIdx) the chance to play a Karama (or, for BG, a worthless
 	// card as Karama) to cancel the advantage. Returns true if any opponent
-	// blocked the advantage. AI default (no adapter) declines and returns
-	// false. The first accepting opponent in turn order resolves the window.
+	// blocked the advantage. Otherwise returns false; AI seats decide by
+	// AiCards::blocks. The first accepting opponent in turn order resolves the window.
 	bool dispatchKaramaBlock(PhaseContext& ctx, int ownerIdx,
 		const std::string& advantageLabel);
 
@@ -108,7 +108,7 @@ public:
 	// Open a BeforeShipment window and offer the Spacing Guild — and only
 	// Guild — the chance to play a real Karama to cancel an off-planet
 	// shipment (advanced Karama power). Returns true if Guild cancelled
-	// the shipment. AI default declines. shipperIdx is the player about
+	// the shipment. An AI Guild decides by AiCards::stopsShipment. shipperIdx is the player about
 	// to ship; the Guild player cannot Karama-stop their own shipment.
 	bool dispatchBeforeShipment(PhaseContext& ctx, int shipperIdx);
 
@@ -193,6 +193,9 @@ private:
 	// Powers a Karama stopped for a whole phase (karamaWholePhase).
 	struct PhaseBlock { int turn; int phase; int owner; std::string label; };
 	std::vector<PhaseBlock> phaseBlocks_;
+	// The fighters of the latest battle.
+	int battleAttacker_ = -1;
+	int battleDefender_ = -1;
 
 	// Announces a treachery card play (TREACHERY_CARD_PLAYED): "<faction>
 	// plays <card>: <effect>". details: card, window.
