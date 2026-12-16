@@ -1,12 +1,15 @@
 extends Control
 
-# What the Inspector autoload shows (#98): a card or leader large in the
-# middle of the screen, and the small hover preview. Input is handled by the
+# What the Inspector autoload shows (#98): a card, leader or
+# faction large in the middle of the screen, and the small hover preview. Input is handled by the
 # autoload (scripts/autoload/inspector.gd); apart from the open panel, this
 # lets the mouse through so what is underneath can still be hovered.
 
 const CardArt := preload("res://scripts/ui/card_art.gd")
 const GameData := preload("res://scripts/game/game_data.gd")
+
+const FactionInfo := preload("res://scripts/game/faction_info.gd")
+const FactionSheet := preload("res://scripts/ui/faction_sheet.gd")
 
 const SAND := Color("#d9a75b")
 const MUTED := Color("#8f8778")
@@ -25,6 +28,7 @@ const LEADER_RULES := "In battle, the leader's power is added to the forces you 
 ## What is open: {kind, name, note}, or {}.
 var target: Dictionary = {}
 
+var _info: Dictionary = {}
 var _dim: ColorRect
 var _panel: PanelContainer
 var _preview: PanelContainer
@@ -33,7 +37,7 @@ var _preview_frames := 0
 var _mouse := Vector2.ZERO
 var _route: Dictionary = {}
 
-# Layout checks: {open: target} and/or {preview: target, at: position}.
+# Layout checks: {open: target, info: ...} and/or {preview: target, at: position}.
 func on_route(params: Dictionary) -> void:
 	_route = params
 
@@ -56,13 +60,21 @@ func _ready() -> void:
 	close()
 	hide_preview()
 	if _route.has("open"):
-		open(_route.open, null)
+		open(_route.open, null, _route.get("info", {}))
 	if _route.has("preview"):
 		preview(_route.preview, null, _route.at)
 
-func open(t: Dictionary, skin) -> void:
+## `info`: what a faction sheet needs, {rules, state}.
+func open(t: Dictionary, skin, info := {}) -> void:
+	if t == target and info == _info:
+		return
 	target = t
-	_fill(_panel, t, skin, true)
+	_info = info
+	_clear(_panel)
+	if str(t.kind) == "faction":
+		_panel.add_child(FactionSheet.build(str(t.name), skin, info))
+	else:
+		_fill(_panel, t, skin, true)
 	_dim.visible = true
 	_panel.visible = true
 
@@ -85,7 +97,11 @@ func preview(t: Dictionary, skin, mouse: Vector2) -> void:
 		return
 	_previewing = key
 	_preview_frames = 0
-	_fill(_preview, t, skin, false)
+	_clear(_preview)
+	if str(t.kind) == "faction":
+		_fill_faction_preview(t, skin)
+	else:
+		_fill(_preview, t, skin, false)
 	_preview.visible = true
 	_preview.modulate.a = 0.0
 
@@ -126,10 +142,32 @@ static func place(mouse: Vector2, box: Vector2, screen: Vector2) -> Vector2:
 
 # --- Content ---
 
-func _fill(panel: PanelContainer, t: Dictionary, skin, large: bool) -> void:
+func _clear(panel: PanelContainer) -> void:
 	for c in panel.get_children():
 		panel.remove_child(c)
 		c.queue_free()
+
+func _fill_faction_preview(t: Dictionary, skin) -> void:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 12)
+	_preview.add_child(row)
+	var pic := FactionSheet.icon(str(t.name), skin, 56)
+	pic.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(pic)
+	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.custom_minimum_size.x = 300
+	col.add_theme_constant_override("separation", 4)
+	row.add_child(col)
+	col.add_child(_label(str(t.name), 20, SAND))
+	var note := str(t.get("note", ""))
+	if not note.is_empty():
+		col.add_child(_label(note, 14, SAND))
+	col.add_child(_label(str(FactionInfo.data(str(t.name)).get("tagline", "")), 14, TEXT))
+	col.add_child(_label("Right-click to read their sheet" if t.get("in_button", false) else "Click to read their sheet", 12, MUTED))
+
+func _fill(panel: PanelContainer, t: Dictionary, skin, large: bool) -> void:
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 28 if large else 12)
@@ -177,6 +215,10 @@ func _fill(panel: PanelContainer, t: Dictionary, skin, large: bool) -> void:
 func _faction_line(faction: String, power: int, skin, large: bool) -> Control:
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if large:   # opens the faction's sheet
+		row.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		row.set_meta("faction", faction)
 	row.add_theme_constant_override("separation", 8)
 	var tex: Texture2D = skin.faction_icon_texture(faction) if skin != null else null
 	if tex != null:

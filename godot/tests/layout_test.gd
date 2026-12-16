@@ -21,6 +21,7 @@ const SCREENS := {
 	"how_to_play": "res://scenes/menus/how_to_play.tscn",
 	"inspector_card": "res://scenes/overlays/inspector.tscn",   # the longest card text, large
 	"inspector_leader": "res://scenes/overlays/inspector.tscn",
+	"inspector_faction": "res://scenes/overlays/inspector.tscn",   # the longest sheet, mid-game
 	"credits": "res://scenes/menus/credits.tscn",
 }
 
@@ -34,6 +35,15 @@ const PARAMS := {
 	# The preview with the mouse in the far corner of the smallest screen.
 	"inspector_leader": {"open": {"kind": "leader", "name": "Captain Iakin Nefud", "note": "Dead: in the Tleilaxu Tanks\nHas fought this turn"},
 		"preview": {"kind": "card", "name": "Karama", "note": "A note"}, "at": Vector2(1530, 860)},
+	"inspector_faction": {"open": {"kind": "faction", "name": "Fremen"}, "info": {
+		"rules": {"advanced_combat": true, "fremen_fedaykin": true, "fremen_storm_deck": true, "fremen_storm_losses": true,
+			"fremen_extra_worms": true, "fremen_move_into_storm": true, "advanced_karama": true},
+		"state": {"spice": "?", "hand": "?", "ally": "Spacing Guild", "reserve": "7 forces (1 Fedaykin)", "tanks": "3 forces", "captives": 0,
+			"board": ["Sietch Tabr: 4 forces (2 Fedaykin)", "False Wall South: 3 forces", "Habbanya Ridge Flat: 3 forces"],
+			"leaders": [{"name": "Stilgar", "power": 7, "dead": false, "note": ""}, {"name": "Chani", "power": 6, "dead": true, "note": ""},
+				{"name": "Otheym", "power": 5, "dead": false, "note": ""}, {"name": "Shadout Mapes", "power": 3, "dead": false, "note": ""},
+				{"name": "Jamis", "power": 2, "dead": false, "note": ""}],
+			"leaders_note": "1 captured by the Harkonnen (only they and the Fremen know which)"}}},
 	"results": {
 		"winner": "Bene Gesserit",
 		"message": "Bene Gesserit reveals prediction (Spacing Guild on turn 7) and wins alone!",

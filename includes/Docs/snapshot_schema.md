@@ -64,7 +64,8 @@ to clients.
       "traitors_discarded": [<string>, ...], // drawn at setup, not kept: no one's traitor (secret, like the hand)
       "ally":             <string>,          // the allied faction's name, "" if none (#73; alliances are public)
       "leaders_alive":    [{ "name": <string>, "power": <int>, "has_battled": <bool> }, ...],
-      "leaders_dead":     [{ "name": <string>, "power": <int>, "has_battled": <bool> }, ...],
+      "leaders_dead":     [{ "name": <string>, "power": <int>, "has_battled": <bool>,
+                             "face_down": <bool> }, ...],  // face_down: killed in secret by the Harkonnen who captured it; only its owner and the Harkonnen may see which
 
       // OPTIONAL — only present for the faction that owns this state.
       "captured_leaders": [{ "name": <string>, "power": <int>, ... }, ...], // Harkonnen only

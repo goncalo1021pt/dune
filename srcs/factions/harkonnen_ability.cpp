@@ -128,7 +128,7 @@ void HarkonnenAbility::onBattleWon(PhaseContext& ctx, int opponentIndex, const s
 			". Kill them for 2 spice? Otherwise they may fight for you once.",
 		captured.power <= 2, {{"leader", captured.name}, {"from", from}});
 	if (!kill) return;
-	killCapturedLeader(ctx, captured.name);
+	killCapturedLeader(ctx, captured.name, /*inSecret=*/true);
 	ctx.players[harkonnenIndex]->addSpice(2);
 	ctx.announceSecret(EventType::BATTLE_RESOLVED, "Harkonnen kill the captured leader for 2 spice",
 		"Harkonnen kill the captured " + captured.name + " for 2 spice", knownBy, "Harkonnen");
@@ -161,10 +161,11 @@ Leader freed(Leader l) {
 }
 } // namespace
 
-bool HarkonnenAbility::killCapturedLeader(PhaseContext& ctx, const std::string& name) {
+bool HarkonnenAbility::killCapturedLeader(PhaseContext& ctx, const std::string& name, bool inSecret) {
 	for (size_t i = 0; i < capturedLeaders.size(); ++i) {
 		if (capturedLeaders[i].name != name) continue;
-		const Leader l = capturedLeaders[i];
+		Leader l = capturedLeaders[i];
+		l.faceDown = inSecret;
 		capturedLeaders.erase(capturedLeaders.begin() + static_cast<std::ptrdiff_t>(i));
 		ctx.players[l.capturedFrom]->addDeadLeader(freed(l));
 		return true;

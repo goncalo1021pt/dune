@@ -26,6 +26,8 @@ const DuneSkin := preload("res://scripts/dune_skin.gd")
 const BoardHighlights := preload("res://scripts/board_highlights.gd")
 
 const DEFAULT_CONFIG := {"seed": 42, "players": 6, "factions": [], "mode": "play", "faction": 0, "preview": false, "rules": {}}
+const CardArt := preload("res://scripts/ui/card_art.gd")
+const FactionInfo := preload("res://scripts/game/faction_info.gd")
 const NameLinks := preload("res://scripts/ui/name_links.gd")
 const GameRules := preload("res://scripts/game/game_rules.gd")
 const FACTIONS := ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"]
@@ -96,6 +98,7 @@ func _ready() -> void:
 	_results_button.pressed.connect(show_results)
 	_game_over.visible = false
 	battle_view.you = your_faction()
+	Inspector.faction_source = faction_info
 	_apply_skin()
 	Settings.setting_changed.connect(func(section, key, _v):
 		if section == "ui" and key == "skin":
@@ -134,6 +137,8 @@ func on_back_requested() -> bool:
 	return true
 
 func _exit_tree() -> void:
+	if Inspector.faction_source.get_object() == self:
+		Inspector.faction_source = Callable()
 	_stop_requested = true
 	if get_tree() != null and get_tree().paused:
 		get_tree().paused = false
@@ -593,6 +598,18 @@ func _refresh_snapshot() -> void:
 	_detail_label.text = detail
 	_refresh_faction_panel()
 
+## What a faction's sheet shows (#98): the rules in play and the faction's
+## public state, with the same hidden numbers as the side table.
+func faction_info(faction: String) -> Dictionary:
+	var out := {"rules": _snapshot.get("feature_settings", GameRules.complete(config.get("rules", {}))), "state": {}}
+	var players: Array = _snapshot.get("players", [])
+	for i in players.size():
+		if str(players[i].get("faction_name", "")) == faction:
+			var shown := table_counts(players[i], i, table_seat(), str(_snapshot.get("game", {}).get("phase", "")),
+				bool(Settings.get_value("ui", "show_opponent_counts")))
+			out.state = FactionInfo.public_state(_snapshot, faction, table_seat(), shown[0], shown[1])
+	return out
+
 ## Whose secrets the faction panel shows (#54): yours in Play mode, the
 ## faction currently deciding in hot-seat, nobody when watching the AI.
 ## Returns a player index, or -1 to hide the panel.
@@ -605,6 +622,7 @@ func panel_seat() -> int:
 	return -1
 
 func _refresh_faction_panel() -> void:
+	Inspector.refresh()
 	_fill_spice(_snapshot.get("players", []))   # whose numbers show can change with the seat
 	var seat := panel_seat()
 	var players: Array = _snapshot.get("players", [])
@@ -653,8 +671,7 @@ func _fill_spice(players: Array) -> void:
 		var row := [cells[i * COLS], cells[i * COLS + 1], cells[i * COLS + 2]]
 		var ally := str(players[i].get("ally", ""))
 		row[0].text = name + ("  (you)" if name == you else "") + ("  + " + ally if not ally.is_empty() else "")
-		row[0].tooltip_text = ("Allied with " + ally) if not ally.is_empty() else ""
-		row[0].mouse_filter = Control.MOUSE_FILTER_PASS
+		CardArt.mark_faction(row[0], name, ("Allied with " + ally) if not ally.is_empty() else "")
 		var shown := table_counts(players[i], i, table_seat(), str(_snapshot.get("game", {}).get("phase", "")),
 			bool(Settings.get_value("ui", "show_opponent_counts")))
 		row[1].text = shown[0]

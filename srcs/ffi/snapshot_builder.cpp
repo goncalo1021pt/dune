@@ -56,7 +56,11 @@ json buildPlayerJson(const Player& p, bool kwisatzHaderachRule) {
 	json leadersAlive = json::array();
 	for (const Leader& l : p.getAliveLeaders()) leadersAlive.push_back(buildLeaderJson(l));
 	json leadersDead = json::array();
-	for (const Leader& l : p.getDeadLeaders())  leadersDead.push_back(buildLeaderJson(l));
+	for (const Leader& l : p.getDeadLeaders()) {
+		json dead = buildLeaderJson(l);
+		dead["face_down"] = l.faceDown;
+		leadersDead.push_back(dead);
+	}
 
 	json out = {
 		{"faction_index",     p.getFactionIndex()},

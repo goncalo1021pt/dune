@@ -49,6 +49,7 @@ func show_player(player: Dictionary, skin = null) -> void:
 	_skin = skin
 	faction_name = str(player.get("faction_name", ""))
 	_name.text = faction_name
+	CardArt.mark_faction(_name.get_parent(), faction_name)   # its sheet (#98)
 	var icon: Texture2D = skin.faction_icon_texture(faction_name) if skin != null else null
 	_icon.texture = icon
 	_icon.visible = icon != null

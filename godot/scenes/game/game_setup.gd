@@ -31,6 +31,7 @@ const MODES := [
 ## Engine faction order (includes/headers/settings.hpp FACTION_NAMES).
 const FACTIONS := ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"]
 const MAX_SEED := 999999
+const CardArt := preload("res://scripts/ui/card_art.gd")
 const GameRules := preload("res://scripts/game/game_rules.gd")
 
 @onready var _factions_grid: GridContainer = $Panel/Box/Columns/Rows/Factions
@@ -59,6 +60,7 @@ func _ready() -> void:
 		t.button_pressed = chosen.has(f) or chosen.size() < MIN_FACTIONS
 		t.toggled.connect(func(_on): _on_factions_changed(f))
 		_factions_grid.add_child(t)
+		CardArt.mark_faction(t, f)   # right-click reads its sheet (#98)
 		_faction_toggles[f] = t
 	_faction.item_selected.connect(func(_i):
 		Settings.set_value("game", "your_faction", _faction.get_item_text(_faction.selected)))
@@ -84,7 +86,16 @@ func _ready() -> void:
 			saved if saved in GameRules.PRESETS else "basic", false)
 	_refresh_factions(Settings.get_value("game", "your_faction"))
 	_refresh()
+	Inspector.faction_source = faction_info
 	_start.grab_focus.call_deferred()
+
+func _exit_tree() -> void:
+	if Inspector.faction_source.get_object() == self:
+		Inspector.faction_source = Callable()
+
+## For the faction sheets: the rules picked so far (nobody is playing yet).
+func faction_info(_faction_name: String) -> Dictionary:
+	return {"rules": rules}
 
 ## The config Start would use right now.
 func get_config() -> Dictionary:

@@ -48,8 +48,8 @@ At the top: the turn, the phase and where the storm is.
 [color=%s]Decisions[/color] appear below: answer yes/no, pick a number, or choose an option ([i]Skip[/i] where that's allowed). When the question is about a place (where to ship, where to move, which sector), the answers light up on the board: click one, or pick it from the list. Against the AI you only answer for your own faction; the AI factions play in between, and the log shows what they did. In hot-seat, the panel says which faction is deciding.
 Then each faction's spice, and the log of everything that happened.
 
-[font_size=24]Reading cards and leaders[/font_size]
-Hover over any card or leader, or its coloured name in the log, to preview it; click to see it large with its rules. Where a click would choose it, as in battle, right-click instead. The game isn't paused, and nothing is answered while you read.
+[font_size=24]Reading cards, leaders and factions[/font_size]
+Hover over any card, leader or faction, or its coloured name in the log, to preview it; click to see it large with its rules. A faction's sheet shows its abilities under the rules you are playing, and what everyone can see of it now. Where a click would choose it, as in battle or Game Setup, right-click instead. The game isn't paused, and nothing is answered while you read.
 
 [font_size=24]Battles[/font_size]
 When you fight, the [b]battle screen[/b] covers the board: you on the left, your opponent on the right. Pick your leader, a weapon and a defense from your hand, then dial your strength on the battle wheel (click or drag around it, or use the mouse wheel). Your opponent's plan stays hidden until both are revealed; then the result shows, and [b]Continue[/b] returns to the board.

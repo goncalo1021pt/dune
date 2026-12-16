@@ -241,6 +241,7 @@ func _fill_side(box: VBoxContainer, faction: String, own: bool) -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
 	box.add_child(head)
+	CardArt.mark_faction(head, faction)   # its sheet (#98)
 	var icon_tex: Texture2D = _skin.faction_icon_texture(faction) if _skin != null else null
 	if icon_tex != null:
 		var icon := TextureRect.new()

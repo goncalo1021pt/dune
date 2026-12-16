@@ -33,8 +33,9 @@ public:
 	void addCapturedLeader(const Leader& leader);
 	// Marks a captured leader as fighting here for the Harkonnen.
 	void fieldCapturedLeader(const std::string& name, const std::string& territory);
-	// A captured leader dies: into its owner's Tanks. False if not captured.
-	bool killCapturedLeader(PhaseContext& ctx, const std::string& name);
+	// A captured leader dies: into its owner's Tanks, face down if the
+	// Harkonnen killed it in secret. False if not captured.
+	bool killCapturedLeader(PhaseContext& ctx, const std::string& name, bool inSecret = false);
 	// After a battle: sends home the leaders that must go.
 	void returnCapturedLeaders(PhaseContext& ctx);
 	// Start of a turn: they may fight anywhere again.
