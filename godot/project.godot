@@ -19,6 +19,7 @@ config/icon="res://icon.svg"
 
 Settings="*res://scripts/autoload/settings.gd"
 Router="*res://scripts/autoload/router.gd"
+Inspector="*res://scripts/autoload/inspector.gd"
 
 [display]
 

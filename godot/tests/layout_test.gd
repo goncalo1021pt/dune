@@ -19,6 +19,8 @@ const SCREENS := {
 	"game_bidding": "res://scenes/game/game.tscn",  # with the bidding screen open
 	"results": "res://scenes/game/results.tscn",
 	"how_to_play": "res://scenes/menus/how_to_play.tscn",
+	"inspector_card": "res://scenes/overlays/inspector.tscn",   # the longest card text, large
+	"inspector_leader": "res://scenes/overlays/inspector.tscn",
 	"credits": "res://scenes/menus/credits.tscn",
 }
 
@@ -28,6 +30,10 @@ const PARAMS := {
 	"game_battle": {"preview": true, "preview_battle": true},
 	"game_traitor": {"preview": true, "preview_traitor": true},
 	"game_bidding": {"preview": true, "preview_bidding": true},
+	"inspector_card": {"open": {"kind": "card", "name": "Karama", "note": "You foresee this card (Atreides prescience)."}},
+	# The preview with the mouse in the far corner of the smallest screen.
+	"inspector_leader": {"open": {"kind": "leader", "name": "Captain Iakin Nefud", "note": "Dead: in the Tleilaxu Tanks\nHas fought this turn"},
+		"preview": {"kind": "card", "name": "Karama", "note": "A note"}, "at": Vector2(1530, 860)},
 	"results": {
 		"winner": "Bene Gesserit",
 		"message": "Bene Gesserit reveals prediction (Spacing Guild on turn 7) and wins alone!",

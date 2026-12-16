@@ -26,6 +26,7 @@ const DuneSkin := preload("res://scripts/dune_skin.gd")
 const BoardHighlights := preload("res://scripts/board_highlights.gd")
 
 const DEFAULT_CONFIG := {"seed": 42, "players": 6, "factions": [], "mode": "play", "faction": 0, "preview": false, "rules": {}}
+const NameLinks := preload("res://scripts/ui/name_links.gd")
 const GameRules := preload("res://scripts/game/game_rules.gd")
 const FACTIONS := ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"]
 const LOG_LINES := 2000   # a whole 10-turn game, so you can scroll back to the start
@@ -85,9 +86,12 @@ func _ready() -> void:
 	highlights.name = "Highlights"
 	highlights.map = map_view
 	map_view.add_child(highlights)
-	# A click on a log line lights up its territory.
-	_log.meta_underlined = false
-	_log.meta_clicked.connect(func(meta): highlights.flash(str(meta).uri_decode()))
+	# In the log, a click on a card or leader name opens it (#98); anywhere
+	# else on a line about a territory, the territory lights up.
+	NameLinks.watch(_log)
+	_log.meta_clicked.connect(func(meta):
+		if NameLinks.target_of(meta).is_empty():
+			highlights.flash(str(meta).uri_decode()))
 	pause.quit_requested.connect(quit_to_menu)
 	_results_button.pressed.connect(show_results)
 	_game_over.visible = false
@@ -333,8 +337,10 @@ func _let_highlights_play() -> void:
 	_waiting_for_board = false
 
 func _input(event: InputEvent) -> void:
-	if not _waiting_for_board:
+	if not _waiting_for_board or Inspector.is_open():
 		return
+	if event is InputEventMouseButton and Inspector.wants_click():
+		return   # reading a card, not skipping
 	var pressed: bool = (event is InputEventMouseButton and event.pressed) or \
 		(event is InputEventKey and event.pressed and not event.echo)
 	if not pressed:
@@ -505,9 +511,10 @@ func _drain_events() -> void:
 			# shows what each event you can see did (#72).
 			if str(config.mode) != "watch":
 				highlights.show_event(ev)
-			_log_lines.append(_link_territory(line, str(ev.get("territory", ""))))
+			_log_lines.append(_link_territory(NameLinks.link(line), str(ev.get("territory", ""))))
 	while _log_lines.size() > LOG_LINES:
 		_log_lines.pop_front()
+	Inspector.hover_link(_log, {})   # the text under the mouse changes
 	_log.text = "\n".join(_log_lines)
 
 ## A log line that names a territory becomes a link: clicking it lights the
@@ -672,6 +679,7 @@ func _apply_skin() -> void:
 		if not path.is_empty():
 			skin = DuneSkin.load_from_file(path)
 	map_view.set_skin(skin)
+	Inspector.skin = skin
 	battle_view.set_skin(skin)
 	traitor_pick.set_skin(skin)
 	bidding_view.set_skin(skin)

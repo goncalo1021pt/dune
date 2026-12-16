@@ -77,7 +77,7 @@ func show_decision(req: Dictionary) -> void:
 	_card_slot.add_child(CardArt.card_tile(seen, _skin, CARD) if not seen.is_empty()
 		else CardArt.blank_tile("?", CARD, true))
 	if not seen.is_empty():
-		_card_slot.get_child(0).tooltip_text = "You foresee this card (Atreides prescience).\n\n" + _card_slot.get_child(0).tooltip_text
+		_card_slot.get_child(0).set_meta("note", "You foresee this card (Atreides prescience).")
 
 	var high := str(c.get("high_bidder", ""))
 	_bid_big.text = str(current) if not high.is_empty() else "—"
