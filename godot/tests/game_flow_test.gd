@@ -170,7 +170,7 @@ func _test() -> Variant:
 	# Board highlights (#72): what happened is shown on the board, and log
 	# lines about a place link to it.
 	_check(game.highlights.shown_count > 0, "the board highlighted what happened (%d)" % game.highlights.shown_count)
-	_check(game._log.text.contains("[url="), "log lines about a territory are links")
+	_check("".join(game._log_lines).contains("[url="), "log lines about a territory are links")
 	_check(log_text.contains("— Turn 2 —"), "turns are marked in the log")
 	_check(not log_text.contains("Fremen Fremen"), "faction names aren't doubled")
 	var Game := load("res://scenes/game/game.gd")

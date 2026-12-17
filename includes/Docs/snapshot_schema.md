@@ -161,6 +161,7 @@ picks, the Bene Gesserit prediction, Fremen and Atreides prescience.
 |---|---|
 | `FORCES_PLACED` | setup: a faction's starting forces in a territory |
 | `TURN_STARTED` | a new turn (message `"Turn <n>"`) |
+| `PHASE_STARTED` | a phase begins, even one where nothing happens; the message is its title, "Spice Blow" (#152) |
 | `BIDDING_STARTED` / `BIDDING_ENDED` | a card goes up for auction / bidding is over |
 | `BID_PLACED` | a bid; `details.bid` |
 | `PLAYER_PASSED` | passes a bid, or neither ships nor moves |
@@ -197,7 +198,7 @@ later PRs as hidden-information sites are converted.
 
 ## Versioning
 
-Additive since v1: `players[].human` (API "1.1", #53); `players[].traitors_discarded`; event `details`,
+Additive since v1: paced sessions, `DUNE_BEAT` and `PHASE_STARTED` (API "1.3", #152); `players[].human` (API "1.1", #53); `players[].traitors_discarded`; event `details`,
 the `BATTLE_PLANS_REVEALED` event and the decision `topic` (#56); the game
 log events (#85).
 

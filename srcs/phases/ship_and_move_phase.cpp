@@ -773,6 +773,26 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 	player->deployEliteUnits(eliteUnits);
 	view.map.addUnitsToTerritory(territoryName, player->getFactionIndex(),
 	                              normalUnits, eliteUnits, effectiveSector, asAdvisor);
+	// Announced before anyone reacts to it: the board shows it now (#152).
+	if (ctx.logger) {
+		ctx.logger->logDebug("Shipment: " + std::to_string(totalUnits) +
+			" units → " + territoryName +
+			" (sector " + std::to_string(effectiveSector) + ")" +
+			(std::string(" [") + (asAdvisor ? "advisor" : "fighter") + "]") +
+			" for " + std::to_string(cost) + " spice");
+
+		Event e(EventType::UNITS_SHIPPED,
+			player->getFactionName() + " ships " +
+				(asAdvisor ? countOf(totalUnits, "advisor", "advisors") : countOf(totalUnits, "force", "forces")) +
+				" to " + territoryName +
+				(cost > 0 ? " for " + std::to_string(cost) + " spice" : ""),
+			ctx.turnNumber, "SHIP_AND_MOVE");
+		e.playerFaction = player->getFactionName();
+		e.territory     = territoryName;
+		e.unitCount     = totalUnits;
+		e.spiceValue    = cost;
+		ctx.logger->logEvent(e);
+	}
 
 	// Intrusion first: fighters that become advisors may be joined by the free
 	// advisor below; fighters that stay may not.
@@ -811,25 +831,6 @@ bool ShipAndMovePhase::deployUnits(PhaseContext& ctx, Player* player,
 		}
 	}
 	
-	if (ctx.logger) {
-		ctx.logger->logDebug("Shipment: " + std::to_string(totalUnits) +
-			" units → " + territoryName +
-			" (sector " + std::to_string(effectiveSector) + ")" +
-			(std::string(" [") + (asAdvisor ? "advisor" : "fighter") + "]") +
-			" for " + std::to_string(cost) + " spice");
-
-		Event e(EventType::UNITS_SHIPPED,
-			player->getFactionName() + " ships " +
-				(asAdvisor ? countOf(totalUnits, "advisor", "advisors") : countOf(totalUnits, "force", "forces")) +
-				" to " + territoryName +
-				(cost > 0 ? " for " + std::to_string(cost) + " spice" : ""),
-			ctx.turnNumber, "SHIP_AND_MOVE");
-		e.playerFaction = player->getFactionName();
-		e.territory     = territoryName;
-		e.unitCount     = totalUnits;
-		e.spiceValue    = cost;
-		ctx.logger->logEvent(e);
-	}
 	applyStormEntryLosses(ctx, player->getFactionIndex(), territoryName, effectiveSector, normalUnits, eliteUnits);
 	
 	return true;
@@ -1145,6 +1146,22 @@ bool ShipAndMovePhase::moveUnits(PhaseContext& ctx, int factionIndex,
 		arriveAsAdvisors = view.map.arriveAsAdvisors(toTerritory, factionIndex, stay);
 	}
 	view.map.addUnitsToTerritory(toTerritory, factionIndex, normalUnits, eliteUnits, toSector, arriveAsAdvisors);
+	// Announced before anyone reacts to it: the board shows it now (#152).
+	if (ctx.logger) {
+		ctx.logger->logDebug("Moved " + std::to_string(totalUnits) +
+			" units: " + fromTerritory + "(s" + std::to_string(fromSector) + ")" +
+			" → " + toTerritory + "(s" + std::to_string(toSector) + ")");
+		
+		Event e(EventType::UNITS_MOVED,
+			view.players[factionIndex]->getFactionName() + " moves " + countOf(totalUnits, "force", "forces") +
+			" from " + fromTerritory + " to " + toTerritory,
+			ctx.turnNumber, "SHIP_AND_MOVE");
+		e.playerFaction = view.players[factionIndex]->getFactionName();
+		e.territory     = toTerritory;
+		e.unitCount     = totalUnits;
+		e.details       = {{"from", fromTerritory}};   // the board draws the move (#72)
+		ctx.logger->logEvent(e);
+	}
 
 	if (ctx.featureSettings.beneGesseritAdvisors) {
 		for (size_t i = 0; i < ctx.players.size(); ++i) {
@@ -1170,21 +1187,6 @@ bool ShipAndMovePhase::moveUnits(PhaseContext& ctx, int factionIndex,
 		}
 	}
 	
-	if (ctx.logger) {
-		ctx.logger->logDebug("Moved " + std::to_string(totalUnits) +
-			" units: " + fromTerritory + "(s" + std::to_string(fromSector) + ")" +
-			" → " + toTerritory + "(s" + std::to_string(toSector) + ")");
-		
-		Event e(EventType::UNITS_MOVED,
-			view.players[factionIndex]->getFactionName() + " moves " + countOf(totalUnits, "force", "forces") +
-			" from " + fromTerritory + " to " + toTerritory,
-			ctx.turnNumber, "SHIP_AND_MOVE");
-		e.playerFaction = view.players[factionIndex]->getFactionName();
-		e.territory     = toTerritory;
-		e.unitCount     = totalUnits;
-		e.details       = {{"from", fromTerritory}};   // the board draws the move (#72)
-		ctx.logger->logEvent(e);
-	}
 	applyStormEntryLosses(ctx, factionIndex, toTerritory, toSector, normalUnits, eliteUnits);
 	
 	return true;

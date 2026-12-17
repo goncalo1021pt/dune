@@ -8,6 +8,7 @@ const BINDINGS := [
 	["Move between options", "Arrow keys, gamepad D-pad"],
 	["Back / skip intro", "Esc"],
 	["Pause the game", "Esc, or the Menu button"],
+	["Next action / hold the game / skip ahead", "Space / P / N, or the buttons in the side panel"],
 	["Toggle fullscreen", "F11 or Alt+Enter"],
 	["See a territory's name", "Hover over the board"],
 	["Answer with a place", "Click a highlighted territory or sector on the board"],

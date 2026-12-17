@@ -11,7 +11,13 @@ extends Control
 #   play     you play `faction`, the AI plays the rest (human_mask, #53):
 #            step -> get_pending_decision -> submit, asked only for your seat
 #   hotseat  every seat is human
-#   watch    AI plays to the end in one call; the final board is shown
+#   watch    the AI plays every seat
+#
+# The session is paced (#152): the engine stops after every event, and this
+# screen shows that moment (board, log, caption over the board) for as long as
+# scripts/game/pacing.gd says before letting it go on. Headless runs (tests)
+# are unpaced unless the config says "paced": the engine runs straight to the
+# next question, and watch mode to the end in one call.
 #
 # Battles involving a human seat open the battle screen (battle_view.gd) over
 # the board: battle events feed it, and questions with a battle topic are
@@ -29,6 +35,9 @@ const DEFAULT_CONFIG := {"seed": 42, "players": 6, "factions": [], "mode": "play
 const CardArt := preload("res://scripts/ui/card_art.gd")
 const FactionInfo := preload("res://scripts/game/faction_info.gd")
 const NameLinks := preload("res://scripts/ui/name_links.gd")
+const Pacing := preload("res://scripts/game/pacing.gd")
+const PaceBar := preload("res://scenes/game/pace_bar.gd")
+const MomentView := preload("res://scenes/game/moment_view.gd")
 const GameRules := preload("res://scripts/game/game_rules.gd")
 const FACTIONS := ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"]
 const LOG_LINES := 2000   # a whole 10-turn game, so you can scroll back to the start
@@ -48,6 +57,10 @@ var _sector_options: Dictionary = {}   # sector number -> option, for a sector q
 var decisions_made := 0
 ## What just happened, drawn over the board (#72).
 var highlights: Control = null
+## The game's clock and its buttons, and what is happening now (#152).
+var pace: PaceBar = null
+var moment: MomentView = null
+var _phase_title := ""
 ## The decision currently (or last) asked: tests check whose it was.
 var last_request: Dictionary = {}
 
@@ -77,6 +90,14 @@ func on_route(params: Dictionary) -> void:
 func _ready() -> void:
 	fremen_setup = load("res://scenes/game/fremen_setup.gd").new()
 	fremen_setup.name = "FremenSetup"
+	pace = PaceBar.new()
+	pace.name = "Pace"
+	_status_label.add_sibling(pace)
+	pace.set_watching(str(config.mode) == "watch")
+	pace.visible = is_paced()
+	moment = MomentView.new()
+	moment.name = "Moment"
+	$Layout/MapArea.add_child(moment)
 	decision_panel.add_sibling(fremen_setup)
 	_menu_button.pressed.connect(pause.open)
 	map_view.territory_clicked.connect(_on_board_territory)
@@ -110,6 +131,9 @@ func _ready() -> void:
 		# Layout checks: no engine session; show worst-case content (a full
 		# Harkonnen panel and a 30-option question).
 		faction_panel.show_player(faction_panel.sample_player(), map_view._skin)
+		if is_paced():
+			moment.show_caption("Bene Gesserit ship 12 forces from Habbanya Ridge Flat to Sietch Tabr for 24 spice, with a Karama for the Guild's price",
+				"Bene Gesserit", map_view._skin)
 		if config.get("preview_traitor", false):
 			traitor_pick.faction_names = FACTIONS
 			traitor_pick.show_decision({"topic": "setup.traitor", "kind": "select", "actor_index": 0,
@@ -126,7 +150,7 @@ func _ready() -> void:
 			"prompt": "Choose destination territory (a long prompt that has to wrap onto a second line):",
 			"options": options, "allow_none": true, "allow_back": true})
 		return
-	if config.mode == "watch":
+	if config.mode == "watch" and not is_paced():
 		_run_ai.call_deferred()
 	else:
 		_run_interactive.call_deferred()
@@ -226,15 +250,21 @@ func results_params() -> Dictionary:
 
 # --- Running the engine ---
 
+## Whether the engine stops after every event so each can be shown (#152).
+func is_paced() -> bool:
+	return bool(config.get("paced", DisplayServer.get_name() != "headless"))
+
 ## What the engine session is created with (DuneSession.create_config):
 ## watch runs to the end; play makes only your seat human (the AI plays the
 ## others inside step/submit); hot-seat makes every seat human.
 func session_config() -> Dictionary:
 	var c := {"seed": int(config.seed), "players": int(config.players),
-		"interactive": str(config.mode) != "watch", "rules": config.get("rules", {}),
+		"interactive": str(config.mode) != "watch" or is_paced(), "paced": is_paced(), "rules": config.get("rules", {}),
 		"factions": seat_factions()}
 	if str(config.mode) == "play":
 		c["human_mask"] = 1 << int(config.faction)
+	elif str(config.mode) == "watch":
+		c["human_mask"] = 0
 	return c
 
 func _run_ai() -> void:
@@ -262,15 +292,28 @@ func _run_interactive() -> void:
 	# engine and returns the next state, so step() must not be called again.
 	var rc: int = _session.step()
 	while not _stop_requested:
+		var ran_ahead := not is_paced()
+		while rc == DuneSession.RESULT_BEAT and pace.running_ahead():
+			rc = _session.step()
+			ran_ahead = true
 		# The board first, so the events' highlights and log links use it.
 		_refresh_snapshot()
-		_drain_events()
+		var seen := _drain_events()
 		await _play_battle_events()
 		if _stop_requested or _session == null:
 			return
+		if rc == DuneSession.RESULT_BEAT:
+			await _show_moments(seen)
+			if _stop_requested or _session == null:
+				return
+			rc = _session.step()
+			continue
+		moment.clear()
+		pace.arrived()
 		if rc == DuneSession.RESULT_DONE:
 			await battle_view.finish()
 			_running = false
+			pace.visible = false
 			_on_game_over()
 			return
 		if rc != DuneSession.RESULT_PENDING:
@@ -283,7 +326,8 @@ func _run_interactive() -> void:
 		var req: Dictionary = parsed
 		# Let the board show what the AI just did before the next question
 		# (which may cover the board) appears.
-		await _let_highlights_play()
+		if ran_ahead:
+			await _let_highlights_play()
 		if _stop_requested or _session == null:
 			return
 		# Battle questions go to the battle screen; anything else waits until
@@ -324,6 +368,29 @@ func _run_interactive() -> void:
 		rc = _session.submit_decision(JSON.stringify({"value": value, "correlation_id": req.get("correlation_id", 0)}))
 		await get_tree().process_frame   # also where pausing holds the loop
 	_running = false
+
+# Shows what just happened and keeps it on screen for its time. Events you
+# can't see take no time, so a pause never hints at them.
+func _show_moments(events: Array) -> void:
+	for ev in events:
+		var type := str(ev.get("type", ""))
+		var faction := str(ev.get("player_faction", ""))
+		if type in ["TURN_STARTED", "PHASE_STARTED"]:
+			await battle_view.finish()   # read the last battle's result first
+			if _stop_requested:
+				return
+			_phase_title = str(ev.get("message", "")) if type == "PHASE_STARTED" else ""
+			moment.show_banner(str(ev.get("message", "")),
+				str(MomentView.PHASES.get(str(ev.get("phase", "")), "")) if type == "PHASE_STARTED" else "")
+		elif battle_view.is_open():
+			moment.clear()   # the battle screen shows it
+		else:
+			moment.show_caption(message_for(ev, log_viewer()), faction, map_view._skin, knows_secret(ev, log_viewer()))
+		var who := "You" if not faction.is_empty() and faction == your_faction() else faction
+		_status_label.text = "   ·   ".join([who, _phase_title].filter(func(t): return not t.is_empty()))
+		await pace.wait(Pacing.seconds(ev, your_faction()))
+		if _stop_requested:
+			return
 
 ## Longest the next question waits for the board highlights (#72).
 const HIGHLIGHT_WAIT_MS := 4000
@@ -488,9 +555,12 @@ func _destroy_session() -> void:
 
 # --- Reading engine state ---
 
-func _drain_events() -> void:
+# Returns the events this viewer can see.
+func _drain_events() -> Array:
+	var seen := []
 	if _session == null:
-		return
+		return seen
+	var first_new := _log_lines.size()
 	while true:
 		var ev_json := _session.poll_event()
 		if ev_json.is_empty():
@@ -510,17 +580,26 @@ func _drain_events() -> void:
 				"message": str(ev.get("message", "")),
 				"turn": int(ev.get("turn", 0)),
 			}
+		if str(ev.get("type", "")) == "PHASE_STARTED":
+			seen.append(ev)
 		var line := _format_event(ev, log_viewer())
 		if not line.is_empty():
-			# Watching the AI shows the final board only; otherwise the board
-			# shows what each event you can see did (#72).
-			if str(config.mode) != "watch":
+			seen.append(ev)
+			# The board shows what each event you can see did (#72), except
+			# when watching straight to the end.
+			if str(config.mode) != "watch" or (is_paced() and not pace.running_ahead()):
 				highlights.show_event(ev)
 			_log_lines.append(_link_territory(NameLinks.link(line), str(ev.get("territory", ""))))
-	while _log_lines.size() > LOG_LINES:
-		_log_lines.pop_front()
-	Inspector.hover_link(_log, {})   # the text under the mouse changes
-	_log.text = "\n".join(_log_lines)
+	if _log_lines.size() == first_new:
+		return seen
+	Inspector.hover_link(_log, {})   # the text under the mouse may change
+	if _log_lines.size() > LOG_LINES:
+		_log_lines = _log_lines.slice(-LOG_LINES)
+		_log.text = "\n".join(_log_lines)
+	else:
+		# Only the new lines: the whole log is slow to lay out on every event.
+		_log.append_text(("\n" if first_new > 0 else "") + "\n".join(_log_lines.slice(first_new)))
+	return seen
 
 ## A log line that names a territory becomes a link: clicking it lights the
 ## territory up on the board.
@@ -544,19 +623,27 @@ func log_viewer() -> int:
 			return SEES_ALL
 	return SEES_PUBLIC
 
+## Whether the viewer is one of those who know the event's secret.
+static func knows_secret(ev: Dictionary, viewer: int) -> bool:
+	var known_by: Array = ev.get("known_by", [])
+	return not known_by.is_empty() and (viewer == SEES_ALL or known_by.has(float(viewer)) or known_by.has(viewer))
+
+## The event's sentence as this viewer may read it, "" if they can't see it.
+static func message_for(ev: Dictionary, viewer: int) -> String:
+	return str(ev.get("private_message" if knows_secret(ev, viewer) else "message", ""))
+
 ## One log line per event, or "" to leave it out. Engine messages are full
 ## sentences (tests/action_log_test.cpp); the acting faction's name is
 ## highlighted where the sentence starts with it. A viewer who knows an
 ## event's secret (known_by) reads its private_message, in italics.
 static func _format_event(ev: Dictionary, viewer: int = SEES_PUBLIC) -> String:
 	var type := str(ev.get("type", ""))
-	var msg := str(ev.get("message", ""))
-	var known_by: Array = ev.get("known_by", [])
-	var secret := not known_by.is_empty() and (viewer == SEES_ALL or known_by.has(float(viewer)) or known_by.has(viewer))
-	if secret:
-		msg = str(ev.get("private_message", ""))
+	var secret := knows_secret(ev, viewer)
+	var msg := message_for(ev, viewer)
 	if msg.is_empty():
 		return ""   # a secret this viewer doesn't know
+	if type == "PHASE_STARTED":
+		return ""   # every line already names its phase
 	if type == "TURN_STARTED":
 		return "\n[color=#d9a75b][b]— %s —[/b][/color]" % msg
 	# Battle cards are already in the BATTLE_PLANS_REVEALED line.

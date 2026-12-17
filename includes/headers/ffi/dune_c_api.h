@@ -25,6 +25,9 @@
  *   and the snapshot fields feature_settings (every rule) and rules_preset.
  *   The older create calls play the Basic game.
  *
+ * v2.3 (#152, api version "1.3"): paced sessions. create_config's "paced" and
+ *   the return code DUNE_BEAT. Only paced sessions return it.
+ *
  * String ownership: every char* returned via an out-pointer is heap-allocated
  * by the engine. Callers MUST free it with dune_free(). Strings returned by
  * value (const char* from dune_api_version etc.) are static and not freed.
@@ -38,6 +41,7 @@
  *   DUNE_DONE      (1)  : the game ended (call destroy)
  *   DUNE_PENDING   (2)  : v2 — a decision is awaiting submit
  *   DUNE_NO_EVENT  (3)  : poll exhausted (no event was returned)
+ *   DUNE_BEAT      (4)  : v2.3 — a paced session stopped after an event
  *   DUNE_ERR_ARG   (-1) : bad argument (null handle, out-of-range index)
  *   DUNE_ERR_STATE (-2) : called in wrong state (e.g. submit without pending)
  *   DUNE_ERR_INTERNAL (-3): caught exception inside the engine
@@ -74,6 +78,7 @@ extern "C" {
 #define DUNE_DONE           1
 #define DUNE_PENDING        2
 #define DUNE_NO_EVENT       3
+#define DUNE_BEAT           4
 #define DUNE_ERR_ARG       -1
 #define DUNE_ERR_STATE     -2
 #define DUNE_ERR_INTERNAL  -3
@@ -155,6 +160,7 @@ DUNE_API dune_session_t* dune_session_create_seats(unsigned int seed, int num_pl
  *                                     // first `players` factions; sets players if absent
  *    "interactive": <bool>,            // false (default): run_to_end session
  *    "human_mask": <uint>,             // interactive only; absent = every seat human
+ *    "paced": <bool>,                  // interactive only (#152): stop after every event
  *    "rules": {"<rule key>": <bool or int>, ...}}   // absent keys: Basic game
  * Rule keys and values are listed by dune_rules_catalog. */
 DUNE_API dune_session_t* dune_session_create_config(const char* config_json);
@@ -173,8 +179,13 @@ DUNE_API int dune_rules_catalog(char** out_json);
  *                      stable transition.
  *   Running          → waits for the worker to reach a stable state.
  *   AwaitingDecision → returns DUNE_ERR_STATE (host must submit first).
+ *   AtBeat           → lets the engine go on from there (paced sessions).
  *   Done             → returns DUNE_DONE.
  *   Error            → returns DUNE_ERR_INTERNAL.
+ *
+ * A paced session (#152) returns DUNE_BEAT from step and submit_decision after
+ * every event: poll it, read the snapshot (it shows that moment), and call step
+ * when the players have seen it. The game is the same as an unpaced one.
  *
  * Returns DUNE_PENDING if a decision is now waiting, DUNE_DONE if the game
  * ended, DUNE_ERR_STATE if called on an AI-mode session or with a pending

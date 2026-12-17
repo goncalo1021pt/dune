@@ -38,6 +38,22 @@ static std::string getPhaseName(gamePhase phase) {
 	}
 }
 
+// As the players read it.
+static std::string getPhaseTitle(gamePhase phase) {
+	switch (phase) {
+		case gamePhase::STORM: return "Storm";
+		case gamePhase::SPICE_BLOW: return "Spice Blow";
+		case gamePhase::CHOAM_CHARITY: return "CHOAM Charity";
+		case gamePhase::BIDDING: return "Bidding";
+		case gamePhase::REVIVAL: return "Revival";
+		case gamePhase::SHIP_AND_MOVE: return "Shipment and Movement";
+		case gamePhase::BATTLE: return "Battle";
+		case gamePhase::SPICE_COLLECTION: return "Spice Collection";
+		case gamePhase::MENTAT_PAUSE: return "Mentat Pause";
+		default: return "";
+	}
+}
+
 Game::Game(int numPlayers, unsigned int seed, bool interactive, GameFeatureSettings featureSettings,
 	std::vector<std::string> factions)
 	: turnNumber(0), currentPhase(gamePhase::STORM), turnOrder(), currentPlayerIndex(0),
@@ -531,6 +547,9 @@ void Game::processPhase() {
 		eventLogger.get(), interactionAdapter.get(), &reactionEngine, featureSettings
 	);
 	ctx.humanSeats = humanSeatsForContext();
+
+	// Every phase is announced, even one where nothing happens (#152).
+	ctx.announce(EventType::PHASE_STARTED, getPhaseTitle(currentPhase));
 
 	if (phases[static_cast<int>(currentPhase)]) {
 		phases[static_cast<int>(currentPhase)]->execute(ctx);
