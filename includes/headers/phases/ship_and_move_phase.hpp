@@ -4,6 +4,7 @@
 #include "phases/ally_support.hpp"
 #include <vector>
 #include <string>
+#include <utility>
 
 struct territory;
 
@@ -88,7 +89,7 @@ private:
 	// declines via empty territory select, or any sub-decision fails.
 	DeploymentDecision interactiveDeploymentDecision(
 		PhaseContext& ctx, Player* player,
-		const std::vector<std::string>& validTargets) const;
+		const std::vector<std::string>& validTargets, std::string sheet) const;
 	
 	struct MovementDecision {
 		std::string fromTerritory;
@@ -110,7 +111,33 @@ private:
 	MovementDecision interactiveMovementDecision(
 		PhaseContext& ctx, Player* player,
 		const std::vector<std::string>& territoriesWithUnits,
+		int movementRange, bool second = false) const;
+
+	// === SHEETS (#154): ship_and_move_sheet.cpp ===
+
+	struct ForceStack {
+		std::string territory;
+		int sector;
+		int normal;
+		int elite;
+	};
+	static std::string stackOption(const ForceStack& stack);
+	std::vector<ForceStack> shippableStacks(const PhaseContext& ctx, int factionIndex) const;
+	std::vector<ForceStack> movableStacks(PhaseContext& ctx, int factionIndex, const std::string& territoryName,
 		int movementRange) const;
+	std::vector<std::pair<int, std::string>> landingSectors(const PhaseContext& ctx, const territory& t, int storm) const;
+	static std::string stormNote(const PhaseContext& ctx, const territory* t, int sector);
+	static int crossShipCost(const territory& t, int forces);
+	// 1 spice for every 2 forces shipped back to reserves (rounded up).
+	static int returnCost(int forces) { return (forces + 1) / 2; }
+	std::vector<std::string> crossShipTargets(const PhaseContext& ctx, int factionIndex, const std::string& from, int forces) const;
+	static bool advisorsMayChoose(const PhaseContext& ctx, int factionIndex, const std::string& to);
+	// modeOptions: the answers to ship.type (empty when it isn't asked).
+	std::string shipSheet(PhaseContext& ctx, Player* player, const std::vector<std::string>& modeOptions) const;
+	std::string moveSheet(PhaseContext& ctx, int factionIndex, const std::vector<std::string>& territories,
+		int movementRange, bool second) const;
+	// Picks one of the stacks to ship from. Returns -1 when cancelled.
+	static int askSource(PhaseContext& ctx, int factionIndex, const std::string& what, const std::vector<ForceStack>& stacks);
 	
 	// === VALIDATION ===
 	

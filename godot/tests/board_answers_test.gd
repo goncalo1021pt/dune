@@ -39,70 +39,34 @@ func _test() -> Variant:
 	_check(skin.sector_at(at.call(-80.0, 300.0), [1, 2]) == -1, "a sector that isn't offered doesn't count")
 	_check(skin.sector_at(at.call(-20.0, 450.0), [1, 2]) == -1, "outside the board is no sector")
 
-	# A real game as Atreides: answer place questions with board clicks.
+	# Questions about places in a real game screen. (Shipping and moving have
+	# their own panel: ship_move_test.gd.)
 	router.go("game", {"seed": 42, "players": 6, "mode": "play", "faction": 0}, false)
 	await _until(func(): return current_scene != null and current_scene.has_method("offer_on_board"), 60)
 	var game = current_scene
-	var found := {"territory": 0, "sector": 0, "count_default": 0, "back": 0, "back_from": ""}
-	var ok := await _until(func():
-		if game.is_game_over():
-			return true
-		if game.asking() != game.decision_panel:
-			if game.asking() != null:
-				game.answer_default()
-			return false
-		var req: Dictionary = game.last_request
-		var topic := str(req.get("topic", ""))
-		var options: Array = req.get("options", [])
-		# Back (#103): right-click the board once at a move destination; the
-		# source question comes back.
-		if found.back_from == "move.to":
-			_check(topic in ["move.from", "move.from_sector"], "right-click went back to the source (%s)" % topic)
-			found.back_from = "done"
-		if topic in ["ship.to", "move.from"]:
-			_check(not bool(req.get("allow_back", true)), "%s: the first question has no Back" % topic)
-		elif topic == "move.to":
-			_check(bool(req.get("allow_back", false)), "move.to can go back")
-			if found.back == 0:
-				found.back += 1
-				found.back_from = "move.to"
-				var before: int = game.decisions_made
-				game.map_view.back_requested.emit()
-				_check(game.decisions_made == before + 1, "a right-click on the board goes back")
-				return false
-		if topic in ["ship.to", "move.from", "move.to"]:
-			_check(game.map_view.choices == options, "%s: every option is offered on the board" % topic)
-			var before: int = game.decisions_made
-			game.map_view.territory_clicked.emit("No Such Place")
-			_check(game.decisions_made == before and game.asking() == game.decision_panel,
-				"%s: a click elsewhere doesn't answer" % topic)
-			# Vary the pick so some destinations span several sectors.
-			game.map_view.territory_clicked.emit(str(options[(found.territory * 7 + 3) % options.size()]))
-			_check(game.decisions_made == before + 1, "%s: clicking a highlighted territory answers" % topic)
-			found.territory += 1
-			return false
-		if topic.ends_with("sector"):
-			var sectors: Array = game.map_view.sector_choices
-			_check(sectors.size() == options.size() and game.map_view.sector_territory == str(req.get("context", {}).get("territory", "")),
-				"%s: the territory's sectors are offered" % topic)
-			var before: int = game.decisions_made
-			game.map_view.sector_clicked.emit(int(sectors[0]))
-			_check(game.decisions_made == before + 1, "%s: clicking a highlighted sector answers" % topic)
-			found.sector += 1
-			return false
-		if topic in ["ship.count", "move.count"] and found.count_default == 0:
-			_check(game.decision_panel._int_slider.value == float(req.get("int_max", -1)),
-				"%s: the slider starts at all forces" % topic)
-			found.count_default += 1
-		game.answer_default()
-		return false, 20000)
-	_check(ok, "the game reaches game over")
-	_check(found.territory >= 3, "territory questions were answered on the board (%d)" % found.territory)
-	_check(found.count_default == 1, "a force count was asked")
-	_check(found.back_from == "done", "going back was tried")
-	_check(found.sector > 0, "sector questions were answered on the board (%d)" % found.sector)
-	_check(game.map_view.choices.is_empty() and game.map_view.sector_choices.is_empty(),
-		"nothing stays highlighted once answered")
+	await _until(func(): return game.asking() != null and not game.territory_names().is_empty(), 600)
+	var got: Array = []
+	game.decision_panel.submitted.connect(func(v): got.append(v))
+	var places := ["Arrakeen", "Carthag", "The Great Flat"]
+	var ask := func(req: Dictionary):
+		game.decision_panel.show_decision(req)
+		game.offer_on_board(req)
+	ask.call({"topic": "spice.worm_destination", "kind": "select", "options": places, "allow_back": true})
+	_check(game.map_view.choices == places, "every option is offered on the board")
+	game.map_view.territory_clicked.emit("No Such Place")
+	_check(got.is_empty(), "a click elsewhere doesn't answer")
+	game.map_view.territory_clicked.emit("Carthag")
+	_check(got == ["Carthag"], "clicking a highlighted territory answers (%s)" % [got])
+	ask.call({"topic": "spice.worm_destination", "kind": "select", "options": places, "allow_back": true})
+	game.map_view.back_requested.emit()
+	_check(got.back() == "<back>", "a right click goes back when the question allows it")
+	ask.call({"topic": "some.sector", "kind": "select", "options": ["Sector 14", "Sector 15 (3 units)"],
+		"context": {"territory": "The Great Flat"}})
+	_check(game.map_view.sector_choices == [14, 15] and game.map_view.sector_territory == "The Great Flat", "a territory's sectors are offered")
+	game.map_view.sector_clicked.emit(15)
+	_check(got.back() == "Sector 15 (3 units)", "clicking a highlighted sector answers")
+	ask.call({"topic": "", "kind": "select", "options": ["Shield", "Snooper"]})
+	_check(game.map_view.choices.is_empty() and game.map_view.sector_choices.is_empty(), "a question about something else offers nothing")
 	return true
 
 func _check(cond: bool, what: String) -> void:

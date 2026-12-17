@@ -295,6 +295,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `ship.from_sector` / `ship.sector` / `move.from_sector` / `move.sector` | select | a sector; options start `"Sector <n>"`. Context: `territory` |
 | `move.from` / `move.to` | select | territory to move from / to. Context: `range` (move.from), `from` and `forces` (move.to) |
 | `move.count` | int | forces to move. Context: `from`, `to` |
+| `move.advisors` | yn | Bene Gesserit advisors moving where they may be either: stay advisors (context `territory`) |
 | `elite.count` | int | how many of the forces shipped or moved are elite |
 
 **The battle plan sheet (#153).** The first question of a battle plan (whichever of
@@ -316,6 +317,21 @@ possible answer are skipped, as before.
 | `must_play` | when not empty, one of these cards must be in either slot (the Voice: play a worthless card) |
 | `kwisatz_haderach` | it may join this plan |
 | `dials` | one entry per amount of spice (index 0 = none): `{max, step}` in half points |
+
+**The shipping and moving sheets (#154).** In the same way, the first question of a
+shipment (`ship.type`, or `ship.to` when the kind isn't asked) and of a move
+(`move.from`) carries context `plan`. Costs are lists: index n is the cost of n forces,
+and the list ends at the most the player can pay for.
+
+| Key | Meaning |
+|---|---|
+| `kind` | `"ship"` or `"move"` |
+| `sources` | stacks that may be chosen: `{territory, sector, option, normal, elite}`; `option` answers `*.from_sector`. Moves add `to` (territories in reach) and `advisors` (the stack is advisors). For shipments: the Guild's other kinds only |
+| `targets` | destinations: `{name, sectors}`, each sector `{sector, option, in_storm}` (empty for the Polar Sink). Shipments add `costs`, and `karama_costs` when `karama` is true; moves add `advisor_choice` (`move.advisors` may be asked) |
+| `modes` | `{mode, option}` with mode `"reserves"`, `"cross"`, `"return"`; `option` answers `ship.type`. Empty when it isn't asked |
+| `cross_targets`, `return_costs` | destinations of a cross-shipment (the origin itself is not allowed); costs of shipping back |
+| `reserves`, `spice`, `own_spice`, `karama` | `{normal, elite}`; what may be spent, the player's own part of it; whether a Karama makes it cheaper |
+| `range`, `second` | moves: territories in range; the second move, with Hajr |
 
 **Back (#103).** Shipping, moving, Truthtrance and deals (`deal.*`, for the player making the offer) are chains of questions (where, how
 many, elite, which sector). Every question after the first has

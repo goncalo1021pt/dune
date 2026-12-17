@@ -108,7 +108,7 @@ struct Planner : IInteractionAdapter {
 		DecisionResponse r;
 		r.correlation_id = req.correlation_id;
 		const int seat = req.actor_index;
-		if (req.context.count("plan")) makePlan(seat, json::parse(req.context.at("plan")));
+		if (req.topic.rfind("battle.", 0) == 0 && req.context.count("plan")) makePlan(seat, json::parse(req.context.at("plan")));
 		const Plan& p = plans[seat];
 		if (req.topic == "battle.leader") r.payload_json = p.leaderOption;
 		else if (req.topic == "battle.weapon") r.payload_json = p.weapon;

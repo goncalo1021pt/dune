@@ -66,6 +66,10 @@ var choices: Array = []
 var sector_choices: Array = []
 var sector_territory := ""
 var _hover_sector := -1
+# A shipment or move being planned (#154): the places already chosen, outlined
+# in gold, and an arrow between them.
+var planned_places: Array = []
+const PLAN_COLOR := Color("#ffcf5a")
 
 
 func _ready() -> void:
@@ -87,11 +91,13 @@ func _gui_input(event: InputEvent) -> void:
 		mouse_default_cursor_shape = CURSOR_POINTING_HAND if _hover_is_choice() else CURSOR_ARROW
 		queue_redraw()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		_mouse_pos = event.position
 		var rt := _skin.territory_at(_view_to_skin(event.position))
 		if not rt.is_empty():
 			territory_right_clicked.emit(rt)
 		back_requested.emit()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_mouse_pos = event.position
 		if not sector_choices.is_empty():
 			var s := _sector_under(event.position)
 			if s >= 0:
@@ -119,9 +125,23 @@ func clear_choices() -> void:
 	choices = []
 	sector_choices = []
 	sector_territory = ""
+	planned_places = []
 	_hover_sector = -1
 	mouse_default_cursor_shape = CURSOR_ARROW
 	queue_redraw()
+
+## Outlines the places of a planned shipment or move: [territory, sector]
+## each; with two, an arrow goes from the first to the second.
+func set_planned_places(places: Array) -> void:
+	planned_places = places.duplicate()
+	queue_redraw()
+
+## Which of `sectors` of a territory the mouse is over, -1 for none.
+func sector_at_mouse(territory_name: String, sectors: Array) -> int:
+	if not can_pick() or sectors.is_empty():
+		return -1
+	var p := _view_to_skin(_mouse_pos)
+	return _skin.sector_at(p, sectors) if _skin.territory_at(p) == territory_name else -1
 
 ## Whether answers can be picked on this board (needs a skin's board art;
 ## the procedural map only shows them in the side list).
@@ -182,6 +202,7 @@ func _draw() -> void:
 		_draw_skin_background()
 		_draw_choices()
 		_draw_hover_highlight()
+		_draw_planned_places()
 		if not _snapshot.is_empty():
 			_draw_destroyed_shield_wall()
 			_draw_storm_overlay_board()
@@ -314,7 +335,7 @@ const DIM_COLOR := Color(0.04, 0.03, 0.02, 0.5)
 func _draw_choices() -> void:
 	if choices.is_empty() and sector_choices.is_empty():
 		return
-	var keep: Array = choices if sector_choices.is_empty() else [sector_territory]
+	var keep: Array = choices + planned_places.map(func(p): return p[0]) if sector_choices.is_empty() else [sector_territory]
 	for t in _skin.territories:
 		if not keep.has(t):
 			_fill_territory(str(t), DIM_COLOR)
@@ -344,6 +365,25 @@ func _draw_choices() -> void:
 		var mid := _skin.sector_center_angle(int(s))
 		var at := _skin_to_view(_skin.board_center + Vector2(cos(mid), sin(mid)) * _skin.board_radius * 0.93)
 		_draw_outlined_text(at, str(s), 18 if hot else 15, Color.WHITE, Color.BLACK)
+
+func _draw_planned_places() -> void:
+	for place in planned_places:
+		_outline_territory(str(place[0]), Color(0, 0, 0, 0.7), 7.0)
+		_outline_territory(str(place[0]), PLAN_COLOR, 4.0)
+	if planned_places.size() < 2:
+		return
+	var ends := planned_places.map(func(p): return _anchor_for(p[0], _sectors_of(p[0]), p[1]))
+	var a: Vector2 = ends[0]
+	var b: Vector2 = ends[1]
+	var dir := (b - a).normalized()
+	a += dir * 18.0
+	b -= dir * 18.0
+	var side := Vector2(-dir.y, dir.x) * 8.0
+	for pass_i in 2:
+		var color := Color(0, 0, 0, 0.7) if pass_i == 0 else PLAN_COLOR
+		var w := 7.0 if pass_i == 0 else 4.0
+		draw_line(a, b, color, w, true)
+		draw_polyline(PackedVector2Array([b - dir * 16.0 + side, b, b - dir * 16.0 - side]), color, w, true)
 
 # A sector's wedge from the board centre, in skin space.
 func _sector_wedge(s: int) -> PackedVector2Array:
@@ -664,6 +704,7 @@ func _draw_force_token(pos: Vector2, r: float, u: Dictionary) -> void:
 	var advisor := bool(u.get("advisor", false))
 	var tex := _skin.faction_force_texture(fac_name, (elite > 0 and normal == 0) or advisor)
 	var ghost := advisor and (tex == null or tex == _skin.faction_force_texture(fac_name, false))
+	var planned := bool(u.get("planned", false))   # not there yet (#154)
 	var fade := Color(1, 1, 1, 0.45) if ghost else Color.WHITE
 	draw_circle(pos + Vector2(1.5, 2), r, Color(0, 0, 0, 0.2 if ghost else 0.45))       # shadow
 	draw_circle(pos, r, bg * fade)
@@ -679,6 +720,9 @@ func _draw_force_token(pos: Vector2, r: float, u: Dictionary) -> void:
 	var label := str(normal) if elite == 0 else ("%d+%d★" % [normal, elite] if normal > 0 else "%d★" % elite)
 	if advisor:
 		label += " adv"
+	if planned:
+		label = "+" + label
+		draw_arc(pos, r + 3.0, 0, TAU, 32, PLAN_COLOR, 3.0, true)
 	_draw_outlined_text(pos + Vector2(0, r * 0.95), label, int(r * 0.95), Color.WHITE, Color.BLACK)
 
 func _draw_outlined_text(pos: Vector2, text: String, font_size: int, color: Color, outline: Color) -> void:

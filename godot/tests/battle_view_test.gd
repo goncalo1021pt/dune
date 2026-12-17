@@ -196,7 +196,7 @@ func _test() -> Variant:
 	view.queue_free()
 
 	# A real game: you play Atreides against the AI, on the first seed of
-	# these where the naive answers lead you into a battle; every battle
+	# these where picking fights leads you into a battle; every battle
 	# question reaches the battle screen and every battle result is
 	# acknowledged.
 	var stats := {"battle_questions": 0, "results": 0, "side_battle": 0}
@@ -218,7 +218,10 @@ func _test() -> Variant:
 			elif game.asking() != null:
 				if game.asking() == game.decision_panel and str(game.last_request.get("topic", "")) in BattleView.TOPICS:
 					stats.side_battle += 1
-				game.answer_default()
+				if game.asking() == game.ship_move:
+					_pick_a_fight(game)
+				else:
+					game.answer_default()
 			return false, 20000)
 		if not done or stats.battle_questions > 0:
 			break
@@ -229,6 +232,23 @@ func _test() -> Variant:
 	return true
 
 # --- Helpers ---
+
+# Ships or moves everything possible to where someone else is.
+func _pick_a_fight(game) -> void:
+	var d = game.ship_move.draft()
+	var enemies := {}
+	for t in game._snapshot.map.territories:
+		for u in t.units:
+			if int(u.faction_index) != 0 and t.name != "Polar Sink":
+				enemies[t.name] = true
+	for t in d.targets():
+		if enemies.has(t.name) and d.target.is_empty():
+			d.choose_target(t)
+	if d.target.is_empty():
+		game.ship_move.pass_turn()
+		return
+	d.set_total(d.max_total())
+	game.ship_move.press_primary()
 
 func _ask(topic: String, actor: int, sheet := {}, context := {}) -> Dictionary:
 	var ctx: Dictionary = context.duplicate()
