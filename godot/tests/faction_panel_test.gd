@@ -117,9 +117,11 @@ func _test() -> Variant:
 	var settings: Node = root.get_node("Settings")
 	var grid: GridContainer = game.get_node("Layout/Side/Box/Spice")
 	var table := func(col: int) -> Array:
+		# By seat: the rows are in turn order.
+		var order: Array = game.table_order(game._snapshot, 6)
 		var out := []
-		for i in range(col, grid.get_child_count(), 3):
-			out.append(grid.get_child(i).text)
+		for seat in 6:
+			out.append(grid.get_child(order.find(seat) * 3 + col).text)
 		return out
 	var ps: Array = game._snapshot.get("players", [])
 	var bidding: bool = str(game._snapshot.get("game", {}).get("phase", "")) == "BIDDING"
@@ -145,6 +147,8 @@ func _test() -> Variant:
 	# The rule itself, for every mode.
 	var Game := load("res://scenes/game/game.gd")
 	var p0 := {"spice": 7, "treachery_cards": ["Lasgun", "Shield"]}
+	_check(Game.table_order({"game": {"turn_order": [2.0, 0.0, 1.0]}}, 3) == [2, 0, 1], "the side table is in turn order")
+	_check(Game.table_order({}, 2) == [0, 1], "or by seat when there is none")
 	_check(Game.table_counts(p0, 2, 2, "BATTLE", false) == ["7", "2"], "your own row shows")
 	_check(Game.table_counts(p0, 3, 2, "BATTLE", false) == ["?", "?"], "an opponent's is hidden outside Bidding")
 	_check(Game.table_counts(p0, 3, 2, "BIDDING", false) == ["?", "2"], "hand sizes are open during Bidding")

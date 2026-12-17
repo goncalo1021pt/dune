@@ -266,16 +266,22 @@ void SpiceBlowPhase::execute(PhaseContext& ctx) {
 
 			territory* terr = view.map.getTerritory(card.territoryName);
 			if (terr != nullptr) {
-				int sector = terr->sectors.empty() ? -1 : terr->sectors[0];
-				view.map.addSpiceToTerritory(card.territoryName, card.spiceAmount, sector);
+				// Rulebook: spice goes "in the sector containing the Spice Blow
+				// icon. If the Spice Blow icon is currently in storm, no spice
+				// is placed that turn."
+				const int sector = terr->spiceSector;
+				const bool inStorm = sector == ctx.stormSector;
+				if (!inStorm) view.map.addSpiceToTerritory(card.territoryName, card.spiceAmount, sector);
 				if (ctx.logger) {
 					Event e(EventType::SPICE_BLOWN,
-						"Spice blow: " + std::to_string(card.spiceAmount) + " spice in " + card.territoryName,
+						inStorm ? "Spice blow in " + card.territoryName + ": the storm is over it, so no spice"
+							: "Spice blow: " + std::to_string(card.spiceAmount) + " spice in " + card.territoryName,
 						ctx.turnNumber, "SPICE_BLOW");
 					e.territory = card.territoryName;
-					e.spiceValue = card.spiceAmount;
+					e.spiceValue = inStorm ? 0 : card.spiceAmount;
 					e.details = turned(card, pile);
 					e.details["spice"] = std::to_string(card.spiceAmount);
+					if (inStorm) e.details["in_storm"] = "1";
 					ctx.logger->logEvent(e);
 				}
 			}

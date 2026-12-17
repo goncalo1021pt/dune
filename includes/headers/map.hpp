@@ -40,6 +40,7 @@ struct territory
 	
 	std::vector<spiceStack> spicePresent;	// spice piles with sector info
 	std::vector<unitStack> unitsPresent;
+	int spiceSector = 0;  // the sector with the Spice Blow icon (0 = no icon)
 	bool hasTransporter;  // if its arrakeen or carthag
 	bool specialMovement;  // if its arrakeen or carthag
 };

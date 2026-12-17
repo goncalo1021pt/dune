@@ -31,6 +31,7 @@ func _started(att := "Atreides", def := "Harkonnen") -> Dictionary:
 		"details": {"attacker": att, "defender": def, "attacker_forces": "10", "defender_forces": "6"}}
 
 func _test() -> Variant:
+	_check(BattleView.BattleWheel.num_text(0.5) == "½" and BattleView.BattleWheel.num_text(4.5) == "4½" and BattleView.BattleWheel.num_text(0) == "0", "half points read well")
 	var view = BattleView.new()
 	view.size = Vector2(1100, 800)
 	root.add_child(view)

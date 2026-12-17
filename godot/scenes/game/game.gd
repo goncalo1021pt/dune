@@ -869,6 +869,11 @@ static func table_counts(p: Dictionary, i: int, seat: int, phase: String, show_a
 	return ["?", hand if phase == "BIDDING" else "?"]
 
 # Faction / spice / hand-size rows: yours, and the rest as the rules allow.
+## The seats in turn order.
+static func table_order(snapshot: Dictionary, count: int) -> Array:
+	var order: Array = snapshot.get("game", {}).get("turn_order", []).map(func(i): return int(i))
+	return order if order.size() == count else range(count)
+
 func _fill_spice(players: Array) -> void:
 	const COLS := 3
 	var cells := _spice_grid.get_children()
@@ -885,11 +890,15 @@ func _fill_spice(players: Array) -> void:
 			_spice_grid.add_child(l)
 			cells.append(l)
 	var you := your_faction()
-	for i in players.size():
+	# In turn order, numbered once the first storm has decided it.
+	var order := table_order(_snapshot, players.size())
+	var numbered := int(_snapshot.get("storm", {}).get("sector", 0)) > 0
+	for at in order.size():
+		var i: int = order[at]
 		var name := str(players[i].get("faction_name", "?"))
-		var row := [cells[i * COLS], cells[i * COLS + 1], cells[i * COLS + 2]]
+		var row := [cells[at * COLS], cells[at * COLS + 1], cells[at * COLS + 2]]
 		var ally := str(players[i].get("ally", ""))
-		row[0].text = name + ("  (you)" if name == you else "") + ("  + " + ally if not ally.is_empty() else "")
+		row[0].text = ("%d   " % (at + 1) if numbered else "") + name + ("  (you)" if name == you else "") + ("  + " + ally if not ally.is_empty() else "")
 		CardArt.mark_faction(row[0], name, ("Allied with " + ally) if not ally.is_empty() else "")
 		var shown := table_counts(players[i], i, table_seat(), str(_snapshot.get("game", {}).get("phase", "")),
 			bool(Settings.get_value("ui", "show_opponent_counts")))

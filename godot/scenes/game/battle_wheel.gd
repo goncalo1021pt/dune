@@ -25,7 +25,9 @@ func _init() -> void:
 ## A strength as text: "4" or "4½".
 static func num_text(v: float) -> String:
 	var whole := int(floor(v))
-	return str(whole) + ("½" if v - whole >= 0.5 else "")
+	if v - whole < 0.5:
+		return str(whole)
+	return "½" if whole == 0 else "%d½" % whole
 
 func setup(max_v: int, start: int = 0, tex: Texture2D = null) -> void:
 	max_value = maxi(0, max_v)
