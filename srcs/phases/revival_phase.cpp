@@ -11,9 +11,9 @@
 // leaders left to fight (all in the Tanks, or captured by the Harkonnen)
 // may revive one leader per turn, paying its strength in spice, until all
 // their leaders are back.
-void RevivalPhase::reviveLeader(PhaseContext& ctx, int playerIdx) {
+bool RevivalPhase::reviveLeader(PhaseContext& ctx, int playerIdx) {
 	Player* player = ctx.players[playerIdx];
-	if (!player->canReviveLeader()) return;
+	if (!player->canReviveLeader()) return false;
 	const auto& dead = player->getDeadLeaders();
 	// Candidates: dead leaders, and a dead Kwisatz Haderach (#94, "revived
 	// like any other leader"; it doesn't count for opening revival).
@@ -41,13 +41,13 @@ void RevivalPhase::reviveLeader(PhaseContext& ctx, int playerIdx) {
 		options.push_back(c.name);
 		affordable.push_back(c);
 	}
-	if (options.empty()) return;
+	if (options.empty()) return false;
 	options.push_back(kNoLeaderRevival);
 	const int pick = ctx.askChoice(playerIdx, "revival.leader",
 		"Revive a leader for its strength in spice (" + costs + "; you have " +
 			std::to_string(player->getSpice()) + " spice)?",
 		options, aiChoice, {{"spice", std::to_string(player->getSpice())}});
-	if (pick < 0 || pick >= static_cast<int>(affordable.size())) return;
+	if (pick < 0 || pick >= static_cast<int>(affordable.size())) return false;
 	const Candidate chosen = affordable[static_cast<size_t>(pick)];
 	player->removeSpice(chosen.power);
 	if (chosen.deadIndex < 0) {
@@ -60,6 +60,7 @@ void RevivalPhase::reviveLeader(PhaseContext& ctx, int playerIdx) {
 		player->getFactionName() + " revive " + chosen.name + " for " + std::to_string(chosen.power) + " spice",
 		player->getFactionName(), "",
 		{{"leader", chosen.name}, {"spice", std::to_string(chosen.power)}});
+	return true;
 }
 
 namespace {
@@ -82,10 +83,11 @@ void RevivalPhase::execute(PhaseContext& ctx) {
 	const int revivalLimit = GameConstants::MAX_REVIVES_PER_TURN;
 	const int emperorExtraLimit = 3;
 
+	bool anyone = false;
 	for (size_t i = 0; i < view.players.size(); ++i) {
 		Player* player = view.players[i];
 		const std::string name = player->getFactionName();
-		reviveLeader(ctx, static_cast<int>(i));
+		if (reviveLeader(ctx, static_cast<int>(i))) anyone = true;
 		int destroyedNormal = player->getUnitsDestroyed();
 		int destroyedElite = player->getEliteUnitsDestroyed();
 		// Only one Sardaukar or Fedaykin may be revived a turn (rulebook).
@@ -149,6 +151,8 @@ void RevivalPhase::execute(PhaseContext& ctx) {
 			continue;
 		}
 
+		anyone = true;
+
 		// The elite force first: it costs the same and is worth more.
 		const int revivedEliteTotal = std::min(totalRevived, revivableElite);
 		const int revivedNormalTotal = totalRevived - revivedEliteTotal;
@@ -195,7 +199,11 @@ void RevivalPhase::execute(PhaseContext& ctx) {
 			e.playerFaction = name;
 			e.unitCount = totalRevived;
 			e.spiceValue = spicePaid;
+			e.details = {{"free", std::to_string(revivedForFree)}, {"paid", std::to_string(revivedPaid)},
+				{"spice", std::to_string(spicePaid)}};
+			if (revivedByEmperor > 0) e.details["emperor"] = std::to_string(revivedByEmperor);
 			ctx.logger->logEvent(e);
 		}
 	}
+	if (!anyone) ctx.announce(EventType::FORCES_REVIVED, "Nobody revives forces or leaders this turn");
 }

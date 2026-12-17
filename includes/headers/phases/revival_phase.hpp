@@ -19,5 +19,5 @@ public:
 	static constexpr const char* kNoLeaderRevival = "Don't revive a leader";
 
 private:
-	void reviveLeader(PhaseContext& ctx, int playerIdx);
+	bool reviveLeader(PhaseContext& ctx, int playerIdx);
 };

@@ -61,6 +61,10 @@ var battle: Dictionary = {}     # BATTLE_STARTED details, plus "territory"
 var revealed: Dictionary = {}   # BATTLE_PLANS_REVEALED details
 var result: Dictionary = {}     # BATTLE_RESOLVED details, plus "message"
 var traitor_lines: Array[String] = []
+## What else happens around the battle: the Voice, prescience, cards kept...
+var notes: Array[String] = []
+## Nobody at this screen fights (#156): no Continue, the game's pace closes it.
+var spectating := false
 var viewer := ""                # whose side is on the left
 
 var _drafts: Dictionary = {}    # faction -> BattleDraft, for this battle
@@ -94,10 +98,12 @@ func is_open() -> bool:
 
 ## A result is on screen, waiting for Continue.
 func awaiting_continue() -> bool:
-	return visible and not result.is_empty() and _req.is_empty()
+	return visible and not spectating and not result.is_empty() and _req.is_empty()
 
 ## Opens the view for a battle (a BATTLE_STARTED event).
-func start(ev: Dictionary, viewer_faction: String) -> void:
+func start(ev: Dictionary, viewer_faction: String, spectate := false) -> void:
+	spectating = spectate
+	notes.clear()
 	if _title == null:
 		_build()
 	battle = (ev.get("details", {}) as Dictionary).duplicate()
@@ -134,6 +140,17 @@ func handle_event(ev: Dictionary) -> void:
 		_:
 			return
 	_render()
+
+## A line about the battle that isn't one of its own events.
+func note(text: String) -> void:
+	if text.is_empty():
+		return
+	notes.append(text)
+	if _req.is_empty():   # never redraw a plan being made
+		_render()
+
+func is_over() -> bool:
+	return not result.is_empty()
 
 func handles(req: Dictionary) -> bool:
 	return visible and str(req.get("topic", "")) in TOPICS
@@ -289,7 +306,7 @@ func _render() -> void:
 	_title.text = "Battle for %s" % str(battle.get("territory", "?"))
 	_subtitle.text = "%s attacks %s" % [attacker(), defender()]
 	var other := defender() if viewer == attacker() else attacker()
-	_fill_side(_left, viewer, true)
+	_fill_side(_left, viewer, not spectating)
 	_fill_side(_right, other, false)
 	_left.custom_minimum_size.y = SIDES_HEIGHT if is_planning() else 0
 	_clear(_question)
@@ -300,7 +317,10 @@ func _render() -> void:
 	elif not result.is_empty():
 		_fill_result()
 	else:
-		var waiting := _label("Waiting for %s…" % other if revealed.is_empty() else "Resolving the battle…", 18, MUTED)
+		_fill_notes(_question)
+		var text := "Resolving the battle…" if not revealed.is_empty() else \
+			("Both sides make their plans…" if spectating else "Waiting for %s…" % other)
+		var waiting := _label(text, 18, MUTED)
 		waiting.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_question.add_child(waiting)
 	if primary != null and is_visible_in_tree():
@@ -695,12 +715,21 @@ func _fill_result() -> void:
 		var lab := _label(l, 18, TEXT, true)
 		lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_result_box.add_child(lab)
+	_fill_notes(_result_box)
+	if spectating:
+		return
 	var cont := _button("Continue")
 	cont.custom_minimum_size = Vector2(240, 52)
 	cont.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	cont.pressed.connect(_continue)
 	_result_box.add_child(cont)
 	primary = cont
+
+func _fill_notes(box: VBoxContainer) -> void:
+	for n in notes.slice(maxi(0, notes.size() - 4)):
+		var l := _label(n, 16, SAND, true)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(l)
 
 # --- Helpers ---
 

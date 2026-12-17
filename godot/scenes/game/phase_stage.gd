@@ -2,8 +2,11 @@ extends Control
 
 # What a phase puts on the table (#155), over the map: the factions and what
 # they are dealt at setup, the dials or card that move the storm, the Spice
-# cards as they are turned over, and who receives CHOAM Charity. Battles and
-# auctions have their own screens.
+# cards as they are turned over, who receives CHOAM Charity, who comes back
+# from the Tanks, whose turn it is to ship and move, what everyone collects,
+# and the strongholds at the Mentat Pause (#156). A Treachery Card played
+# outside a battle lies on the table too. Battles and auctions have their own
+# screens.
 #
 #   start_setup(players)   the table at the start of the game
 #   note(ev, secret)       follow an event (also ones that aren't shown)
@@ -34,12 +37,21 @@ const SIDE_WIDTH := 190.0
 var you := ""
 var skin = null
 
-## What is on the table: "", "setup", "storm", "spice" or "charity".
+## What is on the table: "", "setup", "storm", "spice", "charity", "revival",
+## "ship", "collection" or "strongholds".
 var kind := ""
 var seats: Array = []      # setup: {faction, who, cards, traitors, seen_cards, seen_traitors}
 var storm: Dictionary = {} # {move, dials, weather_control, next}
 var spice: Array = []      # cards turned this phase: {card, spice, pile, text}
 var charity: Array = []    # {faction, amount}
+var revival: Array = []    # {faction, forces, note, leaders}
+var turn_order: Array = [] # faction names, for shipping and moving
+var acting := ""           # who shipped or moved last
+var acts: Dictionary = {}  # faction -> what they did, in short
+var collected: Dictionary = {}   # faction -> spice
+var strongholds: Dictionary = {} # STRONGHOLDS_COUNTED details
+## The card just played: {card, faction}; gone with the next event.
+var played: Dictionary = {}
 
 var _center: CenterContainer
 var _side: MarginContainer
@@ -77,8 +89,16 @@ func note(ev: Dictionary, secret: bool) -> void:
 	var type := str(ev.get("type", ""))
 	var d: Dictionary = ev.get("details", {})
 	var hidden: Dictionary = ev.get("private_details", {}) if secret else {}
+	var who := str(ev.get("player_faction", ""))
+	played = {"card": str(d.card), "faction": who} if type == "TREACHERY_CARD_PLAYED" and d.has("card") \
+		and str(d.get("window", "")) != "BattlePlan" else {}
 	if type in ["TURN_STARTED", "PHASE_STARTED", "FORCES_PLACED"]:
-		kind = ""
+		kind = "ship" if type == "PHASE_STARTED" and str(ev.get("phase", "")) == "SHIP_AND_MOVE" else ""
+		revival.clear()
+		acting = ""
+		acts.clear()
+		collected.clear()
+		strongholds = {}
 		storm = {}
 		spice.clear()
 		charity.clear()
@@ -102,6 +122,42 @@ func note(ev: Dictionary, secret: bool) -> void:
 		kind = "charity"
 		if not str(ev.get("player_faction", "")).is_empty():
 			charity.append({"faction": str(ev.player_faction), "amount": int(ev.get("spice_value", 0))})
+	elif type in ["FORCES_REVIVED", "LEADER_REVIVED"] and str(ev.get("phase", "")) == "REVIVAL":
+		kind = "revival"
+		if not who.is_empty():
+			var row := _revival_row(who)
+			if type == "LEADER_REVIVED":
+				row.leaders.append(str(d.get("leader", "")))
+			else:
+				row.forces += int(ev.get("unit_count", 0))
+				row.note = _revival_note(d)
+	elif kind == "ship" and type in ["UNITS_SHIPPED", "UNITS_MOVED", "PLAYER_PASSED"] and not d.has("free_advisor"):
+		acting = who
+		acts[who] = str(ev.get("message", "")).trim_prefix(who + " ")
+	elif type == "SPICE_COLLECTED" and str(ev.get("phase", "")) == "SPICE_COLLECTION":
+		kind = "collection"
+		if not who.is_empty():
+			collected[who] = int(collected.get(who, 0)) + int(ev.get("spice_value", 0))
+	elif type == "STRONGHOLDS_COUNTED":
+		kind = "strongholds"
+		strongholds = d.duplicate()
+
+func _revival_row(faction: String) -> Dictionary:
+	for r in revival:
+		if r.faction == faction:
+			return r
+	revival.append({"faction": faction, "forces": 0, "note": "", "leaders": []})
+	return revival.back()
+
+static func _revival_note(d: Dictionary) -> String:
+	var parts := PackedStringArray()
+	if int(d.get("free", 0)) > 0:
+		parts.append("%d free" % int(d.free))
+	if int(d.get("paid", 0)) > 0:
+		parts.append("%d for %d spice" % [int(d.paid), int(d.get("spice", 0))])
+	if int(d.get("emperor", 0)) > 0:
+		parts.append("%d from the Emperor" % int(d.emperor))
+	return ", ".join(parts)
 
 ## Puts it on screen; `turning` flips the newest card over.
 func show_stage(turning := false) -> void:
@@ -109,7 +165,10 @@ func show_stage(turning := false) -> void:
 		for c in box.get_children():
 			box.remove_child(c)
 			c.queue_free()
-	visible = not kind.is_empty()
+	visible = not kind.is_empty() or not played.is_empty()
+	if not played.is_empty():
+		_side.add_child(_played_panel())
+		return
 	match kind:
 		"setup":
 			_center.add_child(_setup_table())
@@ -119,6 +178,14 @@ func show_stage(turning := false) -> void:
 			_side.add_child(_spice_panel(turning))
 		"charity":
 			_side.add_child(_charity_panel())
+		"revival":
+			_side.add_child(_revival_panel())
+		"ship":
+			_side.add_child(_ship_panel())
+		"collection":
+			_side.add_child(_collection_panel())
+		"strongholds":
+			_side.add_child(_strongholds_panel())
 
 # --- Setup ---
 
@@ -220,17 +287,88 @@ func _charity_panel() -> Control:
 	if charity.is_empty():
 		box.add_child(_label("Nobody needs it", 18, MUTED))
 	for c in charity:
+		box.add_child(_faction_row(c.faction, "+%d" % c.amount))
+	return box.get_parent()
+
+# --- Revival, shipping, collection, Mentat Pause (#156) ---
+
+func _revival_panel() -> Control:
+	var box := _side_box("Tleilaxu Tanks")
+	if revival.is_empty():
+		box.add_child(_label("Nobody comes back", 18, MUTED))
+	for r in revival:
+		box.add_child(_faction_row(r.faction, "+%d" % r.forces if r.forces > 0 else "", r.note))
+		for leader in r.leaders:
+			var tile := CardArt.leader_tile(leader, GameData.leader_power(leader), skin, Vector2(84, 84))
+			tile.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			box.add_child(tile)
+	return box.get_parent()
+
+# The turn order: who is done, and what the last one did.
+func _ship_panel() -> Control:
+	var box := _side_box("Ship and move")
+	for f in turn_order:
+		var now: bool = f == acting
+		var row := _faction_row(f, "✓" if acts.has(f) and not now else "", acts[f] if now else "")
+		row.modulate.a = 0.55 if acts.has(f) and not now else 1.0
+		box.add_child(row)
+	return box.get_parent()
+
+func _collection_panel() -> Control:
+	var box := _side_box("Spice Collection")
+	if collected.is_empty():
+		box.add_child(_label("Nobody collects", 18, MUTED))
+	for f in collected:
+		box.add_child(_faction_row(f, "+%d" % collected[f]))
+	return box.get_parent()
+
+func _strongholds_panel() -> Control:
+	var box := _side_box("Strongholds")
+	for place in strongholds:
+		if str(place).begins_with("needed"):
+			continue
 		var row := HBoxContainer.new()
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 8)
-		row.add_child(FactionSheet.icon(c.faction, skin, 28))
-		var name_label := _label(c.faction, 16, SAND if c.faction == you else TEXT)
+		row.add_theme_constant_override("separation", 6)
+		row.custom_minimum_size.y = 28
+		var name_label := _label(str(place), 16, TEXT)
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.add_child(name_label)
-		row.add_child(_label("+%d" % c.amount, 22, GREEN))
+		for f in str(strongholds[place]).split(",", false):
+			row.add_child(FactionSheet.icon(f, skin, 26))
 		box.add_child(row)
+	box.add_child(_label("%s win the game; %s for an alliance" % [strongholds.get("needed", "3"), strongholds.get("needed_allied", "4")],
+		14, MUTED, true))
 	return box.get_parent()
+
+func _played_panel() -> Control:
+	var box := _side_box(played.faction if not str(played.faction).is_empty() else "Played")
+	var tile := CardArt.card_tile(played.card, skin, BIG_CARD)
+	tile.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(tile)
+	return box.get_parent()
+
+# A faction, a number, and a line under its name.
+func _faction_row(faction: String, number: String, under := "") -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 8)
+	var icon := FactionSheet.icon(faction, skin, 28)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(icon)
+	var names := _column(0)
+	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var name_label := _label(faction, 16, SAND if faction == you else TEXT)
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	names.add_child(name_label)
+	if not under.is_empty():
+		var line := _label(under, 14, MUTED, true)
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		names.add_child(line)
+	row.add_child(names)
+	row.add_child(_label(number, 22, GREEN))
+	return row
 
 # --- Helpers ---
 

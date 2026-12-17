@@ -20,6 +20,7 @@ public:
 	void execute(PhaseContext& ctx) override;
 
 private:
+	bool anyCollected = false;   // this turn
 	/**
 	 * Add spice production from the three special cities
 	 */

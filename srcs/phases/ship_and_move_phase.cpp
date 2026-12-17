@@ -248,13 +248,11 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 		didAny[playerIndex] = didAny[playerIndex] || didMovement;
 	};
 
-	auto logPasses = [&]() {
-		for (int playerIndex : view.turnOrder) {
-			if (!didAny[playerIndex]) {
-				const std::string f = view.players[playerIndex]->getFactionName();
-				ctx.announce(EventType::PLAYER_PASSED, f + " neither ships nor moves", f);
-			}
-		}
+	// Announced when the player is done, so the table sees the turn go round.
+	auto logPass = [&](int playerIndex) {
+		if (didAny[playerIndex]) return;
+		const std::string f = view.players[playerIndex]->getFactionName();
+		ctx.announce(EventType::PLAYER_PASSED, f + " neither ships nor moves", f);
 	};
 
 	int guildIndex = -1;
@@ -273,8 +271,8 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 		for (int playerIndex : view.turnOrder) {
 			executeShipmentForPlayer(playerIndex);
 			executeMovementForPlayer(playerIndex);
+			logPass(playerIndex);
 		}
-		logPasses();
 		return;
 	}
 
@@ -287,10 +285,11 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 		for (int playerIndex : nonGuildOrder) {
 			executeShipmentForPlayer(playerIndex);
 			executeMovementForPlayer(playerIndex);
+			logPass(playerIndex);
 		}
 		executeShipmentForPlayer(guildIndex);
 		executeMovementForPlayer(guildIndex);
-		logPasses();
+		logPass(guildIndex);
 		return;
 	}
 
@@ -335,6 +334,7 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 		offerGuildInterrupt("after " + player->getFactionName() + " shipment");
 
 		executeMovementForPlayer(playerIndex);
+		logPass(playerIndex);
 
 		offerGuildInterrupt("after " + player->getFactionName() + " movement");
 	}
@@ -343,7 +343,7 @@ void ShipAndMovePhase::execute(PhaseContext& ctx) {
 	if (!guildShipmentTaken || !guildMovementTaken) {
 		offerGuildInterrupt("end of phase");
 	}
-	logPasses();
+	logPass(guildIndex);
 	// New allies may still share a territory: one of them loses its forces there.
 	resolveAlliesSharingTerritories(ctx);
 }

@@ -231,6 +231,7 @@ void BeneGesseritAbility::onOtherFactionShipped(PhaseContext& ctx, int shippingF
 			e.playerFaction = "Bene Gesserit";
 			e.territory = sink;
 			e.unitCount = 1;
+			e.details = {{"free_advisor", "1"}};   // not their own shipment
 			ctx.logger->logEvent(e);
 		}
 		return;
@@ -270,6 +271,7 @@ void BeneGesseritAbility::onOtherFactionShipped(PhaseContext& ctx, int shippingF
 		e.playerFaction = "Bene Gesserit";
 		e.territory = destinationTerritory;
 		e.unitCount = 1;
+		e.details = {{"free_advisor", "1"}};   // not their own shipment
 		e.spiceValue = 0;
 		ctx.logger->logEvent(e);
 	}

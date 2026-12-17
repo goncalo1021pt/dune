@@ -27,11 +27,16 @@ const SECONDS := {
 	# Shipping and moving
 	"UNITS_SHIPPED": 1.9,
 	"UNITS_MOVED": 1.9,
+	# Revival, collection and the Mentat Pause
+	"FORCES_REVIVED": 1.2,
+	"LEADER_REVIVED": 1.6,
+	"SPICE_COLLECTED": 1.2,
+	"STRONGHOLDS_COUNTED": 3.0,
 	# Battles
 	"BATTLE_STARTED": 2.0,
 	"BATTLE_PLANS_REVEALED": 3.5,
 	"TRAITOR_REVEALED": 3.0,
-	"BATTLE_RESOLVED": 2.2,
+	"BATTLE_RESOLVED": 3.5,
 	# Cards and powers: rare, and they change what happens next
 	"TREACHERY_CARD_PLAYED": 2.4,
 	"FACTION_ABILITY_USED": 1.6,

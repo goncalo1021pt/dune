@@ -93,6 +93,9 @@ func show_event(ev: Dictionary) -> void:
 				"from": str(d.get("from", "")), "color": color})
 		"SPICE_BLOWN":
 			_add({"kind": "pulse", "territory": terr, "color": SPICE_GOLD})
+		"SPICE_COLLECTED":
+			if str(ev.get("phase", "")) == "SPICE_COLLECTION":
+				_add({"kind": "pulse", "territory": terr, "color": color})
 		"UNITS_KILLED":
 			if str(ev.get("message", "")).begins_with("Shai-Hulud"):
 				_add({"kind": "pulse", "territory": terr, "color": WORM_RED})

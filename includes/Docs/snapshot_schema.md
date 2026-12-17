@@ -169,10 +169,13 @@ names dealt at setup; `details` has only how many), `card` (`BIDDING_STARTED`, `
 | `PHASE_STARTED` | a phase begins, even one where nothing happens; the message is its title, "Spice Blow" (#152) |
 | `BIDDING_STARTED` / `BIDDING_ENDED` | a card goes up for auction (`details.card_number`, `details.card_count`, `details.bidders`: the factions that may bid) / bidding is over |
 | `BID_PLACED` | a bid; `details.bid` |
-| `PLAYER_PASSED` | passes a bid, or neither ships nor moves |
+| `PLAYER_PASSED` | passes a bid, or neither ships nor moves (announced when their turn to ship and move ends) |
 | `CARD_WON` | wins an auction (`details.card_number`, `details.price`) or draws a bonus card; the card is never named |
 | `TREACHERY_CARD_PLAYED` | a card is played; `details.card`, `details.window` (`BattlePlan` for battle cards, already in the plans line) |
-| `FORCES_REVIVED` | forces back from the tanks |
+| `FORCES_REVIVED` | forces back from the tanks: `unit_count`, `details.free`, `details.paid` (for `details.spice`), `details.emperor` (paid by the Emperor). Without a faction: nobody revives anything this turn |
+| `LEADER_REVIVED` | `details.leader`, `details.spice` |
+| `SPICE_COLLECTED` | in the Spice Collection phase without a faction: nobody collects |
+| `STRONGHOLDS_COUNTED` | Mentat Pause, before anyone wins (#156): `details.<stronghold>` = the factions holding it (comma-separated, `""` = nobody), `details.needed` and `details.needed_allied` = strongholds to win |
 | `SPICE_BLOWN` / `WORM_APPEARED` | in the Spice Blow phase, one event per Spice card turned over: `details.card` (the territory, or `"Shai-Hulud"`), `details.pile` (`A` / `B`, double blow only), `details.spice`. Without `details.card`, `SPICE_BLOWN` is spice the storm destroyed |
 | `SPICE_CHARITY` | a faction receives CHOAM Charity (`spice_value`); without a faction, nobody needed it |
 | `FACTION_ABILITY_USED` | a public faction power: Voice, the prescience question (not its answer), advisor flips |
@@ -181,7 +184,7 @@ names dealt at setup; `details` has only how many), `card` (`BIDDING_STARTED`, `
 | `ALLIANCE_FORMED` / `ALLIANCE_BROKEN` | `details.a`, `details.b`: the two factions |
 | `GAME_ENDED` | `details.winners`: comma-separated factions (two when allies win together) |
 | `UNITS_MOVED` | a move or a Fremen worm ride to `territory`; `details.from` is where the forces left (#72) |
-| `UNITS_SHIPPED` | a shipment to `territory`; a cross-ship also has `details.from` (#72) |
+| `UNITS_SHIPPED` | a shipment to `territory`; `details.free_advisor` when it is the Bene Gesserit's free force along with another's shipment; a cross-ship also has `details.from` (#72) |
 | `STORM_PLACED` / `STORM_MOVED` | `details.to` (and `details.from` for a move): storm sectors, as strings (#72). `details.move`: how far; `details.dials`: the two dials (`"2,3"`), or `details.weather_control`: who set it; neither = the Storm Deck |
 
 ### Battle events (#56)

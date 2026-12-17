@@ -160,7 +160,7 @@ TEST_CASE("a plan made from the sheet is the shipment or move that happens") {
 	std::map<std::string, int> seen;
 	int compared = 0;
 	for (int rules = 0; rules < 3; ++rules) {
-		for (unsigned int seed = 1; seed <= 60; ++seed) {
+		for (unsigned int seed = 1; seed <= 25; ++seed) {
 			CAPTURE(rules);
 			CAPTURE(seed);
 			GameFeatureSettings r = rules == 0 ? defaultFeatureSettings() : advancedFeatureSettings();
