@@ -114,6 +114,9 @@ struct Event {
 	// wins Lasgun for 5 spice" for Harkonnen and Atreides (prescience).
 	std::string privateMessage;
 	std::vector<int> knownBy;
+	// Structured facts of the secret, for a UI that shows it (#155), e.g.
+	// {"card": "Lasgun"}. Only for knownBy, like privateMessage.
+	std::map<std::string, std::string> privateDetails;
 
 	// Multiplayer redaction. Defaults to Public; sites that emit hidden info
 	// (private card draws, blind bids, BG prediction setup) should set

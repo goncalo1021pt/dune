@@ -94,7 +94,7 @@ TEST_CASE("every bid and pass is logged, and the winning bid is the price") {
 				CHECK(bid > lastBid);   // every bid raises
 				lastBid = bid;
 				lastBidder = e["player_faction"];
-			} else if (type == "CARD_WON" && e.count("details")) {
+			} else if (type == "CARD_WON" && e.count("details") && e["details"].count("price")) {
 				++auctions;
 				CHECK(e["player_faction"] == lastBidder);
 				// ... unless a Karama took the card for nothing.
@@ -173,7 +173,12 @@ TEST_CASE("secrets reach only the players who know them (#87)") {
 			if ((e["phase"] == "SETUP" || e["phase"] == "BIDDING") && type != "TREACHERY_CARD_PLAYED") {
 				CHECK_FALSE(namesAny(msg, cards));
 				CHECK_FALSE(namesAny(msg, leaders));
+				if (e.count("details")) {   // nor do the public details (#155)
+					CHECK_FALSE(namesAny(e["details"].dump(), cards));
+					CHECK_FALSE(namesAny(e["details"].dump(), leaders));
+				}
 			}
+			if (e.count("private_details")) CHECK_FALSE(knownBy.empty());
 			if (type == "BIDDING_STARTED") {
 				CHECK(knownBy == std::vector<int>{atreides});   // prescience sees each card
 				CHECK(namesAny(e["private_message"].get<std::string>(), cards));

@@ -38,6 +38,7 @@ const NameLinks := preload("res://scripts/ui/name_links.gd")
 const Pacing := preload("res://scripts/game/pacing.gd")
 const PaceBar := preload("res://scenes/game/pace_bar.gd")
 const MomentView := preload("res://scenes/game/moment_view.gd")
+const PhaseStage := preload("res://scenes/game/phase_stage.gd")
 const GameRules := preload("res://scripts/game/game_rules.gd")
 const FACTIONS := ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"]
 const LOG_LINES := 2000   # a whole 10-turn game, so you can scroll back to the start
@@ -61,6 +62,9 @@ var highlights: Control = null
 var pace: PaceBar = null
 var moment: MomentView = null
 var _phase_title := ""
+## Setup, storm, Spice Blow and charity on the table (#155).
+var stage: PhaseStage = null
+var _setup_shown := false
 ## The decision currently (or last) asked: tests check whose it was.
 var last_request: Dictionary = {}
 
@@ -97,6 +101,10 @@ func _ready() -> void:
 	_status_label.add_sibling(pace)
 	pace.set_watching(str(config.mode) == "watch")
 	pace.visible = is_paced()
+	stage = PhaseStage.new()
+	stage.name = "Stage"
+	stage.you = your_faction()
+	$Layout/MapArea.add_child(stage)
 	moment = MomentView.new()
 	moment.name = "Moment"
 	$Layout/MapArea.add_child(moment)
@@ -125,6 +133,8 @@ func _ready() -> void:
 	_results_button.pressed.connect(show_results)
 	_game_over.visible = false
 	battle_view.you = your_faction()
+	bidding_view.you = your_faction()
+	bidding_view.keep_open = is_paced()
 	Inspector.faction_source = faction_info
 	_apply_skin()
 	Settings.setting_changed.connect(func(section, key, _v):
@@ -149,6 +159,9 @@ func _ready() -> void:
 		if config.get("preview_battle", false):
 			battle_view.faction_names = FACTIONS
 			battle_view.show_sample()
+		if config.get("preview_setup", false):
+			moment.clear()
+			stage.show_sample()
 		if config.get("preview_ship", false):
 			ship_move.faction_names = ["Spacing Guild"]
 			ship_move.on_board = true
@@ -194,7 +207,7 @@ func asking() -> Control:
 		return fremen_setup
 	if ship_move != null and ship_move.visible:
 		return ship_move
-	if bidding_view.visible:
+	if bidding_view.is_asking():
 		return bidding_view
 	if decision_panel.visible:
 		return decision_panel
@@ -289,7 +302,7 @@ func _run_ai() -> void:
 		return
 	var rc: int = _session.run_to_end()
 	_refresh_snapshot()
-	_drain_events()
+	_take_events(_poll_events())
 	if rc != DuneSession.RESULT_DONE:
 		_status_label.text = "Engine stopped unexpectedly (code %d)." % rc
 		return
@@ -309,9 +322,15 @@ func _run_interactive() -> void:
 		while rc == DuneSession.RESULT_BEAT and pace.running_ahead():
 			rc = _session.step()
 			ran_ahead = true
+		var events := _poll_events()
+		if rc == DuneSession.RESULT_BEAT:
+			# A card or dial turned up is shown before what it does to the board.
+			await _show_turned_up(events)
+			if _stop_requested or _session == null:
+				return
 		# The board first, so the events' highlights and log links use it.
 		_refresh_snapshot()
-		var seen := _drain_events()
+		var seen := _take_events(events)
 		await _play_battle_events()
 		if _stop_requested or _session == null:
 			return
@@ -323,6 +342,8 @@ func _run_interactive() -> void:
 			continue
 		moment.clear()
 		pace.arrived()
+		if not bidding_view.auction_open():
+			bidding_view.visible = false
 		if rc == DuneSession.RESULT_DONE:
 			await battle_view.finish()
 			_running = false
@@ -369,6 +390,10 @@ func _run_interactive() -> void:
 		elif ship_move.handles(req):
 			panel = ship_move
 			ship_move.on_board = map_view.can_pick()
+		# Questions in the side column leave the table on screen.
+		stage.visible = stage.visible and panel == decision_panel
+		if panel != decision_panel and panel != bidding_view:
+			bidding_view.visible = false
 		panel.show_decision(req)
 		if panel == decision_panel:
 			offer_on_board(req)
@@ -397,17 +422,52 @@ func _show_moments(events: Array) -> void:
 			if _stop_requested:
 				return
 			_phase_title = str(ev.get("message", "")) if type == "PHASE_STARTED" else ""
+			bidding_view.visible = false
+			stage.visible = false
 			moment.show_banner(str(ev.get("message", "")),
 				str(MomentView.PHASES.get(str(ev.get("phase", "")), "")) if type == "PHASE_STARTED" else "")
 		elif battle_view.is_open():
 			moment.clear()   # the battle screen shows it
+		elif bidding_view.auction_open():
+			moment.clear()
+			bidding_view.watch(_bidding_status())
 		else:
+			bidding_view.visible = false
+			stage.show_stage()
 			moment.show_caption(message_for(ev, log_viewer()), faction, map_view._skin, knows_secret(ev, log_viewer()))
 		var who := "You" if not faction.is_empty() and faction == your_faction() else faction
 		_status_label.text = "   ·   ".join([who, _phase_title].filter(func(t): return not t.is_empty()))
 		await pace.wait(Pacing.seconds(ev, your_faction()))
 		if _stop_requested:
 			return
+
+# The table at the start, and the cards and dials that are turned up before
+# they change the board.
+func _show_turned_up(events: Array) -> void:
+	for ev in events:
+		if not _setup_shown and str(ev.get("phase", "")) == "SETUP":
+			_setup_shown = true
+			_refresh_snapshot()
+			stage.start_setup(_snapshot.get("players", []), str(config.mode) == "watch")
+			stage.show_stage()
+			moment.clear()
+			await pace.wait(Pacing.SETUP_TABLE)
+		elif stage.turns_up(ev):
+			stage.note(ev, knows_secret(ev, log_viewer()))
+			ev["turned_up"] = true
+			stage.show_stage(true)
+			moment.clear()
+			await pace.wait(Pacing.TURN_UP)
+		if _stop_requested:
+			return
+
+# A line about you for the auction screen, while others bid.
+func _bidding_status() -> String:
+	for p in _snapshot.get("players", []):
+		if str(p.get("faction_name", "")) == your_faction():
+			var hand: int = p.get("treachery_cards", []).size()
+			return "You have %d spice · %d card%s in hand" % [int(p.get("spice", 0)), hand, "" if hand == 1 else "s"]
+	return ""
 
 ## Longest the next question waits for the board highlights (#72).
 const HIGHLIGHT_WAIT_MS := 4000
@@ -608,21 +668,28 @@ func _destroy_session() -> void:
 
 # --- Reading engine state ---
 
-# Returns the events this viewer can see.
-func _drain_events() -> Array:
-	var seen := []
-	if _session == null:
-		return seen
-	var first_new := _log_lines.size()
-	while true:
+# Every event since the last time, parsed.
+func _poll_events() -> Array:
+	var out := []
+	while _session != null:
 		var ev_json := _session.poll_event()
 		if ev_json.is_empty():
 			break
 		var parsed: Variant = JSON.parse_string(ev_json)
 		if typeof(parsed) != TYPE_DICTIONARY:
 			continue
-		var ev: Dictionary = parsed
-		bidding_view.handle_event(ev)   # this card's bid history
+		out.append(parsed)
+	return out
+
+# Puts events in the log and on the screens that follow them. Returns the
+# ones this viewer can see.
+func _take_events(events: Array) -> Array:
+	var seen := []
+	var first_new := _log_lines.size()
+	for ev: Dictionary in events:
+		bidding_view.handle_event(ev, knows_secret(ev, log_viewer()))
+		if not ev.has("turned_up"):
+			stage.note(ev, knows_secret(ev, log_viewer()))
 		if str(config.mode) != "watch" and str(ev.get("type", "")) in BATTLE_EVENTS:
 			_battle_events.append(ev)
 		if str(ev.get("type", "")) == "GAME_ENDED":
@@ -729,7 +796,8 @@ func _refresh_snapshot() -> void:
 	battle_view.faction_names = names
 	ship_move.faction_names = names
 	traitor_pick.faction_names = names
-	_turn_label.text = "Turn %d · %s" % [int(game.get("turn", 0)), str(game.get("phase", "")).capitalize()]
+	var turn := int(game.get("turn", 0))
+	_turn_label.text = "Turn %d · %s" % [turn, str(game.get("phase", "")).capitalize()] if turn > 0 else "Setup"
 	var storm: Dictionary = map_view.storm_position()
 	var detail := "%s   ·   %s rules   ·   Seed %d" % [
 		("Storm in sector %d" % storm.sector) if storm.placed else "Storm at Storm Start",
@@ -841,3 +909,4 @@ func _apply_skin() -> void:
 	battle_view.set_skin(skin)
 	traitor_pick.set_skin(skin)
 	bidding_view.set_skin(skin)
+	stage.skin = skin

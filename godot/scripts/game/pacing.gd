@@ -12,16 +12,17 @@ const SECONDS := {
 	# Storm and spice
 	"STORM_PLACED": 2.2,
 	"STORM_MOVED": 2.8,
-	"WORM_APPEARED": 1.8,
-	"SPICE_BLOWN": 2.0,
+	"WORM_APPEARED": 1.4,
+	"SPICE_BLOWN": 1.6,
+	"SPICE_CHARITY": 1.2,
 	"UNITS_KILLED": 2.0,
 	"NEXUS": 1.8,
 	"ALLIANCE_FORMED": 2.0,
 	"ALLIANCE_BROKEN": 1.8,
 	# Bidding
 	"BIDDING_STARTED": 1.0,
-	"BID_PLACED": 0.9,
-	"CARD_WON": 1.6,
+	"BID_PLACED": 1.0,
+	"CARD_WON": 2.0,
 	"PLAYER_PASSED": 0.7,
 	# Shipping and moving
 	"UNITS_SHIPPED": 1.9,
@@ -39,6 +40,10 @@ const SECONDS := {
 const DEFAULT_SECONDS := 1.1
 ## Dealing cards and traitors at setup: one line per faction.
 const SETUP_SECONDS := 0.6
+## The table at the start of the game: who plays.
+const SETUP_TABLE := 2.5
+## A card or dial turned up, before what it does to the board.
+const TURN_UP := 1.5
 ## You know what you just did: your own actions stay less long.
 const OWN_ACTION := 0.6
 

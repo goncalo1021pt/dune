@@ -8,6 +8,7 @@ void ChoamCharityPhase::execute(PhaseContext& ctx) {
 		ctx.logger->logDebug("CHOAM_CHARITY Phase");
 	}
 	auto view = ctx.getChoamCharityView();
+	bool anyone = false;
 	for (size_t i = 0; i < view.players.size(); ++i) {
 		int currentSpice = view.players[i]->getSpice();
 		FactionAbility* ability = ctx.getAbility(i);
@@ -22,6 +23,7 @@ void ChoamCharityPhase::execute(PhaseContext& ctx) {
 		}
 
 		if (charityAmount > 0) {
+			anyone = true;
 			view.players[i]->addSpice(charityAmount);
 			
 			if (ctx.logger) {
@@ -34,4 +36,5 @@ void ChoamCharityPhase::execute(PhaseContext& ctx) {
 			}
 		}
 	}
+	if (!anyone) ctx.announce(EventType::SPICE_CHARITY, "Nobody needs CHOAM Charity this turn");
 }

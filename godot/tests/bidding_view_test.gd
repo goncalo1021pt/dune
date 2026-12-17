@@ -72,6 +72,48 @@ func _test() -> Variant:
 	_check(got[0] == "7", "the slider bids any amount")
 	view.queue_free()
 
+	# Between your bids the auction stays on screen, followed from its events.
+	view = BiddingView.new()
+	root.add_child(view)
+	view.you = "Fremen"
+	view.keep_open = true
+	var ev := func(type: String, who: String, details := {}, secret := false):
+		view.handle_event({"type": type, "phase": "BIDDING", "player_faction": who, "message": who + " " + type, "details": details,
+			"private_message": "secret", "private_details": {"card": "Lasgun"}}, secret)
+	ev.call("BIDDING_STARTED", "", {"card_number": "1", "card_count": "3", "bidders": "Fremen,Emperor,Harkonnen"})
+	_check(view.auction_open() and not view.visible, "an auction starts")
+	ev.call("BID_PLACED", "Emperor", {"bid": "3"})
+	ev.call("PLAYER_PASSED", "Harkonnen")
+	view.watch("You have 5 spice")
+	_check(view.visible and not view.is_asking(), "watching asks nothing")
+	_check(view._bid_big.text == "3" and view._bid_by.text.contains("Emperor"), "the bid so far")
+	_check(view.auction.still_in == ["Fremen", "Emperor"], "who is still in (%s)" % [view.auction.still_in])
+	_check(not view._controls.visible and view._waiting.text.contains("still bidding"), "no bid buttons, and where you stand")
+	_check(_cards(view).is_empty(), "the card stays face down")
+	var bid := _req(3, 10)
+	view.show_decision(bid)
+	_check(view.is_asking() and view._controls.visible, "your turn: the buttons are back")
+	_press_bid(view, 4)
+	_check(view.visible and not view.is_asking(), "after your bid it stays open")
+	ev.call("CARD_WON", "Fremen", {"card_number": "1", "price": "4"}, true)
+	view.watch()
+	_check(view._bid_by.text == "You win the card" and _cards(view) == ["Lasgun"], "you see the card you won")
+	ev.call("BIDDING_STARTED", "", {"card_number": "2", "card_count": "3", "bidders": "Fremen,Emperor"})
+	view.watch()
+	_check(_cards(view).is_empty() and view._bid_big.text == "—", "the next card is face down again")
+	view.handle_event({"type": "PHASE_STARTED", "phase": "REVIVAL"})
+	_check(not view.auction_open(), "the next phase ends it")
+	# Hot-seat: what one player sees doesn't stay for the next.
+	view.you = ""
+	ev.call("BIDDING_STARTED", "", {"card_number": "1", "card_count": "3", "bidders": "Atreides,Emperor"})
+	bid = _req(0, 10)
+	bid.context["card"] = "Shield"
+	view.show_decision(bid)
+	_check(_cards(view) == ["Shield"], "Atreides foresee the card while asked")
+	_press_bid(view, 1)
+	_check(_cards(view).is_empty() and view._you.text.is_empty(), "then it is face down, and their spice is gone")
+	view.queue_free()
+
 	# A real game as Fremen: every bid question is on the bidding screen.
 	router.go("game", {"seed": 42, "players": 6, "mode": "play", "faction": 2}, false)
 	await _until(func(): return current_scene != null and current_scene.has_method("asking"), 60)

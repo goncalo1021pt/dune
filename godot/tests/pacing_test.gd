@@ -44,7 +44,12 @@ func _test() -> Variant:
 		for title in ["Turn 1", "Storm", "Spice Blow", "CHOAM Charity", "Bidding", "Revival", "Shipment and Movement",
 				"Battle", "Spice Collection", "Mentat Pause"]:
 			_check(paced.banners.has(title), "%s: a banner announces %s" % [mode, title])
-		_check(paced.captions.any(func(t): return t.contains(" bids ")), "%s: bids are captioned" % mode)
+		_check(paced.bids > 0, "%s: the auction is on screen as others bid" % mode)
+		for what in ["setup", "storm", "spice", "charity"]:
+			_check(paced.stages.has(what), "%s: the table shows the %s" % [mode, what])
+		_check(paced.early == 0, "%s: a storm or Spice card is turned up before its effect (%d)" % [mode, paced.early])
+		var unasked := paced.stages.get("next_card", 0) as int
+		_check(unasked == 0 if mode == "play" else true, "the Harkonnen never see the Fremen's storm card")
 
 	await _test_clock()
 	return true
@@ -55,14 +60,27 @@ func _play(mode: String, paced: bool) -> Dictionary:
 	await _until(func(): return router.current_id == "game" and current_scene != null and current_scene.is_node_ready())
 	var g = current_scene
 	g.pace.time_scale = 1000.0
-	var out := {"together": 0, "banners": {}, "captions": []}
+	var out := {"together": 0, "banners": {}, "bids": 0, "stages": {}, "early": 0}
+	var turned := 0
 	var lines := 0
 	var deadline := Time.get_ticks_msec() + 120000
 	while not g.is_game_over() and Time.get_ticks_msec() < deadline:
 		if paced:
 			out.together = maxi(out.together, g._log_lines.size() - lines)
 			out.banners[g.moment.banner_text()] = true
-			out.captions.append(g.moment.caption_text())
+			if g.bidding_view.visible and not g.bidding_view.is_asking() and not g.bidding_view.history.is_empty():
+				out.bids += 1
+			if g.stage.visible:
+				out.stages[g.stage.kind] = true
+				if g.stage.storm.has("next"):
+					out.stages["next_card"] = 1
+				# A Spice card just turned up: its line isn't in the log yet.
+				if g.stage.kind == "spice" and g.stage.spice.size() != turned:
+					turned = g.stage.spice.size()
+					if g.moment.caption_text() == "" and turned > 0 and str(g._log_lines.back()).contains(g.stage.spice.back().text):
+						out.early += 1
+			else:
+				turned = 0
 		lines = g._log_lines.size()
 		if g.asking() != null:
 			g.answer_default()

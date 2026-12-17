@@ -27,13 +27,15 @@ const char* phaseLabel(gamePhase p) {
 
 void PhaseContext::announceSecret(EventType type, const std::string& publicMessage,
 	const std::string& privateMessage, const std::vector<int>& knownBy, const std::string& faction,
-	const std::string& territory, const std::map<std::string, std::string>& details) const {
+	const std::string& territory, const std::map<std::string, std::string>& details,
+	const std::map<std::string, std::string>& privateDetails) const {
 	if (!logger) return;
 	Event e(type, publicMessage, turnNumber, turnNumber > 0 ? phaseLabel(currentPhase) : "SETUP");
 	e.playerFaction = faction;
 	e.territory = territory;
 	e.details = details;
 	e.privateMessage = privateMessage;
+	e.privateDetails = privateDetails;
 	for (int i : knownBy) {   // sorted, no duplicates, valid seats only
 		if (i >= 0 && i < playerCount && std::find(e.knownBy.begin(), e.knownBy.end(), i) == e.knownBy.end()) {
 			e.knownBy.push_back(i);
