@@ -156,7 +156,7 @@ void StormPhase::execute(PhaseContext& ctx) {
 		if (fremen >= 0) {
 			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
 				"Fremen foresee the storm moving " + std::to_string(view.nextStormCard) + " sectors next turn",
-				{fremen}, "Fremen");
+				{fremen}, "Fremen", "", {}, {{"storm_card", std::to_string(view.nextStormCard)}});
 		}
 	};
 
@@ -169,7 +169,9 @@ void StormPhase::execute(PhaseContext& ctx) {
 	std::uniform_int_distribution<> dial(1, 3);
 
 	if (view.turnNumber == 1) {
-		const int move = firstDial(view.rng) + firstDial(view.rng);
+		const int dialA = firstDial(view.rng);
+		const int dialB = firstDial(view.rng);
+		const int move = dialA + dialB;
 		view.stormSector = kStormStartSector;
 		moveStorm(move, view.stormSector);
 		view.lastStormCard = move;
@@ -184,7 +186,8 @@ void StormPhase::execute(PhaseContext& ctx) {
 				"Storm placed at sector " + std::to_string(view.stormSector),
 				ctx.turnNumber, "STORM");
 			e.territory = std::to_string(view.stormSector);
-			e.details = {{"to", std::to_string(view.stormSector)}};
+			e.details = {{"to", std::to_string(view.stormSector)}, {"move", std::to_string(move)},
+				{"dials", std::to_string(dialA) + "," + std::to_string(dialB)}};
 			ctx.logger->logEvent(e);
 		}
 		logFremenStormPrescience();
@@ -192,6 +195,7 @@ void StormPhase::execute(PhaseContext& ctx) {
 	}
 
 	int prevSector = view.stormSector;
+	std::string dials;   // the two dials, when they moved the storm
 	if (deck) {
 		if (!view.hasNextStormCard) {
 			view.nextStormCard    = drawStormCard(view.stormDeck, view.rng);
@@ -199,7 +203,10 @@ void StormPhase::execute(PhaseContext& ctx) {
 		}
 		view.lastStormCard = view.nextStormCard;
 	} else {
-		view.lastStormCard = dial(view.rng) + dial(view.rng);
+		const int dialA = dial(view.rng);
+		const int dialB = dial(view.rng);
+		view.lastStormCard = dialA + dialB;
+		dials = std::to_string(dialA) + "," + std::to_string(dialB);
 	}
 	view.hasNextStormCard = false;
 
@@ -234,7 +241,11 @@ void StormPhase::execute(PhaseContext& ctx) {
 			", now sector " + std::to_string(view.stormSector) + ")",
 			ctx.turnNumber, "STORM");
 		e.spiceValue = view.lastStormCard;
-		e.details = {{"from", std::to_string(prevSector)}, {"to", std::to_string(view.stormSector)}};
+		e.details = {{"from", std::to_string(prevSector)}, {"to", std::to_string(view.stormSector)},
+			{"move", std::to_string(view.lastStormCard)}};
+		// What moved it: Weather Control, the Storm Deck or the dials.
+		if (weatherController >= 0) e.details["weather_control"] = ctx.players[weatherController]->getFactionName();
+		else if (!dials.empty()) e.details["dials"] = dials;
 		ctx.logger->logEvent(e);
 	}
 

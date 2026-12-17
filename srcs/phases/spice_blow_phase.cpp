@@ -219,6 +219,12 @@ void SpiceBlowPhase::execute(PhaseContext& ctx) {
 	const bool firstTurn = view.turnNumber <= 1;
 	const bool fremenPlaceWorms = ctx.featureSettings.fremenExtraWorms && findFremenPlayerIndex(ctx) >= 0;
 	std::vector<spiceCard> setAside;
+	// Each card turned over is one event that says which card it was (#155).
+	auto turned = [&](const spiceCard& card, int pile) {
+		std::map<std::string, std::string> d = {{"card", card.type == spiceCardType::WORM ? "Shai-Hulud" : card.territoryName}};
+		if (doubleBlow) d["pile"] = pile == 0 ? "A" : "B";
+		return d;
+	};
 
 	for (int blowIndex = 0; blowIndex < blowCount; ++blowIndex) {
 		const int pile = doubleBlow ? blowIndex : 0;
@@ -228,7 +234,8 @@ void SpiceBlowPhase::execute(PhaseContext& ctx) {
 			if (card.type == spiceCardType::WORM) {
 				if (firstTurn) {
 					setAside.push_back(card);
-					ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud is set aside (no worms on the first turn)");
+					ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud is set aside (no worms on the first turn)", "", "",
+						turned(card, pile));
 					continue;
 				}
 				nexus = true;
@@ -237,18 +244,19 @@ void SpiceBlowPhase::execute(PhaseContext& ctx) {
 					const std::string target = lastTerritoryOn(pile == 1 ? view.spiceDeck.getDiscardPileB()
 						: view.spiceDeck.getDiscardPileA());
 					if (target.empty() || view.map.getTerritory(target) == nullptr) {
-						ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud appears, but there is nothing to devour yet");
+						ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud appears, but there is nothing to devour yet", "", "",
+							turned(card, pile));
 					} else {
-						ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud strikes " + target, "", target);
+						ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud strikes " + target, "", target, turned(card, pile));
 						resolveWormOnTerritory(target, view.map, &ctx);
 					}
 				} else {
 					const std::string target = fremenPlaceWorms ? chooseFremenWormDestination(ctx) : "";
 					if (target.empty()) {
-						ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud appears again, with no effect");
+						ctx.announce(EventType::WORM_APPEARED, "Shai-Hulud appears again, with no effect", "", "", turned(card, pile));
 					} else {
 						ctx.announce(EventType::WORM_APPEARED,
-							"Shai-Hulud appears again: Fremen send it to " + target, "Fremen", target);
+							"Shai-Hulud appears again: Fremen send it to " + target, "Fremen", target, turned(card, pile));
 						resolveWormOnTerritory(target, view.map, &ctx);
 					}
 				}
@@ -266,6 +274,8 @@ void SpiceBlowPhase::execute(PhaseContext& ctx) {
 						ctx.turnNumber, "SPICE_BLOW");
 					e.territory = card.territoryName;
 					e.spiceValue = card.spiceAmount;
+					e.details = turned(card, pile);
+					e.details["spice"] = std::to_string(card.spiceAmount);
 					ctx.logger->logEvent(e);
 				}
 			}

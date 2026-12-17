@@ -115,7 +115,8 @@ struct PhaseContext {
 	// never in publicMessage or details.
 	void announceSecret(EventType type, const std::string& publicMessage, const std::string& privateMessage,
 		const std::vector<int>& knownBy, const std::string& faction = "", const std::string& territory = "",
-		const std::map<std::string, std::string>& details = {}) const;
+		const std::map<std::string, std::string>& details = {},
+		const std::map<std::string, std::string>& privateDetails = {}) const;
 
 	// One-question decisions for player `playerIndex`: a human seat is asked
 	// (with `topic` and `context`), an AI seat answers `aiAnswer`.

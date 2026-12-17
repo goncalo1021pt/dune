@@ -1,6 +1,7 @@
 extends PanelContainer
 
-# Bidding screen (#93): covers the board while you bid on a treachery card.
+# Bidding screen (#93, #155): covers the board for the whole auction, with each
+# bid as it happens, and asks for yours when it's your turn.
 # Shows the card up for auction (face down; Atreides see it, by prescience),
 # the high bid and who holds it, who is still in, this card's bids so far,
 # your spice and hand room, and one-click bids: Pass, the minimum raise,
@@ -9,8 +10,13 @@ extends PanelContainer
 # game.gd sends it the bid question (topic "bidding.bid", whose context has
 # the auction: card_number, card_count, current_bid, high_bidder, still_in,
 # spice, hand, hand_limit, and card for Atreides) and the auction's events
-# (handle_event), for the history.
+# (handle_event), which are enough to follow it.
 #   if view.handles(req): view.show_decision(req); value = await view.submitted
+#   if view.auction_open(): view.watch(status)     between questions
+#
+# Hidden information: the card is face down unless this viewer knows it (the
+# event's private_details), or the player being asked foresees it (hot-seat:
+# only while they are asked).
 
 signal submitted(value: String)
 
@@ -27,8 +33,17 @@ var primary: Button = null
 ## This card's bids and passes so far, oldest first.
 var history: Array[String] = []
 
+## Your faction in Play mode ("" otherwise).
+var you := ""
+
 var _skin = null
 var _req: Dictionary = {}
+## The auction so far: {number, count, bid, high, still_in, card, winner, price}; {} = none.
+var auction: Dictionary = {}
+## Stays open between your bids (a paced game).
+var keep_open := false
+var _controls: Control
+var _waiting: Label
 var _title: Label
 var _card_slot: CenterContainer
 var _bid_big: Label
@@ -52,15 +67,65 @@ func handles(req: Dictionary) -> bool:
 	return str(req.get("topic", "")) == "bidding.bid"
 
 ## Auction events, to keep this card's history: BIDDING_STARTED (a new card)
-## clears it, BID_PLACED / PLAYER_PASSED add a line.
-func handle_event(ev: Dictionary) -> void:
+## clears it, BID_PLACED / PLAYER_PASSED add a line. `secret`: this viewer
+## knows the event's secret.
+func handle_event(ev: Dictionary, secret := false) -> void:
 	var type := str(ev.get("type", ""))
+	if type == "PHASE_STARTED":
+		auction = {}
 	if str(ev.get("phase", "")) != "BIDDING":
 		return
-	if type == "BIDDING_STARTED":
-		history.clear()
-	elif type in ["BID_PLACED", "PLAYER_PASSED"]:
-		history.append(str(ev.get("message", "")))
+	var d: Dictionary = ev.get("details", {})
+	var known: Dictionary = ev.get("private_details", {}) if secret else {}
+	var who := str(ev.get("player_faction", ""))
+	match type:
+		"BIDDING_STARTED":
+			history.clear()
+			auction = {"number": str(d.get("card_number", "?")), "count": str(d.get("card_count", "?")), "bid": 0, "high": "",
+				"still_in": Array(str(d.get("bidders", "")).split(",", false)), "card": str(known.get("card", "")), "winner": ""}
+		"BID_PLACED":
+			history.append(str(ev.get("message", "")))
+			auction["bid"] = int(d.get("bid", 0))
+			auction["high"] = who
+		"PLAYER_PASSED":
+			history.append(str(ev.get("message", "")))
+			auction.get("still_in", []).erase(who)
+		"CARD_WON":
+			history.append(str(ev.get("private_message" if secret else "message", "")))
+			if d.has("price") and not auction.is_empty():
+				auction["winner"] = who
+				auction["price"] = int(d.price)
+				if known.has("card"):
+					auction["card"] = str(known.card)
+		"BIDDING_ENDED":
+			auction = {}
+		_:
+			# What else happens at the auction: who is paid, cards played.
+			var text := str(ev.get("private_message" if secret else "message", ""))
+			if not auction.is_empty() and not text.is_empty():
+				history.append(text)
+
+## A card is up for auction.
+func auction_open() -> bool:
+	return not auction.is_empty()
+
+func is_asking() -> bool:
+	return visible and not _req.is_empty()
+
+## Shows the auction without asking anything. `status` is a line about you.
+func watch(status := "") -> void:
+	if _title == null:
+		_build()
+	_req = {}
+	primary = null
+	_show_auction(str(auction.get("card", "")))
+	_you.text = status
+	_controls.visible = false
+	var you_in: bool = auction.still_in.has(you)
+	_waiting.text = "" if you.is_empty() or not str(auction.winner).is_empty() else \
+		("You are still bidding" if you_in else "You are out of this auction")
+	_waiting.visible = true
+	visible = true
 
 func show_decision(req: Dictionary) -> void:
 	if _title == null:
@@ -69,19 +134,14 @@ func show_decision(req: Dictionary) -> void:
 	var c: Dictionary = req.get("context", {})
 	var current := int(c.get("current_bid", 0))
 	var spice := int(req.get("int_max", c.get("spice", 0)))
-	_title.text = "Auction · card %s of %s" % [str(c.get("card_number", "?")), str(c.get("card_count", "?"))]
-
-	# The card: face down, unless you're Atreides.
-	_clear(_card_slot)
-	var seen := str(c.get("card", ""))
-	_card_slot.add_child(CardArt.card_tile(seen, _skin, CARD) if not seen.is_empty()
-		else CardArt.blank_tile("?", CARD, true))
-	if not seen.is_empty():
-		_card_slot.get_child(0).set_meta("note", "You foresee this card (Atreides prescience).")
-
 	var high := str(c.get("high_bidder", ""))
-	_bid_big.text = str(current) if not high.is_empty() else "—"
-	_bid_by.text = ("high bid by %s" % high) if not high.is_empty() else "No bid yet"
+	# The question says it all, also without the events before it.
+	auction.merge({"number": str(c.get("card_number", "?")), "count": str(c.get("card_count", "?")), "bid": current,
+		"high": high, "still_in": Array(str(c.get("still_in", "")).split(",", false)), "winner": ""}, true)
+	var seen := str(c.get("card", ""))
+	_show_auction(seen)
+	_controls.visible = true
+	_waiting.visible = false
 	# `spice` (int_max) is what you can bid: your own plus what your ally lets you use (#107).
 	var from_ally := int(c.get("ally_spice", 0))
 	# ... and what the Emperor backs you with (house rule, #124).
@@ -100,12 +160,6 @@ func show_decision(req: Dictionary) -> void:
 		("\nYou foresee: " + seen) if not seen.is_empty() else ""]
 	if karama:
 		_you.text += "\nKarama: you may bid more than you have, and take the card without paying"
-
-	_clear(_bidders)
-	for f in str(c.get("still_in", "")).split(",", false):
-		_bidders.add_child(_chip(f, f == high))
-	var shown := history.slice(maxi(0, history.size() - HISTORY_LINES))
-	_history.text = "\n".join(shown) if not shown.is_empty() else "No bids on this card yet."
 
 	# Bids: the minimum raise up to all your spice.
 	var lo := current + 1
@@ -131,18 +185,45 @@ func show_decision(req: Dictionary) -> void:
 	visible = true
 	_slider.grab_focus.call_deferred()
 
+# The part that is the same whether you are asked or not. `card`: its name, if
+# it may be shown face up.
+func _show_auction(card: String) -> void:
+	_title.text = "Auction · card %s of %s" % [auction.number, auction.count]
+	_clear(_card_slot)
+	_card_slot.add_child(CardArt.card_tile(card, _skin, CARD) if not card.is_empty() else CardArt.blank_tile("?", CARD, true))
+	var won := str(auction.get("winner", ""))
+	if not card.is_empty() and won.is_empty():
+		_card_slot.get_child(0).set_meta("note", "You foresee this card (Atreides prescience).")
+	var high := str(auction.high)
+	if not won.is_empty():
+		_bid_big.text = str(auction.price)
+		_bid_by.text = "%s wins the card" % won if won != you else "You win the card"
+	else:
+		_bid_big.text = str(auction.bid) if not high.is_empty() else "—"
+		_bid_by.text = ("high bid by %s" % high) if not high.is_empty() else "No bid yet"
+	_clear(_bidders)
+	for f in auction.still_in:
+		_bidders.add_child(_chip(f, f == high))
+	var shown := history.slice(maxi(0, history.size() - HISTORY_LINES))
+	_history.text = "\n".join(shown) if not shown.is_empty() else "No bids on this card yet."
+
 func press_primary() -> void:
-	if visible and primary != null:
+	if is_asking() and primary != null:
 		primary.pressed.emit()
 
 func _answer(amount: int) -> void:
-	visible = false
 	_req = {}
+	if keep_open and auction_open():
+		get_viewport().gui_release_focus()
+		# In hot-seat the next player must not read your spice.
+		watch(_you.text.get_slice("\n", 0) if not you.is_empty() else "")
+	else:
+		visible = false
 	submitted.emit(str(amount))
 
 func _unhandled_input(event: InputEvent) -> void:
 	# Enter bids the slider's amount.
-	if visible and event.is_action_pressed("ui_accept"):
+	if is_asking() and event.is_action_pressed("ui_accept"):
 		get_viewport().set_input_as_handled()
 		_answer(int(_slider.value))
 
@@ -200,17 +281,31 @@ func _build() -> void:
 
 	_history = _label("", 15, MUTED)
 	_history.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_history.custom_minimum_size.y = 22 * HISTORY_LINES
 	root.add_child(_history)
+
+	# Your bid, or a line about it while others bid; the same height, so
+	# nothing jumps.
+	var bottom := PanelContainer.new()
+	bottom.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	bottom.custom_minimum_size.y = 112
+	root.add_child(bottom)
+	_waiting = _label("", 18, MUTED)
+	_waiting.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bottom.add_child(_waiting)
+	_controls = VBoxContainer.new()
+	_controls.add_theme_constant_override("separation", 16)
+	bottom.add_child(_controls)
 
 	_quick = HBoxContainer.new()
 	_quick.alignment = BoxContainer.ALIGNMENT_CENTER
 	_quick.add_theme_constant_override("separation", 10)
-	root.add_child(_quick)
+	_controls.add_child(_quick)
 
 	var custom := HBoxContainer.new()
 	custom.alignment = BoxContainer.ALIGNMENT_CENTER
 	custom.add_theme_constant_override("separation", 10)
-	root.add_child(custom)
+	_controls.add_child(custom)
 	custom.add_child(_label("Or bid", 16, MUTED))
 	_slider = HSlider.new()
 	_slider.step = 1.0

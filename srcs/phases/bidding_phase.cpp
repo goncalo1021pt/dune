@@ -117,14 +117,6 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 				t == treacheryCardType::WEAPON_SPECIAL || t == treacheryCardType::DEFENSE_POISON ||
 				t == treacheryCardType::DEFENSE_PROJECTILE;
 		}
-		// Cards are auctioned face down; Atreides prescience sees each one.
-		const int atreides = ctx.playerOf("Atreides");
-		const std::string upMsg = "Card " + std::to_string(cardIdx + 1) + " of " +
-			std::to_string(auctionCards.size()) + " up for auction";
-		ctx.announceSecret(EventType::BIDDING_STARTED, upMsg,
-			upMsg + " (Atreides foresee: " + auctionCards[cardIdx].name + ")",
-			atreides >= 0 ? std::vector<int>{atreides} : std::vector<int>{});
-
 		// Build bidders for this card (skip players who became full during earlier auctions).
 		std::vector<int> eligibleThisCard;
 		for (int pIdx : eligiblePlayers) {
@@ -134,6 +126,18 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 				eligibleThisCard.push_back(pIdx);
 			}
 		}
+
+		// Cards are auctioned face down; Atreides prescience sees each one.
+		std::string bidders;
+		for (int pIdx : eligibleThisCard) bidders += (bidders.empty() ? "" : ",") + view.players[pIdx]->getFactionName();
+		const int atreides = ctx.playerOf("Atreides");
+		const std::string upMsg = "Card " + std::to_string(cardIdx + 1) + " of " +
+			std::to_string(auctionCards.size()) + " up for auction";
+		ctx.announceSecret(EventType::BIDDING_STARTED, upMsg,
+			upMsg + " (Atreides foresee: " + auctionCards[cardIdx].name + ")",
+			atreides >= 0 ? std::vector<int>{atreides} : std::vector<int>{}, "", "",
+			{{"card_number", std::to_string(cardIdx + 1)}, {"card_count", std::to_string(auctionCards.size())}, {"bidders", bidders}},
+			{{"card", auctionCards[cardIdx].name}});
 
 		if (eligibleThisCard.empty()) {
 			if (ctx.logger) {
@@ -183,7 +187,8 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 			winnerName + " wins card " + std::to_string(cardIdx + 1) + paid,
 			winnerName + " wins " + auctionCards[cardIdx].name + paid,
 			{winner, atreides}, winnerName, "",
-			{{"card_number", std::to_string(cardIdx + 1)}, {"price", std::to_string(lastWinningBid)}});
+			{{"card_number", std::to_string(cardIdx + 1)}, {"price", std::to_string(lastWinningBid)}},
+			{{"card", auctionCards[cardIdx].name}});
 		
 		// Notify faction about winning a card (Harkonnen draws bonus card here)
 		FactionAbility* winnerAbility = ctx.getAbility(winner);

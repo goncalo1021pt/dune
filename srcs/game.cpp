@@ -231,14 +231,16 @@ void Game::dealTraitors(PhaseContext& ctx) {
 		}
 		if (ability && ability->keepsAllTraitorCards()) {
 			std::string names;
+			std::string traitorNames;
 			for (const auto& c : drawn) {
+				traitorNames += (traitorNames.empty() ? "" : ",") + c.name;
 				player->addTraitorCard(c.name);
 				names += (names.empty() ? "" : ", ") + c.name;
 			}
 			ctx.announceSecret(EventType::FACTION_ABILITY_USED,
 				player->getFactionName() + " keep all " + std::to_string(DRAWN) + " traitor cards",
 				player->getFactionName() + " keep all " + std::to_string(DRAWN) + " traitor cards: " + names,
-				{i}, player->getFactionName());
+				{i}, player->getFactionName(), "", {{"traitors", std::to_string(DRAWN)}}, {{"traitors", traitorNames}});
 			continue;
 		}
 
@@ -283,7 +285,7 @@ void Game::dealTraitors(PhaseContext& ctx) {
 		ctx.announceSecret(EventType::FACTION_ABILITY_USED,
 			player->getFactionName() + " keep 1 traitor card",
 			player->getFactionName() + " keep " + candidates[pick].name + " as traitor (not traitors: " + discarded + ")",
-			{i}, player->getFactionName());
+			{i}, player->getFactionName(), "", {{"traitors", "1"}}, {{"traitors", candidates[pick].name}});
 	}
 }
 
@@ -392,12 +394,15 @@ void Game::initializeGame() {
 	// Starting treachery cards (dealt above, face down): each player knows its own.
 	for (int i = 0; i < playerCount; ++i) {
 		const auto& hand = players[i]->getTreacheryCards();
-		std::string names;
-		for (size_t k = 0; k < hand.size(); ++k) names += (k ? ", " : "") + hand[k];
+		std::string names, cards;
+		for (size_t k = 0; k < hand.size(); ++k) {
+			names += (k ? ", " : "") + hand[k];
+			cards += (k ? "," : "") + hand[k];
+		}
 		const std::string f = players[i]->getFactionName();
 		tempCtx.announceSecret(EventType::CARD_WON,
 			f + " receive " + countOf(static_cast<int>(hand.size()), "treachery card", "treachery cards"),
-			f + " receive " + names, {i}, f);
+			f + " receive " + names, {i}, f, "", {{"cards", std::to_string(hand.size())}}, {{"cards", cards}});
 	}
 	dealTraitors(tempCtx);
 	for (int i = 0; i < playerCount; ++i) {

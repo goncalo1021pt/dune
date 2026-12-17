@@ -52,6 +52,7 @@ Then each faction's spice, and the log of everything that happened.
 Hover over any card, leader or faction, or its coloured name in the log, to preview it; click to see it large with its rules. A faction's sheet shows its abilities under the rules you are playing, and what everyone can see of it now. Where a click would choose it, as in battle or Game Setup, right-click instead. The game waits while you read, and nothing is answered.
 
 [font_size=24]Pace[/font_size]
+Cards and dials are turned up before they change the board: what moves the storm, each Spice card, who receives charity. An auction stays on screen from the first bid to the last. What only you may know, such as the Fremen's next Storm Card, is marked [i]Only you see this[/i].
 The game shows one action at a time, with a caption over the board. [b]Pause[/b] (P) holds it, [b]Next[/b] (Space) moves on at once, and [b]Skip ahead[/b] (N) plays on until your next decision. Settings → Gameplay sets the speed, from Relaxed to Instant.
 
 [font_size=24]Battles[/font_size]

@@ -80,6 +80,7 @@ std::string toJson(const Event& event) {
 	if (!event.knownBy.empty()) {
 		out["private_message"] = event.privateMessage;
 		out["known_by"] = event.knownBy;
+		if (!event.privateDetails.empty()) out["private_details"] = event.privateDetails;
 	}
 	return out.dump();
 }

@@ -132,7 +132,8 @@ to clients.
   "actor_faction":  <int>,      // -1 when not actor-private
   "details":        {<string>: <string>, ...},  // optional, see below
   "private_message": <string>,  // optional: what the players in known_by see instead
-  "known_by":       [<int>, ...] // optional: player indices who know the secret
+  "known_by":       [<int>, ...], // optional: player indices who know the secret
+  "private_details": {<string>: <string>, ...} // optional: the secret's facts, only for known_by (#155)
 }
 ```
 
@@ -154,6 +155,10 @@ means only `known_by` see the event at all (e.g. "Fremen foresee the storm
 moving 5 sectors next turn"). Secrets: starting treachery cards, auction
 cards (Atreides sees each one come up), the Harkonnen bonus card, traitor
 picks, the Bene Gesserit prediction, Fremen and Atreides prescience.
+Some also carry the secret's facts in `private_details`, with the same rule
+(never show them to anyone outside `known_by`): `cards` and `traitors` (comma-separated
+names dealt at setup; `details` has only how many), `card` (`BIDDING_STARTED`, `CARD_WON`),
+`storm_card` (the Fremen's next Storm Card).
 
 ### Game log events (#85)
 
@@ -162,13 +167,14 @@ picks, the Bene Gesserit prediction, Fremen and Atreides prescience.
 | `FORCES_PLACED` | setup: a faction's starting forces in a territory |
 | `TURN_STARTED` | a new turn (message `"Turn <n>"`) |
 | `PHASE_STARTED` | a phase begins, even one where nothing happens; the message is its title, "Spice Blow" (#152) |
-| `BIDDING_STARTED` / `BIDDING_ENDED` | a card goes up for auction / bidding is over |
+| `BIDDING_STARTED` / `BIDDING_ENDED` | a card goes up for auction (`details.card_number`, `details.card_count`, `details.bidders`: the factions that may bid) / bidding is over |
 | `BID_PLACED` | a bid; `details.bid` |
 | `PLAYER_PASSED` | passes a bid, or neither ships nor moves |
 | `CARD_WON` | wins an auction (`details.card_number`, `details.price`) or draws a bonus card; the card is never named |
 | `TREACHERY_CARD_PLAYED` | a card is played; `details.card`, `details.window` (`BattlePlan` for battle cards, already in the plans line) |
 | `FORCES_REVIVED` | forces back from the tanks |
-| `WORM_APPEARED` | Shai-Hulud on the spice blow |
+| `SPICE_BLOWN` / `WORM_APPEARED` | in the Spice Blow phase, one event per Spice card turned over: `details.card` (the territory, or `"Shai-Hulud"`), `details.pile` (`A` / `B`, double blow only), `details.spice`. Without `details.card`, `SPICE_BLOWN` is spice the storm destroyed |
+| `SPICE_CHARITY` | a faction receives CHOAM Charity (`spice_value`); without a faction, nobody needed it |
 | `FACTION_ABILITY_USED` | a public faction power: Voice, the prescience question (not its answer), advisor flips |
 | `PLAYER_DEAL` | house rules (#124): spice given or cards traded between players, or an offer turned down; `details.to`, `details.spice`. Only the two players' private message names the cards |
 | `NEXUS` | a Nexus starts (no faction), or a faction declines a proposed alliance |
@@ -176,7 +182,7 @@ picks, the Bene Gesserit prediction, Fremen and Atreides prescience.
 | `GAME_ENDED` | `details.winners`: comma-separated factions (two when allies win together) |
 | `UNITS_MOVED` | a move or a Fremen worm ride to `territory`; `details.from` is where the forces left (#72) |
 | `UNITS_SHIPPED` | a shipment to `territory`; a cross-ship also has `details.from` (#72) |
-| `STORM_PLACED` / `STORM_MOVED` | `details.to` (and `details.from` for a move): storm sectors, as strings (#72) |
+| `STORM_PLACED` / `STORM_MOVED` | `details.to` (and `details.from` for a move): storm sectors, as strings (#72). `details.move`: how far; `details.dials`: the two dials (`"2,3"`), or `details.weather_control`: who set it; neither = the Storm Deck |
 
 ### Battle events (#56)
 

@@ -1,0 +1,100 @@
+extends SceneTree
+
+# What the phases put on the table (scenes/game/phase_stage.gd, #155): who
+# plays and what they are dealt, what moves the storm, the Spice cards, who
+# gets charity; and secrets only for those who know them.
+#   godot --headless --path godot -s res://tests/phase_stage_test.gd
+
+var _failures := 0
+var _checks := 0
+
+func _initialize() -> void:
+	_run()
+
+func _check(ok: bool, what: String) -> void:
+	_checks += 1
+	if not ok:
+		_failures += 1
+		print("  FAIL: ", what)
+
+func _run() -> void:
+	await process_frame
+	_check(await _test() == true, "stage tests ran to completion")
+	print("phase_stage_test: %d checks, %d failed" % [_checks, _failures])
+	print("PASS" if _failures == 0 else "FAIL")
+	quit(0 if _failures == 0 else 1)
+
+func _test() -> Variant:
+	var stage = load("res://scenes/game/phase_stage.gd").new()
+	stage.size = Vector2(1100, 800)
+	root.add_child(stage)
+	await process_frame
+	stage.you = "Fremen"
+	stage.start_setup([{"faction_name": "Atreides", "human": false}, {"faction_name": "Fremen", "human": true}], false)
+	stage.show_stage()
+	_check(_texts(stage).has("Atreides") and _texts(stage).has("you") and _texts(stage).has("AI"), "the table says who plays")
+	var dealt := {"type": "CARD_WON", "phase": "SETUP", "player_faction": "Atreides", "details": {"cards": "1"}, "private_details": {"cards": "Lasgun"}}
+	stage.note(dealt, false)
+	stage.show_stage()
+	_check(stage.seats[0].cards == 1 and _metas(stage, "card").is_empty(), "someone else's card lies face down")
+	dealt.player_faction = "Fremen"
+	stage.note(dealt, true)
+	stage.note({"type": "FACTION_ABILITY_USED", "phase": "SETUP", "player_faction": "Fremen", "details": {"traitors": "1"},
+		"private_details": {"traitors": "Duncan Idaho"}}, true)
+	stage.show_stage()
+	_check(_metas(stage, "card") == ["Lasgun"] and _metas(stage, "leader") == ["Duncan Idaho"], "yours face up, with your traitor")
+	stage.note({"type": "FORCES_PLACED", "phase": "SETUP"}, false)
+	stage.show_stage()
+	_check(not stage.visible, "starting forces are shown on the board")
+
+	# The storm: dials, the Storm Deck, Weather Control; the next card is the Fremen's.
+	var moved := {"type": "STORM_MOVED", "phase": "STORM", "details": {"from": "1", "to": "6", "move": "5", "dials": "2,3"}}
+	_check(stage.turns_up(moved), "the dials come before the storm moves")
+	stage.note(moved, false)
+	stage.show_stage(true)
+	_check(_turned(stage) == [["dial", "2"], ["dial", "3"]] and _texts(stage).has("5 sectors"), "both dials (%s)" % [_turned(stage)])
+	var foreseen := {"type": "FACTION_ABILITY_USED", "phase": "STORM", "player_faction": "Fremen", "private_details": {"storm_card": "4"}}
+	stage.note(foreseen, false)
+	_check(not stage.storm.has("next"), "nobody else learns the next storm card")
+	stage.note(foreseen, true)
+	stage.show_stage()
+	_check(_turned(stage).has(["storm", "4"]) and _texts(stage).has("Only you see this"), "the Fremen see it on their screen")
+	stage.note({"type": "PHASE_STARTED", "phase": "SPICE_BLOW"}, false)
+	moved.details = {"from": "1", "to": "6", "move": "5", "weather_control": "Emperor"}
+	stage.note(moved, false)
+	stage.show_stage(true)
+	_check(_metas(stage, "card") == ["Weather Control"], "Weather Control is shown instead of the dials")
+
+	# Spice cards, one by one.
+	stage.note({"type": "PHASE_STARTED", "phase": "SPICE_BLOW"}, false)
+	_check(not stage.turns_up({"type": "SPICE_BLOWN", "phase": "STORM", "territory": "Meridian", "details": {}}), "spice the storm destroys is no card")
+	var worm := {"type": "WORM_APPEARED", "phase": "SPICE_BLOW", "message": "Shai-Hulud strikes", "details": {"card": "Shai-Hulud", "pile": "A"}}
+	var blow := {"type": "SPICE_BLOWN", "phase": "SPICE_BLOW", "message": "", "details": {"card": "Meridian", "spice": "8", "pile": "A"}}
+	for e in [worm, blow]:
+		_check(stage.turns_up(e), "%s is turned over first" % e.details.card)
+		stage.note(e, false)
+		stage.show_stage(true)
+	_check(_turned(stage) == [["spice", "8"]] and _texts(stage).has("Shai-Hulud"), "the newest card, and the ones before it")
+	var card = stage.find_children("*", "", true, false).filter(func(n): return n.has_method("turn_over"))[0]
+	_check(card.face_down, "it starts face down")
+	await create_timer(0.9).timeout
+	_check(not card.face_down and is_equal_approx(card.scale.x, 1.0), "and turns over")
+
+	stage.note({"type": "PHASE_STARTED", "phase": "CHOAM_CHARITY"}, false)
+	stage.note({"type": "SPICE_CHARITY", "phase": "CHOAM_CHARITY", "player_faction": "Fremen", "spice_value": 2}, false)
+	stage.show_stage()
+	_check(_texts(stage).has("+2") and _texts(stage).has("Fremen"), "who receives charity")
+	stage.note({"type": "PHASE_STARTED", "phase": "BIDDING"}, false)
+	stage.show_stage()
+	_check(not stage.visible, "a new phase clears the table")
+	stage.queue_free()
+	return true
+
+func _turned(n: Node) -> Array:
+	return n.find_children("*", "", true, false).filter(func(c): return c.has_method("turn_over")).map(func(c): return [c.what, c.number])
+
+func _texts(n: Node) -> Array:
+	return n.find_children("*", "Label", true, false).map(func(l): return l.text)
+
+func _metas(n: Node, key: String) -> Array:
+	return n.find_children("*", "", true, false).filter(func(c): return c.has_meta(key)).map(func(c): return c.get_meta(key))
