@@ -61,7 +61,7 @@ func _test() -> Variant:
 	panel.show_player({"faction_name": "Bene Gesserit", "spice": 5, "treachery_cards": [],
 		"prediction": {"set": true, "faction": "Emperor", "turn": 4}}, null)
 	_check(panel.get_hand_names().is_empty(), "an empty hand shows no cards")
-	_check(panel._extra.text.contains("You predicted Emperor wins on turn 4"), "the Bene Gesserit prediction is shown")
+	_check(panel._extra.get_parsed_text().contains("You predicted Emperor wins on turn 4"), "the Bene Gesserit prediction is shown")
 	_check(panel._hand_title.text == "Hand  0/4", "the default hand limit is 4")
 	panel.queue_free()
 

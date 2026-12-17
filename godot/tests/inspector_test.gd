@@ -1,6 +1,6 @@
 extends SceneTree
 
-# Reading cards and leaders (#98): name links in text, the hover preview, and
+# Reading cards, leaders and factions (#98): name links in text, the hover preview, and
 # the inspector's clicks and keys, driven with real mouse events.
 #   godot --headless --path godot -s res://tests/inspector_test.gd
 
@@ -28,6 +28,8 @@ func _test() -> Variant:
 	await _test_mouse()
 	await _test_text_links()
 	await _test_question()
+	await _test_faction_sheet()
+	_test_hidden_leaders()
 	return true
 
 func _test_links() -> void:
@@ -39,6 +41,7 @@ func _test_links() -> void:
 	_check(Links.link("Dr. Wellington Yueh fights").begins_with("[url=leader:Dr.%20Wellington%20Yueh]"), "a name with a dot")
 	_check(Links.link("Alliances form in Arrakeen") == "Alliances form in Arrakeen", "parts of words don't link")
 	_check(Links.target_of("card:Tleilaxu%20Ghola") == {"kind": "card", "name": "Tleilaxu Ghola"}, "a link names its card")
+	_check(Links.link("Spacing Guild collects 2 spice").begins_with("[url=faction:Spacing%20Guild]"), "factions link too")
 	_check(Links.target_of("The%20Great%20Flat").is_empty(), "a territory link isn't a card")
 
 func _test_mouse() -> void:
@@ -132,6 +135,61 @@ func _test_question() -> void:
 	_check(panel._prompt.get_parsed_text() == "Revive whom? [Karama]", "the question reads the same (%s)" % panel._prompt.get_parsed_text())
 	panel.queue_free()
 	await process_frame
+
+func _test_faction_sheet() -> void:
+	var Info = load("res://scripts/game/faction_info.gd")
+	var Rules = load("res://scripts/game/game_rules.gd")
+	for f in Info.names():
+		for preset in ["basic", "advanced"]:
+			var list: Array = Info.abilities(f, Rules.preset_values(preset))
+			_check(list.size() >= 1 and list.all(func(a): return not a.name.is_empty() and not a.text.is_empty()),
+				"%s: every %s ability has a name and a text" % [f, preset])
+	var basic: Array = Info.abilities("Harkonnen", Rules.preset_values("basic")).map(func(a): return a.name)
+	var advanced: Array = Info.abilities("Harkonnen", Rules.preset_values("advanced")).map(func(a): return a.name)
+	_check(not basic.has("Capture leaders") and advanced.has("Capture leaders"), "abilities follow the rules in play (%s)" % [advanced])
+	_check(Info.start_text("Bene Gesserit", {}) != Info.start_text("Bene Gesserit", {"bene_gesserit_advisors": true}), "so does the start")
+
+	# From a leader to their faction, and on to another of its leaders.
+	inspector.faction_source = func(f): return {"rules": {}, "state": Info.public_state(_snapshot(), f, 2, "?", "?")}
+	inspector.show_leader("Duncan Idaho")
+	await _frames(3)
+	var rows: Array = inspector.view.find_children("*", "HBoxContainer", true, false).filter(func(n): return n.has_meta("faction"))
+	await _click(rows[0])
+	_check(inspector.view.target.name == "Atreides", "a leader's faction line opens the sheet")
+	var text: String = inspector.view.shown_text()
+	_check(text.contains("Arrakeen: 8 forces") and text.contains("9 forces") and text.contains("hidden"), "it shows the board, the reserve, and what's hidden")
+	await _frames(3)
+	var tiles: Array = inspector.view.find_children("*", "PanelContainer", true, false).filter(func(n): return n.has_meta("leader"))
+	_check(tiles.size() == 5, "and all five leaders (%d)" % tiles.size())
+	await _click(tiles[0])
+	_check(inspector.view.target.kind == "leader", "a leader on the sheet opens")
+	inspector.close()
+	inspector.faction_source = Callable()
+
+# Harkonnen (seat 1) captured Lady Jessica and killed Gurney Halleck in
+# secret; Duncan Idaho died in a battle. Atreides is seat 0, Fremen seat 2.
+func _snapshot() -> Dictionary:
+	return {"players": [
+		{"faction_name": "Atreides", "reserve": {"normal": 9, "elite": 0}, "destroyed": {"normal": 3, "elite": 0}, "ally": "",
+			"leaders_alive": [{"name": "Thufir Hawat", "power": 5}, {"name": "Dr. Wellington Yueh", "power": 1}],
+			"leaders_dead": [{"name": "Duncan Idaho", "power": 2, "face_down": false}, {"name": "Gurney Halleck", "power": 4, "face_down": true}]},
+		{"faction_name": "Harkonnen", "captured_leaders": [{"name": "Lady Jessica", "power": 5}]},
+		{"faction_name": "Fremen"}],
+		"map": {"territories": [{"name": "Arrakeen", "units": [{"faction_index": 0.0, "normal": 8.0, "elite": 0.0, "advisor": false}]}]}}
+
+func _test_hidden_leaders() -> void:
+	var Info = load("res://scripts/game/faction_info.gd")
+	for viewer in [0, 1, 2, -1, Info.SEES_ALL]:
+		var s: Dictionary = Info.public_state(_snapshot(), "Atreides", viewer, "?", "?")
+		var by := {}
+		for l in s.leaders:
+			by[l.name] = l
+		var knows: bool = viewer in [0, 1, Info.SEES_ALL]
+		_check(by["Duncan Idaho"].dead and not by["Thufir Hawat"].dead, "viewer %d sees who died in battle" % viewer)
+		_check(by["Gurney Halleck"].dead == knows and (by["Lady Jessica"].note != "") == knows,
+			"viewer %d %s which leaders the Harkonnen took" % [viewer, "knows" if knows else "isn't told"])
+		_check(s.leaders_note.contains("1 captured") and s.leaders_note.contains("1 killed"), "viewer %d knows how many" % viewer)
+	_check(Info.public_state(_snapshot(), "Emperor", 0, "?", "?").is_empty(), "a faction that isn't playing has no state")
 
 # --- Mouse and keys ---
 

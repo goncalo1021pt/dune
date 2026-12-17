@@ -1,0 +1,111 @@
+{
+	"Atreides": {
+		"tagline": "They see what others can't: cards, spice and battle plans.",
+		"start": "10 forces in Arrakeen, 10 in reserve",
+		"spice": 10,
+		"cards": 1,
+		"free_revivals": 2,
+		"hand_limit": 4,
+		"abilities": [
+			{"name": "Prescience in Bidding", "text": "They see every Treachery Card up for auction before anyone bids on it."},
+			{"name": "Prescience of spice", "unless": "atreides_two_spice_cards", "text": "Before anyone ships or moves, they see the top card of the Spice deck."},
+			{"rule": "atreides_two_spice_cards"},
+			{"name": "Prescience in battle", "text": "In their battles, they choose one part of the opponent's plan to see first: the leader, the weapon, the defense or the dial."},
+			{"rule": "atreides_kwisatz_haderach"}
+		],
+		"alliance": "They may use their battle prescience against their ally's opponent; the ally sees the answer too."
+	},
+	"Harkonnen": {
+		"tagline": "Treachery: more cards, and four traitors.",
+		"start": "10 forces in Carthag, 10 in reserve",
+		"spice": 10,
+		"cards": 2,
+		"free_revivals": 2,
+		"hand_limit": 8,
+		"abilities": [
+			{"name": "Four traitors", "text": "They keep all 4 traitor cards they draw; everyone else keeps 1."},
+			{"name": "Extra cards", "text": "They may hold 8 Treachery Cards. Each time they win a card at auction they draw another from the deck for free, if they have room."},
+			{"rule": "harkonnen_capture"},
+			{"rule": "harkonnen_traitor_redraw"},
+			{"rule": "captured_leaders_are_traitors"},
+			{"name": "Karama: swap cards", "rule": "advanced_karama", "text": "With a Karama, they take cards at random from another player's hand and give back as many of their own choice."}
+		],
+		"alliance": "They may reveal their traitors in their ally's battles, and the ally wins."
+	},
+	"Fremen": {
+		"tagline": "At home in the desert: free shipments, fast moves and sandworms.",
+		"start": "10 forces shared among Sietch Tabr, False Wall South and False Wall West, 10 in reserve",
+		"spice": 3,
+		"cards": 1,
+		"free_revivals": 3,
+		"hand_limit": 4,
+		"abilities": [
+			{"name": "Native forces", "text": "They ship for free, but only to the Great Flat or within two territories of it."},
+			{"name": "Desert travel", "text": "Their forces move two territories instead of one (three with ornithopters, like everyone)."},
+			{"name": "Worm riding", "text": "When Shai-Hulud strikes their forces, they aren't devoured: they ride it together to another territory."},
+			{"name": "Revival", "text": "They revive 3 forces a turn for free, and can't buy more."},
+			{"name": "Special victory", "text": "If nobody has won by the end of the last turn, they win when no other faction holds Sietch Tabr or Habbanya Sietch, and neither the Harkonnen, the Atreides nor the Emperor hold Tuek's Sietch. Without the Guild in the game, they win even if that fails."},
+			{"name": "Full strength without spice", "rule": "advanced_combat", "text": "Their forces always count fully in battle, with no spice to support them."},
+			{"rule": "fremen_fedaykin"},
+			{"rule": "fremen_storm_deck"},
+			{"rule": "fremen_storm_losses"},
+			{"rule": "fremen_extra_worms"},
+			{"rule": "fremen_move_into_storm"},
+			{"name": "Karama: summon Shai-Hulud", "rule": "advanced_karama", "text": "With a Karama, they send a sandworm to any sand territory."}
+		],
+		"alliance": "They may protect their ally's forces from sandworms and let the ally revive 3 forces a turn for free. Their ally shares their special victory."
+	},
+	"Emperor": {
+		"tagline": "The richest: what others pay for cards goes to them.",
+		"start": "20 forces in reserve, none on Arrakis",
+		"spice": 10,
+		"cards": 1,
+		"free_revivals": 1,
+		"hand_limit": 4,
+		"abilities": [
+			{"name": "Paid for cards", "text": "When another player buys a Treachery Card, the spice goes to the Emperor instead of the bank."},
+			{"rule": "emperor_sardaukar"},
+			{"rule": "emperor_backs_bids"},
+			{"name": "Karama: Imperial revival", "rule": "advanced_karama", "text": "With a Karama, they revive one leader or up to 3 forces for free."}
+		],
+		"alliance": "They may give spice to their ally as Bidding starts, and pay to revive up to 3 more of the ally's forces each turn. Their spice comes back when the ally spends it on cards."
+	},
+	"Spacing Guild": {
+		"tagline": "They control the shipments, and win if nobody else does.",
+		"start": "5 forces in Tuek's Sietch, 15 in reserve",
+		"spice": 5,
+		"cards": 1,
+		"free_revivals": 1,
+		"hand_limit": 4,
+		"abilities": [
+			{"name": "Paid for shipments", "text": "When another player ships forces from off-planet, the spice goes to the Guild instead of the bank."},
+			{"name": "Half price", "text": "They ship at half the price, rounded up."},
+			{"name": "Other shipments", "text": "Instead of shipping from reserve, they may ship forces from one territory to another, or back to their reserves at 1 spice for every 2 forces."},
+			{"name": "Special victory", "unless": "no_guild_special_victory", "text": "If nobody has won by the end of the last turn, and the Fremen don't win with their own special victory, the Guild win."},
+			{"rule": "no_guild_special_victory"},
+			{"rule": "guild_out_of_turn"},
+			{"name": "Karama: stop a shipment", "rule": "advanced_karama", "text": "With a Karama, they stop another player's shipment from off-planet."}
+		],
+		"alliance": "Their ally ships at half price too, and may ship from one territory to another. If the Guild win with their special victory, so does their ally."
+	},
+	"Bene Gesserit": {
+		"tagline": "They work unseen: a secret prediction and the Voice.",
+		"start": "1 force in the Polar Sink, 19 in reserve",
+		"start_with": {"bene_gesserit_advisors": "1 force in a territory of their choice (an advisor if others are there), 19 in reserve"},
+		"spice": 5,
+		"cards": 1,
+		"free_revivals": 1,
+		"hand_limit": 4,
+		"abilities": [
+			{"name": "Prediction", "text": "Before the game they secretly predict which faction wins, and on which turn. If it comes true, the Bene Gesserit win instead."},
+			{"name": "The Voice", "unless": "voice_exact_card", "text": "In their battles, they order the opponent to play, or not to play, one kind of card."},
+			{"rule": "voice_exact_card"},
+			{"name": "Spiritual advisors", "unless": "bene_gesserit_advisors", "text": "Whenever another faction ships from off-planet (the Fremen never do), they may send 1 force to the Polar Sink for free."},
+			{"name": "Spiritual advisors", "rule": "bene_gesserit_advisors", "text": "Whenever another faction ships from off-planet (the Fremen never do), they may send 1 advisor to the same territory for free. Advisors share a territory in peace: they don't fight or collect spice until they become fighters."},
+			{"rule": "advisors_with_ally"},
+			{"rule": "bene_gesserit_charity"},
+			{"rule": "bene_gesserit_worthless_karama"}
+		],
+		"alliance": "They may use the Voice on their ally's opponent."
+	}
+}

@@ -23,6 +23,7 @@ signal submitted(value: String)
 const BACK := "<back>"
 
 const NameLinks := preload("res://scripts/ui/name_links.gd")
+const FactionInfo := preload("res://scripts/game/faction_info.gd")
 const GameData := preload("res://scripts/game/game_data.gd")
 
 const PROMPT_FONT_SIZE := 20
@@ -184,11 +185,13 @@ func show_decision(req: Dictionary) -> void:
 			var opt := String(opt_v)
 			var btn := Button.new()
 			btn.text = opt if not opt.is_empty() else "(empty)"
-			# A card or leader to choose: hover or right-click reads it (#98).
+			# A card, leader or faction to choose: hover or right-click reads it (#98).
 			if GameData.card_names().has(opt):
 				btn.set_meta("card", opt)
 			elif GameData.leader_names().has(opt):
 				btn.set_meta("leader", opt)
+			elif FactionInfo.names().has(opt):
+				btn.set_meta("faction", opt)
 			btn.pressed.connect(func(): _emit(opt))
 			_select_grid.add_child(btn)
 		_select_skip.visible = bool(req.get("allow_none", false))

@@ -16,7 +16,7 @@ std::string BeneGesseritAbility::getFactionName() const { return "Bene Gesserit"
 void BeneGesseritAbility::setupAtStart(Player* player) {
 	if (player == nullptr) return;
 	player->setSpice(5);
-	player->setUnitsReserve(19);
+	player->setUnitsReserve(20);   // one of them starts on the board
 	player->setEliteUnitsReserve(0);
 }
 

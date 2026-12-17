@@ -124,6 +124,14 @@ static func leader_tile(leader_name: String, power: int, skin, size: Vector2, de
 		chip.modulate = Color(1, 1, 1, 0.35)
 	return chip
 
+## Makes `c` (a name, an icon, a row with both) open the faction's sheet.
+static func mark_faction(c: Control, faction: String, note := "") -> void:
+	c.set_meta("faction", faction)
+	c.set_meta("note", note)
+	c.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	if c.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+		c.mouse_filter = Control.MOUSE_FILTER_PASS
+
 ## Makes `to` (a button around a tile) show the same card or leader when
 ## inspected.
 static func copy_subject(from: Control, to: Control) -> void:

@@ -159,7 +159,10 @@ TEST_CASE("killing it pays 2 spice and puts it in its owner's Tanks") {
 	CHECK(t.hark->getCapturedLeaders().empty());
 	REQUIRE(t.a.getDeadLeaders().size() == 1);
 	CHECK(t.a.getDeadLeaders()[0].capturedFrom == -1);
-	CHECK(t.a.getAliveLeaders().size() == 2);
+	CHECK(t.a.getDeadLeaders()[0].faceDown);   // the table doesn't see who died...
+	t.a.reviveLeader(0);
+	CHECK_FALSE(t.a.getAliveLeaders().back().faceDown);   // ...until it is revived
+	CHECK(t.a.getAliveLeaders().size() == 3);
 }
 
 TEST_CASE("it fights once for the Harkonnen, then goes home") {
@@ -186,7 +189,8 @@ TEST_CASE("killed in that battle, it goes to its owner's Tanks") {
 	t.a.addTreacheryCard("Crysknife");
 	t.answers.by["battle.leader"] = "A9 (power:9)";
 	t.fight();
-	CHECK(Table::has(t.a.getDeadLeaders(), "A9"));
+	REQUIRE(Table::has(t.a.getDeadLeaders(), "A9"));
+	for (const Leader& l : t.a.getDeadLeaders()) CHECK_FALSE(l.faceDown);   // everyone saw it die
 	CHECK_FALSE(Table::has(t.a.getAliveLeaders(), "A9"));
 	CHECK(t.h.getDeadLeaders().empty());
 }

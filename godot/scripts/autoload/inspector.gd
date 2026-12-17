@@ -1,6 +1,7 @@
 extends CanvasLayer
 
-# Inspector autoload (#98): read any card or leader, wherever it appears.
+# Inspector autoload (#98): read any card, leader or faction,
+# wherever it appears.
 #
 #   hover        a preview next to the mouse
 #   left click   opens it large (on a button, left click still chooses it)
@@ -8,14 +9,16 @@ extends CanvasLayer
 #   Esc, Enter or a click outside closes it; a click on another card shows that one
 #
 # Nothing has to be wired per screen. A control shows something when it has a
-# meta "card" or "leader" (its name) and optionally "note" (a line about it
+# meta "card", "leader" or "faction" (its name) and optionally "note" (a line about it
 # here, e.g. "Has fought this turn"): CardArt tiles have them, and
 # CardArt.copy_subject() gives them to a button around a tile. Names in text
 # are links (scripts/ui/name_links.gd). From code: Inspector.show_card(name),
-# Inspector.show_leader(name).
+# Inspector.show_leader(name), Inspector.show_faction(name).
 #
-# It never pauses the game or answers a question, and shows only printed
-# rules plus the tile's own note: never game state the tile didn't show.
+# It never pauses the game or answers a question. Cards and leaders show only
+# printed rules plus the tile's own note. A faction sheet also shows the rules
+# in play and what everyone can see of the faction: the screen that knows gives
+# them through `faction_source`, and it decides what the viewer may see.
 
 const VIEW := preload("res://scenes/overlays/inspector.tscn")
 const HOVER_DELAY := 0.3
@@ -23,6 +26,9 @@ const HOVER_DELAY := 0.3
 ## The skin whose art is shown (the game screen sets it); null = styled tiles.
 var skin = null
 var view: Control = null
+## func(faction: String) -> {rules, state} from the current screen (see
+## game/faction_info.gd); invalid = no game, so only the basic texts.
+var faction_source := Callable()
 
 var _link: Dictionary = {}          # the hovered name link...
 var _link_source: Control = null    # ...and the text it's in
@@ -42,10 +48,23 @@ func show_card(card_name: String, note := "") -> void:
 func show_leader(leader_name: String, note := "") -> void:
 	open({"kind": "leader", "name": leader_name, "note": note})
 
+func show_faction(faction: String, note := "") -> void:
+	open({"kind": "faction", "name": faction, "note": note})
+
 ## Opens {kind, name, note}, replacing what's open.
 func open(target: Dictionary) -> void:
 	view.hide_preview()
-	view.open(target, skin)
+	view.open(target, skin, _info(target))
+
+## The game moved on: an open faction sheet shows the new state.
+func refresh() -> void:
+	if is_open() and view.target.kind == "faction":
+		view.open(view.target, skin, _info(view.target))
+
+func _info(target: Dictionary) -> Dictionary:
+	if target.kind != "faction" or not faction_source.is_valid():
+		return {}
+	return faction_source.call(target.name)
 
 func close() -> void:
 	view.close()
@@ -67,7 +86,7 @@ func hover_link(source: Control, target: Dictionary) -> void:
 ## What the mouse is on: {kind, name, note, in_button}, or {}.
 func target_under_mouse() -> Dictionary:
 	var c := get_viewport().gui_get_hovered_control()
-	if c == null or view.is_ancestor_of(c):
+	if c == null:
 		return {}
 	if not _link.is_empty() and c == _link_source:
 		return _link
@@ -79,7 +98,7 @@ static func subject_of(c: Control) -> Dictionary:
 	var n: Node = c
 	while n is Control:
 		if out.is_empty():
-			for kind in ["card", "leader"]:
+			for kind in ["card", "leader", "faction"]:
 				if n.has_meta(kind):
 					out = {"kind": kind, "name": str(n.get_meta(kind)), "note": str(n.get_meta("note", "")), "in_button": false}
 		if not out.is_empty() and n is BaseButton:
@@ -108,9 +127,11 @@ func _input(event: InputEvent) -> void:
 		return
 	if not event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 		return
-	if is_open() and view.has_point(event.position):
-		return
 	var t := target_under_mouse()
+	# Inside the open panel only its own links do something (a faction's
+	# leaders, a leader's faction).
+	if is_open() and view.has_point(event.position) and t.is_empty():
+		return
 	if is_open():
 		# Only closes or replaces: the click must not answer a question below.
 		if t.is_empty():

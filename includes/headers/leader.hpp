@@ -12,6 +12,9 @@ struct Leader {
 	// and whether its captor has fought with it (it then goes home).
 	int capturedFrom = -1;
 	bool usedByCaptor = false;
+	// Killed in secret by its captor: only its owner and the Harkonnen know
+	// which leader it is. Over when it is revived.
+	bool faceDown = false;
 
 	Leader(const std::string& leaderName = "default_leader_1", int p = 1);
 

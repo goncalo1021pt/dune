@@ -230,6 +230,7 @@ func _build() -> void:
 func _chip(faction: String, high: bool) -> Control:
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
+	CardArt.mark_faction(box, faction)   # its sheet (#98)
 	var tex: Texture2D = _skin.faction_icon_texture(faction) if _skin != null else null
 	if tex != null:
 		var icon := TextureRect.new()
