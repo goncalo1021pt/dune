@@ -72,6 +72,8 @@ var last_request: Dictionary = {}
 @onready var decision_panel = $Layout/Side/Box/Decision
 ## The Fremen's starting forces on one screen (built in _ready).
 var fremen_setup: Control = null
+## Shipping and moving on one screen (#154, built in _ready).
+var ship_move: Control = null
 @onready var _turn_label: Label = $Layout/Side/Box/Header/Turn
 @onready var _detail_label: Label = $Layout/Side/Box/Detail
 @onready var _status_label: Label = $Layout/Side/Box/Status
@@ -99,12 +101,16 @@ func _ready() -> void:
 	moment.name = "Moment"
 	$Layout/MapArea.add_child(moment)
 	decision_panel.add_sibling(fremen_setup)
+	ship_move = load("res://scenes/game/ship_move_panel.gd").new()
+	ship_move.name = "ShipMove"
+	decision_panel.add_sibling(ship_move)
 	_menu_button.pressed.connect(pause.open)
 	map_view.territory_clicked.connect(_on_board_territory)
 	map_view.sector_clicked.connect(_on_board_sector)
 	map_view.back_requested.connect(_on_board_back)
 	map_view.territory_right_clicked.connect(_on_board_territory_right)
 	fremen_setup.plan_changed.connect(_show_snapshot)
+	ship_move.plan_changed.connect(_show_ship_move_plan)
 	highlights = BoardHighlights.new()
 	highlights.name = "Highlights"
 	highlights.map = map_view
@@ -143,6 +149,11 @@ func _ready() -> void:
 		if config.get("preview_battle", false):
 			battle_view.faction_names = FACTIONS
 			battle_view.show_sample()
+		if config.get("preview_ship", false):
+			ship_move.faction_names = ["Spacing Guild"]
+			ship_move.on_board = true
+			ship_move.show_sample()
+			return
 		var options := []
 		for i in 30:
 			options.append("Option %d with a longish territory name" % i)
@@ -181,6 +192,8 @@ func asking() -> Control:
 		return traitor_pick
 	if fremen_setup != null and fremen_setup.visible:
 		return fremen_setup
+	if ship_move != null and ship_move.visible:
+		return ship_move
 	if bidding_view.visible:
 		return bidding_view
 	if decision_panel.visible:
@@ -353,6 +366,9 @@ func _run_interactive() -> void:
 			panel = bidding_view
 		elif fremen_setup.handles(req):
 			panel = fremen_setup
+		elif ship_move.handles(req):
+			panel = ship_move
+			ship_move.on_board = map_view.can_pick()
 		panel.show_decision(req)
 		if panel == decision_panel:
 			offer_on_board(req)
@@ -364,6 +380,7 @@ func _run_interactive() -> void:
 			return
 		decision_panel.hide_decision()
 		fremen_setup.hide_decision()
+		ship_move.hide_decision()
 		decisions_made += 1
 		rc = _session.submit_decision(JSON.stringify({"value": value, "correlation_id": req.get("correlation_id", 0)}))
 		await get_tree().process_frame   # also where pausing holds the loop
@@ -494,7 +511,7 @@ func territory_names() -> Dictionary:
 ## Puts the snapshot on the board, with the Fremen's starting forces as
 ## planned so far while they place them.
 func _show_snapshot() -> void:
-	map_view.set_snapshot(with_fremen_plan(_snapshot))
+	map_view.set_snapshot(with_ship_move_plan(with_fremen_plan(_snapshot)))
 
 ## The snapshot with the Fremen setup plan added as board stacks (a copy;
 ## the snapshot itself is left alone).
@@ -519,17 +536,53 @@ func with_fremen_plan(snapshot: Dictionary) -> Dictionary:
 			t["units"] = units
 	return out
 
+# A shipment or move being planned (#154): the places to choose, the ones
+# chosen, and the forces where they would be.
+func _show_ship_move_plan() -> void:
+	if ship_move.is_planning():
+		map_view.set_choices(ship_move.board_choices())
+		map_view.set_planned_places(ship_move.planned_places())
+	_show_snapshot()
+
+## The snapshot with the planned shipment or move on the board (a copy):
+## the forces leave their stack and stand, marked as planned, at the destination.
+func with_ship_move_plan(snapshot: Dictionary) -> Dictionary:
+	if ship_move == null or not ship_move.is_planning() or ship_move.draft().total == 0:
+		return snapshot
+	var d = ship_move.draft()
+	var out: Dictionary = snapshot.duplicate(true)
+	for t in out.get("map", {}).get("territories", []):
+		var name := str(t.get("name", ""))
+		var sectors: Array = t.get("sectors", [])
+		if name == d.source.get("territory"):
+			for u in t.get("units", []):
+				if int(u.get("faction_index", -1)) == ship_move.actor() and int(u.get("sector", -1)) == int(d.source.sector):
+					u["normal"] = int(u.normal) - (d.total - d.elite)
+					u["elite"] = int(u.elite) - d.elite
+					break
+		if name == d.target.get("name"):
+			var units: Array = t.get("units", [])
+			units.append({"faction_index": ship_move.actor(), "normal": d.total - d.elite, "elite": d.elite, "advisor": false,
+				"planned": true, "sector": int(d.sector.get("sector", sectors[0] if not sectors.is_empty() else -1))})
+			t["units"] = units
+	return out
+
 func _on_board_territory_right(territory_name: String) -> void:
 	if fremen_setup.is_placing():
 		fremen_setup.remove_force(territory_name)
 
 func _on_board_back() -> void:
-	if not fremen_setup.is_placing():   # there a right click takes a force off
+	if ship_move.is_planning():
+		ship_move.right_click()
+	elif not fremen_setup.is_placing():   # there a right click takes a force off
 		decision_panel.go_back()
 
 func _on_board_territory(territory_name: String) -> void:
 	if fremen_setup.is_placing():
 		fremen_setup.add_force(territory_name)
+		return
+	if ship_move.is_planning():
+		ship_move.click_territory(territory_name, map_view.sector_at_mouse)
 		return
 	if map_view.choices.has(territory_name):
 		decision_panel.submit(territory_name)
@@ -674,6 +727,7 @@ func _refresh_snapshot() -> void:
 		names.append(str(p.get("faction_name", "")))
 	decision_panel.faction_names = names
 	battle_view.faction_names = names
+	ship_move.faction_names = names
 	traitor_pick.faction_names = names
 	_turn_label.text = "Turn %d · %s" % [int(game.get("turn", 0)), str(game.get("phase", "")).capitalize()]
 	var storm: Dictionary = map_view.storm_position()

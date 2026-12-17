@@ -16,6 +16,7 @@ const SCREENS := {
 	"game": "res://scenes/game/game.tscn",
 	"game_battle": "res://scenes/game/game.tscn",   # with the battle screen open
 	"game_traitor": "res://scenes/game/game.tscn",  # with the traitor choice open
+	"game_ship": "res://scenes/game/game.tscn",     # planning a shipment
 	"game_bidding": "res://scenes/game/game.tscn",  # with the bidding screen open
 	"results": "res://scenes/game/results.tscn",
 	"how_to_play": "res://scenes/menus/how_to_play.tscn",
@@ -30,6 +31,7 @@ const PARAMS := {
 	"game": {"preview": true, "paced": true},   # lay out the screen without an engine session
 	"game_battle": {"preview": true, "preview_battle": true},
 	"game_traitor": {"preview": true, "preview_traitor": true},
+	"game_ship": {"preview": true, "preview_ship": true},
 	"game_bidding": {"preview": true, "preview_bidding": true},
 	"inspector_card": {"open": {"kind": "card", "name": "Karama", "note": "You foresee this card (Atreides prescience)."}},
 	# The preview with the mouse in the far corner of the smallest screen.

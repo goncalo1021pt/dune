@@ -19,13 +19,6 @@
 
 namespace {
 
-struct GuildSourceSelection {
-	std::string territory;
-	int sector;
-	int normalAvailable;
-	int eliteAvailable;
-};
-
 // Asks a number. `prompt` is the whole question ("How many forces to ship
 // from Arrakeen?"): the host shows nothing else, so it must say what it asks.
 bool readIntInRange(PhaseContext& ctx, int actor, int minValue, int maxValue, int& outValue,
@@ -94,79 +87,15 @@ int promptMenuChoice(PhaseContext& ctx, int actor, const std::string& title, con
 	return choice - 1;
 }
 
-bool selectGuildSource(PhaseContext& ctx, int factionIndex, const std::string& failPrefix, GuildSourceSelection& outSel) {
-	auto view = ctx.getShipAndMoveView();
-
-	std::vector<std::string> sourceTerritories;
-	for (const auto& name : view.map.getTerritoriesWithUnits(factionIndex)) {
-		const territory* terr = view.map.getTerritory(name);
-		if (!terr) continue;
-		bool hasSafeSource = false;
-		for (int s : terr->sectors) {
-			if (GameMap::canLeaveSector(s, ctx.stormSector) &&
-				view.map.getUnitsInTerritorySector(name, factionIndex, s) > 0) {
-				hasSafeSource = true;
-				break;
-			}
-		}
-		if (hasSafeSource) sourceTerritories.push_back(name);
-	}
-
-	if (sourceTerritories.empty()) {
-		if (ctx.logger) ctx.logger->logDebug(failPrefix + " FAILED: no eligible source territory");
-		return false;
-	}
-
-	int sourceIdx = promptMenuChoice(ctx, factionIndex, failPrefix + ": choose the territory to ship from", sourceTerritories,
-		"ship.from");
-	if (sourceIdx < 0) return false;
-	std::string fromTerritory = sourceTerritories[sourceIdx];
-
-	const territory* src = view.map.getTerritory(fromTerritory);
-	if (!src) return false;
-
-	std::vector<int> sourceSectors;
-	for (int s : src->sectors) {
-		if (GameMap::canLeaveSector(s, ctx.stormSector) &&
-			view.map.getUnitsInTerritorySector(fromTerritory, factionIndex, s) > 0) {
-			sourceSectors.push_back(s);
-		}
-	}
-	if (sourceSectors.empty()) {
-		if (ctx.logger) ctx.logger->logDebug(failPrefix + " FAILED: no source sector can leave storm");
-		return false;
-	}
-
-	int fromSector = sourceSectors[0];
-	if (sourceSectors.size() > 1) {
-		std::vector<std::string> sectorOptions;
-		for (int s : sourceSectors) {
-			int units = view.map.getUnitsInTerritorySector(fromTerritory, factionIndex, s);
-			sectorOptions.push_back("Sector " + std::to_string(s) + " (" + std::to_string(units) + " units)");
-		}
-		int sectorIdx = promptMenuChoice(ctx, factionIndex, "Choose the sector to ship from:", sectorOptions,
-			"ship.from_sector", {{"territory", fromTerritory}});
-		if (sectorIdx < 0) return false;
-		fromSector = sourceSectors[sectorIdx];
-	}
-
-	int unitsInSource = view.map.getUnitsInTerritorySector(fromTerritory, factionIndex, fromSector);
-	int eliteInSource = view.map.getEliteUnitsInTerritorySector(fromTerritory, factionIndex, fromSector);
-	outSel.territory = fromTerritory;
-	outSel.sector = fromSector;
-	outSel.eliteAvailable = eliteInSource;
-	outSel.normalAvailable = unitsInSource - eliteInSource;
-	return true;
-}
-
 bool selectUnitSplitFromSource(PhaseContext& ctx,
 	int actor,
 	int normalAvailable,
 	int eliteAvailable,
+	int maxTotal,
 	const std::string& totalPrompt,
 	int& normalUnits,
 	int& eliteUnits) {
-	const int totalAvailable = normalAvailable + eliteAvailable;
+	const int totalAvailable = std::min(maxTotal, normalAvailable + eliteAvailable);
 	int totalUnits = 0;
 	if (!readIntInRange(ctx, actor, 0, totalAvailable, totalUnits, totalPrompt, "ship.count")) {
 		return false;
@@ -190,6 +119,31 @@ bool selectUnitSplitFromSource(PhaseContext& ctx,
 }
 
 } // namespace
+
+int ShipAndMovePhase::askSource(PhaseContext& ctx, int factionIndex, const std::string& what, const std::vector<ForceStack>& stacks) {
+	std::vector<std::string> territories;
+	for (const ForceStack& s : stacks) {
+		if (territories.empty() || territories.back() != s.territory) territories.push_back(s.territory);
+	}
+	if (territories.empty()) {
+		if (ctx.logger) ctx.logger->logDebug(what + " FAILED: no eligible source territory");
+		return -1;
+	}
+	const int pick = promptMenuChoice(ctx, factionIndex, what + ": choose the territory to ship from", territories, "ship.from");
+	if (pick < 0) return -1;
+	const std::string from = territories[static_cast<std::size_t>(pick)];
+	std::vector<int> there;
+	std::vector<std::string> options;
+	for (std::size_t i = 0; i < stacks.size(); ++i) {
+		if (stacks[i].territory != from) continue;
+		there.push_back(static_cast<int>(i));
+		options.push_back(stackOption(stacks[i]));
+	}
+	if (there.size() == 1) return there[0];
+	const int sector = promptMenuChoice(ctx, factionIndex, "Choose the sector to ship from:", options,
+		"ship.from_sector", {{"territory", from}});
+	return sector < 0 ? -1 : there[static_cast<std::size_t>(sector)];
+}
 
 // ============================================================================
 // MAIN PHASE EXECUTION
@@ -404,6 +358,7 @@ bool ShipAndMovePhase::executePlayerShipment(PhaseContext& ctx, Player* player) 
 	bool isGuild = ability && ability->canCrossShip() && ability->canShipToReserves();
 	// The Guild's ally may also cross-ship (#107), but not ship back to reserves.
 	const bool isGuildAlly = player->getFactionIndex() == guildAlly;
+	bool sheetShown = false;   // the first question carries the sheet (#154)
 
 	if ((isGuild || isGuildAlly) && ctx.adapterFor(player->getFactionIndex())) {
 		// The Guild ships three ways; skipping is "none".
@@ -419,6 +374,8 @@ bool ShipAndMovePhase::executePlayerShipment(PhaseContext& ctx, Player* player) 
 		req.prompt = player->getFactionName() + ", how do you want to ship this turn?";
 		req.options = isGuild ? kShipmentTypes
 			: std::vector<std::string>{kShipmentTypes[0], kShipmentTypes[1]};
+		sheetShown = true;
+		req.context["plan"] = shipSheet(ctx, player, req.options);
 		req.allow_none = true;
 		auto resp = ctx.adapterFor(player->getFactionIndex())->requestDecision(req);
 		const std::string pick = (resp && resp->valid) ? resp->payload_json : "";
@@ -451,7 +408,8 @@ bool ShipAndMovePhase::executePlayerShipment(PhaseContext& ctx, Player* player) 
 
 	DeploymentDecision decision;
 	if (ctx.adapterFor(player->getFactionIndex())) {
-		decision = interactiveDeploymentDecision(ctx, player, validTargets);
+		decision = interactiveDeploymentDecision(ctx, player, validTargets,
+			sheetShown ? std::string() : shipSheet(ctx, player, {}));
 	} else {
 		decision = aiDecideDeployment(ctx, player);
 	}
@@ -480,32 +438,20 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 		return false;
 	}
 
-	GuildSourceSelection source;
-	if (!selectGuildSource(ctx, factionIndex, "Guild cross-shipment", source)) {
-		return false;
-	}
+	const std::vector<ForceStack> stacks = shippableStacks(ctx, factionIndex);
+	const int from = askSource(ctx, factionIndex, "Guild cross-shipment", stacks);
+	if (from < 0) return false;
+	const ForceStack source = stacks[static_cast<std::size_t>(from)];
 
 	int normalUnits = 0;
 	int eliteUnits = 0;
-	if (!selectUnitSplitFromSource(ctx, factionIndex, source.normalAvailable, source.eliteAvailable,
+	if (!selectUnitSplitFromSource(ctx, factionIndex, source.normal, source.elite, source.normal + source.elite,
 		"How many forces to ship from " + source.territory + "?", normalUnits, eliteUnits)) {
 		return false;
 	}
 	int totalUnits = normalUnits + eliteUnits;
 
-	// Cross-shipping costs the Guild's half price (rounded up), to the bank.
-	auto crossCost = [&](const territory& t) {
-		const int base = (t.terrain == terrainType::city) ? totalUnits : totalUnits * 2;
-		return (base + 1) / 2;
-	};
-	std::vector<std::string> destinationTerritories;
-	for (const auto& terr : view.map.getTerritories()) {
-		if (terr.name == source.territory) continue;
-		if (!GameMap::canEnterTerritory(&terr, ctx.stormSector)) continue;
-		if (!view.map.canAddFactionToTerritory(terr.name, factionIndex)) continue;
-		if (crossCost(terr) > player->getSpice()) continue;
-		destinationTerritories.push_back(terr.name);
-	}
+	const std::vector<std::string> destinationTerritories = crossShipTargets(ctx, factionIndex, source.territory, totalUnits);
 	if (destinationTerritories.empty()) {
 		if (ctx.logger) ctx.logger->logDebug("Guild cross-shipment FAILED: no valid destination territory");
 		return false;
@@ -519,30 +465,18 @@ bool ShipAndMovePhase::executeGuildCrossShipment(PhaseContext& ctx, Player* play
 	const territory* dest = view.map.getTerritory(toTerritory);
 	if (!dest) return false;
 
-	std::vector<int> safeDestSectors;
-	for (int s : dest->sectors) {
-		if (GameMap::canLeaveSector(s, ctx.stormSector)) {
-			safeDestSectors.push_back(s);
-		}
-	}
-	if (safeDestSectors.empty()) {
-		if (ctx.logger) ctx.logger->logDebug("Guild cross-shipment FAILED: destination fully in storm");
-		return false;
-	}
-
-	int toSector = safeDestSectors[0];
-	if (safeDestSectors.size() > 1) {
+	const auto sectors = landingSectors(ctx, *dest, ctx.stormSector);
+	int toSector = sectors.empty() ? GameMap::firstSafeSector(dest, ctx.stormSector) : sectors[0].first;
+	if (sectors.size() > 1) {
 		std::vector<std::string> sectorOptions;
-		for (int s : safeDestSectors) {
-			sectorOptions.push_back("Sector " + std::to_string(s));
-		}
+		for (const auto& entry : sectors) sectorOptions.push_back(entry.second);
 		int sectorIdx = promptMenuChoice(ctx, factionIndex, "Cross-ship: choose the sector to ship to", sectorOptions,
 			"ship.sector", {{"territory", toTerritory}});
 		if (sectorIdx < 0) return false;
-		toSector = safeDestSectors[sectorIdx];
+		toSector = sectors[static_cast<std::size_t>(sectorIdx)].first;
 	}
 
-	const int cost = crossCost(*dest);
+	const int cost = crossShipCost(*dest, totalUnits);
 	// Paid to the bank, not to the Guild, so never with an ally's spice.
 	player->removeSpice(cost);
 	// Bene Gesserit advisors (with the Guild as ally) leave their own stack,
@@ -575,20 +509,22 @@ bool ShipAndMovePhase::executeGuildReturnToReserveShipment(PhaseContext& ctx, Pl
 		return false;
 	}
 
-	GuildSourceSelection source;
-	if (!selectGuildSource(ctx, factionIndex, "Guild return shipment", source)) {
-		return false;
-	}
+	const std::vector<ForceStack> stacks = shippableStacks(ctx, factionIndex);
+	const int from = askSource(ctx, factionIndex, "Guild return shipment", stacks);
+	if (from < 0) return false;
+	const ForceStack source = stacks[static_cast<std::size_t>(from)];
 
 	int normalUnits = 0;
 	int eliteUnits = 0;
-	if (!selectUnitSplitFromSource(ctx, factionIndex, source.normalAvailable, source.eliteAvailable,
+	// No more than they can pay for.
+	int affordable = 0;
+	while (affordable < source.normal + source.elite && returnCost(affordable + 1) <= canSpend(ctx, player)) ++affordable;
+	if (!selectUnitSplitFromSource(ctx, factionIndex, source.normal, source.elite, affordable,
 		"How many forces to ship from " + source.territory + " back to reserves?", normalUnits, eliteUnits)) {
 		return false;
 	}
 	int totalUnits = normalUnits + eliteUnits;
-	// 1 spice for every 2 forces shipped back (rounded up).
-	const int cost = (totalUnits + 1) / 2;
+	const int cost = returnCost(totalUnits);
 	if (cost > canSpend(ctx, player)) {
 		if (ctx.logger) ctx.logger->logDebug("Guild return shipment FAILED: needs " + std::to_string(cost) + " spice");
 		return false;
@@ -921,9 +857,11 @@ bool ShipAndMovePhase::executePlayerMovement(PhaseContext& ctx, Player* player) 
 	if (ctx.reactions && ctx.reactions->dispatchAfterMovementHajr(ctx, player->getFactionIndex())) {
 		std::vector<std::string> extraTerritories =
 			view.map.getTerritoriesWithUnits(player->getFactionIndex());
+		// The first move may have left the city with the ornithopters.
+		movementRange = calculateMovementRange(ctx, player->getFactionIndex());
 		MovementDecision extraDecision;
 		if (ctx.adapterFor(player->getFactionIndex())) {
-			extraDecision = interactiveMovementDecision(ctx, player, extraTerritories, movementRange);
+			extraDecision = interactiveMovementDecision(ctx, player, extraTerritories, movementRange, true);
 		} else {
 			extraDecision = aiDecideMovement(ctx, player, movementRange);
 		}
@@ -1131,14 +1069,12 @@ bool ShipAndMovePhase::moveUnits(PhaseContext& ctx, int factionIndex,
 		// Only advisors going where others have fighters, and none of their own
 		// forces are, have a choice: stay advisors (AI default) or fight.
 		bool stay = movingAsAdvisor;
-		const bool withAlly = view.map.allyHasForcesIn(toTerritory, factionIndex) &&
-			view.map.getTerritory(toTerritory)->terrain != terrainType::northPole;   // advisorsWithAlly: no fighters there
-		const bool choice = !withAlly && view.map.arriveAsAdvisors(toTerritory, factionIndex, true) !=
-			view.map.arriveAsAdvisors(toTerritory, factionIndex, false);
-		if (movingAsAdvisor && choice && ctx.adapterFor(factionIndex)) {
+		if (movingAsAdvisor && advisorsMayChoose(ctx, factionIndex, toTerritory) && ctx.adapterFor(factionIndex)) {
 			DecisionRequest req;
 			req.kind = "yn";
 			req.actor_index = factionIndex;
+			req.topic = "move.advisors";
+			req.context = {{"territory", toTerritory}};
 			req.prompt = "[Bene Gesserit] Keep moved units as advisors in " + toTerritory + "?";
 			auto resp = ctx.adapterFor(factionIndex)->requestDecision(req);
 			stay = resp && resp->valid && resp->payload_json == "y";
@@ -1218,12 +1154,6 @@ StepAnswer askStep(IInteractionAdapter* adapter, const DecisionRequest& req, std
 	return StepAnswer::Value;
 }
 
-// Warns that a sector is in the storm (only offered to forces that may enter it).
-std::string stormNote(const PhaseContext& ctx, const territory* t, int sector) {
-	if (t == nullptr || sector != ctx.stormSector) return "";
-	return ctx.map.stormHits(*t) ? " (in the storm: half of them die)" : " (in the storm, but sheltered)";
-}
-
 bool parseInt(const std::string& value, int& out) {
 	try { out = std::stoi(value); return true; } catch (...) { return false; }
 }
@@ -1232,7 +1162,7 @@ bool parseInt(const std::string& value, int& out) {
 
 ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDecision(
 	PhaseContext& ctx, Player* player,
-	const std::vector<std::string>& validTargets) const {
+	const std::vector<std::string>& validTargets, std::string sheet) const {
 
 	DeploymentDecision decision;
 	decision.shouldDeploy = false;
@@ -1287,6 +1217,8 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 			req.kind = "select";
 			req.topic = "ship.to";
 			req.context = {{"forces", std::to_string(totalReserve)}, {"spice", std::to_string(spice)}};
+			if (!sheet.empty()) req.context["plan"] = sheet;
+			sheet.clear();
 			req.prompt = "Choose a territory to ship to (or skip):";
 			req.options = affordable;
 			req.allow_none = true;
@@ -1345,16 +1277,17 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 			step = SECTOR;
 			if (eliteReserve <= 0) break;
 			const int maxElite = std::min(totalUnits, eliteReserve);
+			const int minElite = std::max(0, totalUnits - normalReserve);
 			req.kind = "int";
 			req.topic = "elite.count";
 			req.prompt = "How many of those " + std::to_string(totalUnits) +
-				" should be elite (0-" + std::to_string(maxElite) + ")?";
-			req.int_min = 0;
+				" should be elite (" + std::to_string(minElite) + "-" + std::to_string(maxElite) + ")?";
+			req.int_min = minElite;
 			req.int_max = maxElite;
 			const StepAnswer a = askStep(adapter, req, value);
 			if (a == StepAnswer::Back) { goBack(); break; }
 			if (a == StepAnswer::Value && !parseInt(value, eliteUnits)) eliteUnits = 0;
-			eliteUnits = std::max(0, std::min(eliteUnits, maxElite));
+			eliteUnits = std::max(minElite, std::min(eliteUnits, maxElite));
 			asked.push_back(ELITE);
 			break;
 		}
@@ -1362,29 +1295,22 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 			chosenSector = -1;
 			step = DONE;
 			if (destTerr->terrain == terrainType::northPole) break;
-			std::vector<int> safeSectors;
-			std::vector<std::string> sectorOptions;
-			for (int s : destTerr->sectors) {
-				if (GameMap::canLeaveSector(s, storm)) {
-					safeSectors.push_back(s);
-					sectorOptions.push_back("Sector " + std::to_string(s) + stormNote(ctx, destTerr, s));
-				}
-			}
-			if (safeSectors.empty()) return decision;   // the whole territory is in the storm
-			if (safeSectors.size() == 1) {
-				chosenSector = safeSectors[0];
+			const auto sectors = landingSectors(ctx, *destTerr, storm);
+			if (sectors.empty()) return decision;   // the whole territory is in the storm
+			if (sectors.size() == 1) {
+				chosenSector = sectors[0].first;
 				break;
 			}
+			for (const auto& entry : sectors) req.options.push_back(entry.second);
 			req.kind = "select";
 			req.topic = "ship.sector";
 			req.context = {{"territory", territoryName}};
 			req.prompt = "Choose destination sector in " + territoryName + ":";
-			req.options = sectorOptions;
 			const StepAnswer a = askStep(adapter, req, value);
 			if (a == StepAnswer::Back) { goBack(); break; }
 			if (a == StepAnswer::Cancel) return decision;
-			for (std::size_t i = 0; i < sectorOptions.size(); ++i) {
-				if (sectorOptions[i] == value) chosenSector = safeSectors[i];
+			for (const auto& [sector, option] : sectors) {
+				if (option == value) chosenSector = sector;
 			}
 			if (chosenSector == -1) return decision;
 			break;
@@ -1405,7 +1331,7 @@ ShipAndMovePhase::DeploymentDecision ShipAndMovePhase::interactiveDeploymentDeci
 ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision(
 	PhaseContext& ctx, Player* player,
 	const std::vector<std::string>& territoriesWithUnits,
-	int movementRange) const {
+	int movementRange, bool second) const {
 
 	auto view = ctx.getShipAndMoveView();
 
@@ -1423,27 +1349,12 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 	const int factionIndex = player->getFactionIndex();
 	const int storm = moveStorm(ctx, factionIndex);
 
-	// Only stacks that can go somewhere are offered (sector out of the storm,
-	// at least one territory in range), so no answer leads to a dead end.
-	auto movableStacks = [&](const std::string& name) {
-		std::vector<std::pair<int, int>> out;   // (sector, forces)
-		const territory* t = view.map.getTerritory(name);
-		if (!t) return out;
-		for (const auto& stack : t->unitsPresent) {
-			if (stack.factionOwner != factionIndex) continue;
-			if (!GameMap::canLeaveSector(stack.sector, storm)) continue;
-			const int count = stack.normal_units + stack.elite_units;
-			if (count <= 0) continue;
-			if (getReachableTerritories(ctx, name, stack.sector, movementRange, factionIndex).empty()) continue;
-			out.push_back({stack.sector, count});
-		}
-		return out;
-	};
 	std::vector<std::string> sources;
 	for (const auto& name : territoriesWithUnits) {
-		if (!movableStacks(name).empty()) sources.push_back(name);
+		if (!movableStacks(ctx, factionIndex, name, movementRange).empty()) sources.push_back(name);
 	}
 	if (sources.empty()) return decision;
+	std::string sheet = moveSheet(ctx, factionIndex, sources, movementRange, second);
 
 	enum Step { FROM, FROM_SECTOR, TO, COUNT, ELITE, TO_SECTOR, DONE };
 	std::vector<int> asked;   // the questions answered so far, for Back
@@ -1467,6 +1378,8 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 			req.kind = "select";
 			req.topic = "move.from";
 			req.context = {{"range", std::to_string(movementRange)}};
+			if (!sheet.empty()) req.context["plan"] = sheet;
+			sheet.clear();
 			req.prompt = "Choose a territory to move from (or skip):";
 			req.options = sources;
 			req.allow_none = true;
@@ -1478,36 +1391,27 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 			break;
 		}
 		case FROM_SECTOR: {   // 2. Which of your stacks there (only sectors out of the storm).
-			std::vector<int> movableSectors;
-			std::vector<int> counts;
-			std::vector<std::string> sectorOptions;
-			for (const auto& [sector, count] : movableStacks(fromTerritory)) {
-				movableSectors.push_back(sector);
-				counts.push_back(count);
-				sectorOptions.push_back("Sector " + std::to_string(sector) +
-					" (" + std::to_string(count) + " units)");
-			}
-			if (movableSectors.empty()) return decision;
+			const std::vector<ForceStack> stacks = movableStacks(ctx, factionIndex, fromTerritory, movementRange);
+			if (stacks.empty()) return decision;
 			step = TO;
-			if (movableSectors.size() == 1) {
-				fromSector = movableSectors[0];
-				unitsAvailableInSector = counts[0];
+			if (stacks.size() == 1) {
+				fromSector = stacks[0].sector;
+				unitsAvailableInSector = stacks[0].normal + stacks[0].elite;
 				break;
 			}
+			for (const ForceStack& stack : stacks) req.options.push_back(stackOption(stack));
 			req.kind = "select";
 			req.topic = "move.from_sector";
 			req.context = {{"territory", fromTerritory}};
 			req.prompt = "Choose source sector in " + fromTerritory + ":";
-			req.options = sectorOptions;
 			const StepAnswer a = askStep(adapter, req, value);
 			if (a == StepAnswer::Back) { goBack(); break; }
 			if (a == StepAnswer::Cancel) return decision;
 			fromSector = -1;
-			for (std::size_t i = 0; i < sectorOptions.size(); ++i) {
-				if (sectorOptions[i] == value) {
-					fromSector = movableSectors[i];
-					unitsAvailableInSector = counts[i];
-				}
+			for (const ForceStack& stack : stacks) {
+				if (stackOption(stack) != value) continue;
+				fromSector = stack.sector;
+				unitsAvailableInSector = stack.normal + stack.elite;
 			}
 			if (fromSector == -1) return decision;
 			asked.push_back(FROM_SECTOR);
@@ -1555,16 +1459,17 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 				view.map.getEliteUnitsInTerritorySector(fromTerritory, factionIndex, fromSector);
 			if (eliteInSector <= 0) break;
 			const int maxElite = std::min(totalUnits, eliteInSector);
+			const int minElite = std::max(0, totalUnits - (unitsAvailableInSector - eliteInSector));
 			req.kind = "int";
 			req.topic = "elite.count";
 			req.prompt = "How many of those " + std::to_string(totalUnits) +
-				" should be elite (0-" + std::to_string(maxElite) + ")?";
-			req.int_min = 0;
+				" should be elite (" + std::to_string(minElite) + "-" + std::to_string(maxElite) + ")?";
+			req.int_min = minElite;
 			req.int_max = maxElite;
 			const StepAnswer a = askStep(adapter, req, value);
 			if (a == StepAnswer::Back) { goBack(); break; }
 			if (a == StepAnswer::Value && !parseInt(value, eliteUnits)) eliteUnits = 0;
-			eliteUnits = std::max(0, std::min(eliteUnits, maxElite));
+			eliteUnits = std::max(minElite, std::min(eliteUnits, maxElite));
 			asked.push_back(ELITE);
 			break;
 		}
@@ -1573,29 +1478,22 @@ ShipAndMovePhase::MovementDecision ShipAndMovePhase::interactiveMovementDecision
 			step = DONE;
 			const territory* dest = view.map.getTerritory(toTerritory);
 			if (!dest || dest->terrain == terrainType::northPole) break;
-			std::vector<int> safeDestSectors;
-			std::vector<std::string> destSectorOptions;
-			for (int s : dest->sectors) {
-				if (GameMap::canLeaveSector(s, storm)) {
-					safeDestSectors.push_back(s);
-					destSectorOptions.push_back("Sector " + std::to_string(s) + stormNote(ctx, dest, s));
-				}
-			}
-			if (safeDestSectors.empty()) return decision;
-			if (safeDestSectors.size() == 1) {
-				toSector = safeDestSectors[0];
+			const auto sectors = landingSectors(ctx, *dest, storm);
+			if (sectors.empty()) return decision;
+			if (sectors.size() == 1) {
+				toSector = sectors[0].first;
 				break;
 			}
+			for (const auto& entry : sectors) req.options.push_back(entry.second);
 			req.kind = "select";
 			req.topic = "move.sector";
 			req.context = {{"territory", toTerritory}};
 			req.prompt = "Choose destination sector in " + toTerritory + ":";
-			req.options = destSectorOptions;
 			const StepAnswer a = askStep(adapter, req, value);
 			if (a == StepAnswer::Back) { goBack(); break; }
 			if (a == StepAnswer::Cancel) return decision;
-			for (std::size_t i = 0; i < destSectorOptions.size(); ++i) {
-				if (destSectorOptions[i] == value) toSector = safeDestSectors[i];
+			for (const auto& [sector, option] : sectors) {
+				if (option == value) toSector = sector;
 			}
 			if (toSector == -1) return decision;
 			break;
