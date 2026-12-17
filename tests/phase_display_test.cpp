@@ -159,4 +159,78 @@ TEST_CASE("setup tells each player their own cards and traitors") {
 	}
 }
 
+TEST_CASE("revival and collection add up, or say that nothing happened") {
+	for (unsigned int seed = 1; seed <= 15; ++seed) {
+		CAPTURE(seed);
+		std::map<std::string, int> some, none, started;
+		for (const Event& e : play(seed, advancedFeatureSettings())) {
+			const std::string turn = e.currentPhase + std::to_string(e.turnNumber);
+			if (e.type == EventType::PHASE_STARTED && (e.currentPhase == "REVIVAL" || e.currentPhase == "SPICE_COLLECTION")) ++started[turn];
+			if (e.type == EventType::FORCES_REVIVED && !e.playerFaction.empty()) {
+				const int byEmperor = e.details.count("emperor") ? std::stoi(e.details.at("emperor")) : 0;
+				CHECK(std::stoi(e.details.at("free")) + std::stoi(e.details.at("paid")) + byEmperor == e.unitCount);
+			}
+			const bool counts = (e.type == EventType::FORCES_REVIVED || e.type == EventType::LEADER_REVIVED) && e.currentPhase == "REVIVAL";
+			const bool collects = e.type == EventType::SPICE_COLLECTED && e.currentPhase == "SPICE_COLLECTION";
+			if (counts || collects) ++(e.playerFaction.empty() ? none : some)[turn];
+		}
+		for (const auto& [turn, n] : started) {
+			CAPTURE(turn);
+			CHECK((some[turn] > 0) != (none[turn] == 1));
+		}
+	}
+}
+
+TEST_CASE("the Mentat Pause counts the strongholds before anyone wins") {
+	int counted = 0, wins = 0;
+	for (unsigned int seed = 1; seed <= 15; ++seed) {
+		CAPTURE(seed);
+		std::map<std::string, int> held;
+		bool ended = false;
+		for (const Event& e : play(seed, defaultFeatureSettings())) {
+			if (e.type == EventType::STRONGHOLDS_COUNTED) {
+				CHECK_FALSE(ended);
+				CHECK(e.details.size() == 7);   // 5 strongholds and what it takes to win
+				held.clear();
+				for (const auto& [place, who] : e.details) {
+					if (place.rfind("needed", 0) == 0) continue;
+					for (const std::string& f : split(who)) ++held[f];
+				}
+				++counted;
+			}
+			if (e.type != EventType::GAME_ENDED) continue;
+			ended = true;
+			if (e.message.find("controls") == std::string::npos) continue;   // a special victory
+			CHECK(held[e.playerFaction] >= 3);
+			++wins;
+		}
+		CHECK(ended);
+	}
+	CHECK(counted > 20);
+	CHECK(wins > 0);
+}
+
+TEST_CASE("a player who neither ships nor moves says so in turn") {
+	// Between two players' actions comes the pass of the one in between.
+	int passes = 0;
+	for (unsigned int seed = 1; seed <= 15; ++seed) {
+		CAPTURE(seed);
+		std::map<int, std::vector<std::string>> done;
+		for (const Event& e : play(seed, defaultFeatureSettings())) {
+			if (e.currentPhase != "SHIP_AND_MOVE") continue;
+			if (e.type != EventType::UNITS_SHIPPED && e.type != EventType::UNITS_MOVED && e.type != EventType::PLAYER_PASSED) continue;
+			if (e.details.count("free_advisor")) continue;   // a free advisor, out of turn
+			auto& d = done[e.turnNumber];
+			if (d.empty() || d.back() != e.playerFaction) d.push_back(e.playerFaction);
+			if (e.type == EventType::PLAYER_PASSED) ++passes;
+		}
+		for (const auto& [turn, order] : done) {
+			CAPTURE(turn);
+			CHECK(order.size() == 6);
+			CHECK(std::set<std::string>(order.begin(), order.end()).size() == order.size());
+		}
+	}
+	CHECK(passes > 0);
+}
+
 }

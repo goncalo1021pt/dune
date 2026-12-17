@@ -87,6 +87,46 @@ func _test() -> Variant:
 	stage.note({"type": "PHASE_STARTED", "phase": "BIDDING"}, false)
 	stage.show_stage()
 	_check(not stage.visible, "a new phase clears the table")
+	# Revival: forces add up with how they were paid, and leaders by portrait.
+	var start := func(phase: String):
+		stage.note({"type": "PHASE_STARTED", "phase": phase}, false)
+	start.call("REVIVAL")
+	stage.note({"type": "FORCES_REVIVED", "phase": "REVIVAL", "player_faction": "Atreides", "unit_count": 3,
+		"details": {"free": "2", "paid": "1", "spice": "2"}}, false)
+	stage.note({"type": "LEADER_REVIVED", "phase": "REVIVAL", "player_faction": "Atreides", "details": {"leader": "Duncan Idaho"}}, false)
+	stage.show_stage()
+	_check(stage.revival.size() == 1 and _texts(stage).has("+3") and _texts(stage).has("2 free, 1 for 2 spice"), "who comes back (%s)" % [_texts(stage)])
+	_check(_metas(stage, "leader") == ["Duncan Idaho"], "with the leader")
+
+	# Shipping and moving: the turn order, and what the last one did.
+	start.call("SHIP_AND_MOVE")
+	stage.turn_order = ["Fremen", "Atreides", "Bene Gesserit"]
+	stage.note({"type": "UNITS_SHIPPED", "phase": "SHIP_AND_MOVE", "player_faction": "Fremen", "message": "Fremen ships 4 forces to Sietch Tabr", "details": {}}, false)
+	stage.note({"type": "UNITS_SHIPPED", "phase": "SHIP_AND_MOVE", "player_faction": "Bene Gesserit", "message": "x", "details": {"free_advisor": "1"}}, false)
+	stage.show_stage()
+	_check(stage.acting == "Fremen" and _texts(stage).has("ships 4 forces to Sietch Tabr"), "what they did; a free advisor isn't a turn")
+	stage.note({"type": "PLAYER_PASSED", "phase": "SHIP_AND_MOVE", "player_faction": "Atreides", "message": "Atreides neither ships nor moves"}, false)
+	stage.show_stage()
+	_check(_texts(stage).has("✓") and _texts(stage).has("neither ships nor moves"), "then the next one, and who is done")
+
+	# A card played lies on the table until the next event.
+	stage.note({"type": "TREACHERY_CARD_PLAYED", "phase": "SHIP_AND_MOVE", "player_faction": "Atreides", "details": {"card": "Hajr", "window": "AfterMovement"}}, false)
+	stage.show_stage()
+	_check(_metas(stage, "card") == ["Hajr"], "a card played is shown")
+	stage.note({"type": "UNITS_MOVED", "phase": "SHIP_AND_MOVE", "player_faction": "Atreides", "message": "Atreides moves 1 force", "details": {}}, false)
+	stage.show_stage()
+	_check(_metas(stage, "card").is_empty() and stage.acting == "Atreides", "then the turn order again")
+
+	start.call("SPICE_COLLECTION")
+	for n in [4, 2]:
+		stage.note({"type": "SPICE_COLLECTED", "phase": "SPICE_COLLECTION", "player_faction": "Fremen", "spice_value": n}, false)
+	stage.show_stage()
+	_check(_texts(stage).has("+6"), "what each faction collects adds up")
+	start.call("MENTAT_PAUSE")
+	stage.note({"type": "STRONGHOLDS_COUNTED", "phase": "MENTAT_PAUSE",
+		"details": {"Arrakeen": "Atreides", "Carthag": "", "needed": "3", "needed_allied": "4"}}, false)
+	stage.show_stage()
+	_check(_texts(stage).has("Arrakeen") and _texts(stage).has("Carthag") and _texts(stage).has("3 win the game; 4 for an alliance"), "the strongholds and what it takes to win")
 	stage.queue_free()
 	return true
 

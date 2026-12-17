@@ -331,7 +331,7 @@ func _run_interactive() -> void:
 		# The board first, so the events' highlights and log links use it.
 		_refresh_snapshot()
 		var seen := _take_events(events)
-		await _play_battle_events()
+		await _play_battle_events(rc == DuneSession.RESULT_BEAT)
 		if _stop_requested or _session == null:
 			return
 		if rc == DuneSession.RESULT_BEAT:
@@ -371,7 +371,7 @@ func _run_interactive() -> void:
 			await battle_view.finish()
 			if _stop_requested or _session == null:
 				return
-		elif not in_battle and battle_view.is_open() and str(_snapshot.get("game", {}).get("phase", "")) != "BATTLE":
+		elif not in_battle and battle_view.is_open() and (battle_view.spectating and battle_view.is_over() or str(_snapshot.get("game", {}).get("phase", "")) != "BATTLE"):
 			battle_view.finish()   # a battle that ended without a result
 		last_request = req
 		# Hot-seat: the panel must switch to the new decider *before* they see
@@ -428,12 +428,14 @@ func _show_moments(events: Array) -> void:
 				str(MomentView.PHASES.get(str(ev.get("phase", "")), "")) if type == "PHASE_STARTED" else "")
 		elif battle_view.is_open():
 			moment.clear()   # the battle screen shows it
+			if not type in BATTLE_EVENTS or (type == "BATTLE_RESOLVED" and ev.get("details", {}).is_empty()):
+				battle_view.note(message_for(ev, log_viewer()))
 		elif bidding_view.auction_open():
 			moment.clear()
 			bidding_view.watch(_bidding_status())
 		else:
 			bidding_view.visible = false
-			stage.show_stage()
+			_show_table()
 			moment.show_caption(message_for(ev, log_viewer()), faction, map_view._skin, knows_secret(ev, log_viewer()))
 		var who := "You" if not faction.is_empty() and faction == your_faction() else faction
 		_status_label.text = "   ·   ".join([who, _phase_title].filter(func(t): return not t.is_empty()))
@@ -460,6 +462,10 @@ func _show_turned_up(events: Array) -> void:
 			await pace.wait(Pacing.TURN_UP)
 		if _stop_requested:
 			return
+
+func _show_table() -> void:
+	stage.turn_order = _snapshot.get("game", {}).get("turn_order", []).map(func(i): return seat_factions()[int(i)])
+	stage.show_stage()
 
 # A line about you for the auction screen, while others bid.
 func _bidding_status() -> String:
@@ -499,10 +505,11 @@ func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.keycode == KEY_ESCAPE):
 		get_viewport().set_input_as_handled()
 
-# Feeds drained battle events to the battle screen. A battle opens it only
-# when a human seat fights in it; a new battle first waits for the previous
-# result to be read.
-func _play_battle_events() -> void:
+# Feeds drained battle events to the battle screen. A battle opens it when a
+# human seat fights in it, and, while events are shown one by one
+# (`watching`), also when only AI players do (#156). A new battle first waits
+# for the previous result to be read.
+func _play_battle_events(watching: bool) -> void:
 	while not _battle_events.is_empty() and not _stop_requested:
 		var ev: Dictionary = _battle_events.pop_front()
 		if str(ev.get("type", "")) != "BATTLE_STARTED":
@@ -511,10 +518,13 @@ func _play_battle_events() -> void:
 		var d: Dictionary = ev.get("details", {})
 		var a := str(d.get("attacker", ""))
 		var b := str(d.get("defender", ""))
-		if not (_is_human(a) or _is_human(b)):
+		var ours := _is_human(a) or _is_human(b)
+		if not ours and not watching:
+			if battle_view.spectating:
+				battle_view.finish()   # skipping ahead: not this battle either
 			continue
 		await battle_view.finish()
-		battle_view.start(ev, your_faction() if not your_faction().is_empty() else (a if _is_human(a) else b))
+		battle_view.start(ev, your_faction() if not your_faction().is_empty() else (a if _is_human(a) else b), not ours)
 
 func _is_human(faction: String) -> bool:
 	if str(config.mode) == "hotseat":
@@ -690,7 +700,7 @@ func _take_events(events: Array) -> Array:
 		bidding_view.handle_event(ev, knows_secret(ev, log_viewer()))
 		if not ev.has("turned_up"):
 			stage.note(ev, knows_secret(ev, log_viewer()))
-		if str(config.mode) != "watch" and str(ev.get("type", "")) in BATTLE_EVENTS:
+		if (str(config.mode) != "watch" or is_paced()) and str(ev.get("type", "")) in BATTLE_EVENTS:
 			_battle_events.append(ev)
 		if str(ev.get("type", "")) == "GAME_ENDED":
 			var winners := Array(str(ev.get("details", {}).get("winners", ev.get("player_faction", ""))).split(",", false))

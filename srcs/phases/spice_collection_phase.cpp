@@ -11,6 +11,7 @@ void SpiceCollectionPhase::execute(PhaseContext& ctx) {
 	}
 
 	auto view = ctx.getSpiceCollectionView();
+	anyCollected = false;
 	// Step 1: Add spice from three special cities
 	// Increased Spice Flow (advanced game): the cities pay their occupants.
 	if (ctx.featureSettings.increasedSpiceFlow) {
@@ -19,6 +20,7 @@ void SpiceCollectionPhase::execute(PhaseContext& ctx) {
 
 	// Step 2: Collect spice from territories
 	collectSpiceFromTerritories(view, ctx);
+	if (!anyCollected) ctx.announce(EventType::SPICE_COLLECTED, "Nobody collects spice this turn");
 }
 
 void SpiceCollectionPhase::addCitySpiceProduction(PhaseContext::SpiceCollectionView& view, PhaseContext& ctx) {
@@ -40,6 +42,7 @@ void SpiceCollectionPhase::addCitySpiceProduction(PhaseContext::SpiceCollectionV
 				}
 				int tax = cityTaxAmount[i];
 				view.players[unitStack.factionOwner]->addSpice(tax);
+				anyCollected = true;
 				
 				if (ctx.logger) {
 					Event e(EventType::SPICE_COLLECTED,
@@ -89,6 +92,7 @@ void SpiceCollectionPhase::collectSpiceFromTerritories(PhaseContext::SpiceCollec
 			if (spiceCollected > 0) {
 				// Add to player
 				view.players[unitStack.factionOwner]->addSpice(spiceCollected);
+				anyCollected = true;
 
 				if (ctx.logger) {
 					std::string fullMessage = view.players[unitStack.factionOwner]->getFactionName() +

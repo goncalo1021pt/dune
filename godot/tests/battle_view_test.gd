@@ -193,6 +193,18 @@ func _test() -> Variant:
 	view._render()
 	_check(view.headline() == "Atreides wins", "hot-seat headline names the winner")
 	_check(_texts(view).has("Feyd-Rautha was a traitor working for Atreides!"), "the traitor reveal is shown")
+
+	# A battle between others (#156): the same screen, without Continue.
+	view.you = "Fremen"
+	view.start(_started(), "Fremen", true)
+	_check(view.viewer == "Atreides" and _texts(view).count("?") == 8, "both plans are hidden (%d)" % _texts(view).count("?"))
+	view.note("Bene Gesserit use the Voice: Atreides must not play a shield")
+	_check(_has_text(view, "use the Voice"), "what happens around it is shown")
+	view.handle_event({"type": "BATTLE_RESOLVED", "details": {"outcome": "normal", "winner": "Harkonnen", "loser": "Atreides",
+		"attacker_value": "3", "defender_value": "9"}})
+	_check(view.headline() == "Harkonnen wins" and view.primary == null and not view.awaiting_continue(), "the result asks nothing")
+	view.finish()
+	_check(not view.is_open(), "and closes by itself")
 	view.queue_free()
 
 	# A real game: you play Atreides against the AI, on the first seed of

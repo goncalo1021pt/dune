@@ -1819,8 +1819,10 @@ void BattlePhase::applyBattleOutcome(PhaseContext& ctx, const BattleOutcomeInput
 		Player* winner = view.players[input.winnerIdx];
 		Player* loser = view.players[input.loserIdx];
 		Player* attacker = view.players[input.attackerIdx];
-		const std::string score = " (" + halfText(input.attackerValue) + " to " +
-			halfText(input.defenderValue) + ")";
+		// The winner's strength first, as the sentence names them first.
+		const bool attackerFirst = input.winnerIsAttacker;
+		const std::string score = " (" + halfText(attackerFirst ? input.attackerValue : input.defenderValue) + " to " +
+			halfText(attackerFirst ? input.defenderValue : input.attackerValue) + ")";
 		std::string msg = input.isTie
 			? ("Tie in " + input.territoryName + score + ": " + attacker->getFactionName() + " wins as the attacker")
 			: (winner->getFactionName() + " defeats " + loser->getFactionName() + " in " + input.territoryName + score);

@@ -45,8 +45,9 @@ func _test() -> Variant:
 				"Battle", "Spice Collection", "Mentat Pause"]:
 			_check(paced.banners.has(title), "%s: a banner announces %s" % [mode, title])
 		_check(paced.bids > 0, "%s: the auction is on screen as others bid" % mode)
-		for what in ["setup", "storm", "spice", "charity"]:
+		for what in ["setup", "storm", "spice", "charity", "revival", "ship", "collection", "strongholds"]:
 			_check(paced.stages.has(what), "%s: the table shows the %s" % [mode, what])
+		_check(paced.spectated > 0, "%s: battles between AI players are on the battle screen" % mode)
 		_check(paced.early == 0, "%s: a storm or Spice card is turned up before its effect (%d)" % [mode, paced.early])
 		var unasked := paced.stages.get("next_card", 0) as int
 		_check(unasked == 0 if mode == "play" else true, "the Harkonnen never see the Fremen's storm card")
@@ -60,7 +61,7 @@ func _play(mode: String, paced: bool) -> Dictionary:
 	await _until(func(): return router.current_id == "game" and current_scene != null and current_scene.is_node_ready())
 	var g = current_scene
 	g.pace.time_scale = 1000.0
-	var out := {"together": 0, "banners": {}, "bids": 0, "stages": {}, "early": 0}
+	var out := {"together": 0, "banners": {}, "bids": 0, "stages": {}, "early": 0, "spectated": 0}
 	var turned := 0
 	var lines := 0
 	var deadline := Time.get_ticks_msec() + 120000
@@ -70,6 +71,8 @@ func _play(mode: String, paced: bool) -> Dictionary:
 			out.banners[g.moment.banner_text()] = true
 			if g.bidding_view.visible and not g.bidding_view.is_asking() and not g.bidding_view.history.is_empty():
 				out.bids += 1
+			if g.battle_view.is_open() and g.battle_view.spectating:
+				out.spectated += 1
 			if g.stage.visible:
 				out.stages[g.stage.kind] = true
 				if g.stage.storm.has("next"):

@@ -113,6 +113,26 @@ void MentatPausePhase::execute(PhaseContext& ctx) {
 		}
 	}
 
+	// Everyone counts the strongholds before anyone claims victory (#156).
+	std::map<std::string, std::string> held = {{"needed", "3"},
+		{"needed_allied", std::to_string(ctx.featureSettings.allianceStrongholds)}};
+	std::string summary;
+	for (const auto& t : view.map.getTerritories()) {
+		if (t.terrain != terrainType::city) continue;
+		std::string holders;
+		for (size_t i = 0; i < view.players.size(); ++i) {
+			if (!view.map.isControlled(t.name, static_cast<int>(i))) continue;
+			holders += (holders.empty() ? "" : ",") + view.players[i]->getFactionName();
+		}
+		held[t.name] = holders;
+	}
+	for (size_t i = 0; i < view.players.size(); ++i) {
+		const int n = countCitiesControlled(ctx, static_cast<int>(i));
+		if (n > 0) summary += (summary.empty() ? "" : ", ") + view.players[i]->getFactionName() + " " + std::to_string(n);
+	}
+	ctx.announce(EventType::STRONGHOLDS_COUNTED,
+		summary.empty() ? std::string("Nobody holds a stronghold") : "Strongholds held: " + summary, "", "", held);
+
 	// Check for victory
 	if (checkVictory(ctx)) {
 		ctx.gameEnded = true;
