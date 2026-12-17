@@ -112,18 +112,18 @@ TEST_CASE("the free advisor never follows the Fremen, who are already on Dune") 
 	int advisors = 0, fremen = 0;
 	for (unsigned int seed = 1; seed <= 10; ++seed) {
 		Game g(6, seed, false, advancedFeatureSettings());
-		bool pending = false;   // an advisor was sent; the shipment it follows is logged next
+		std::string shipped;   // who made the last shipment: the one an advisor follows
 		auto id = g.getEventBus().subscribe([&](const GameEvent& ge) {
 			const Event& e = ge.event;
 			if (e.type != EventType::UNITS_SHIPPED) return;
 			if (e.message.find("(Spiritual Advisors)") != std::string::npos) {
 				++advisors;
-				pending = true;
+				CHECK_FALSE(shipped.empty());
+				CHECK(shipped != "Fremen");
 				return;
 			}
-			if (pending) CHECK(e.playerFaction != "Fremen");
-			fremen += e.playerFaction == "Fremen";
-			pending = false;
+			shipped = e.playerFaction;
+			fremen += shipped == "Fremen";
 		});
 		g.runGame();
 		g.getEventBus().unsubscribe(id);
