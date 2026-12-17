@@ -69,6 +69,9 @@ class BattlePhase : public Phase {
 		std::map<int, AiDuel> aiDuel;
 		AiStrategy::Plan aiPlan(PhaseContext& ctx, int playerIndex, const std::string& territoryName);
 
+		// The plan sheet (#153) waiting for the next question of a battle plan.
+		std::string planSheet;
+
 		// Advanced combat (#123): the spice each player put in their plan this
 		// battle, set by getBattleWheelChoice.
 		std::map<int, int> planSpice;
