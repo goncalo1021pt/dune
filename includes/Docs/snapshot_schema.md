@@ -297,6 +297,26 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `move.count` | int | forces to move. Context: `from`, `to` |
 | `elite.count` | int | how many of the forces shipped or moved are elite |
 
+**The battle plan sheet (#153).** The first question of a battle plan (whichever of
+`battle.leader`, `battle.kwisatz_haderach`, `battle.weapon`, `battle.defense`,
+`battle.spice`, `battle.dial` comes first) carries context `plan`: a JSON object, as a
+string, with all that player may choose. A UI can show the whole plan at once and answer
+the questions that follow from it; they come without `plan`. Questions with only one
+possible answer are skipped, as before.
+
+| Key | Meaning |
+|---|---|
+| `asks` | `"plan"`, or the one part committed first for Atreides prescience: `"leader"`, `"weapon"`, `"defense"`, `"dial"` (then a second sheet follows for the rest) |
+| `territory`, `forces`, `spice` | where, your forces there, your spice |
+| `voice` | the Voice's order to you as a sentence, or `""` |
+| `locked` | parts already committed: `leader` `{name, power}`, `weapon`, `defense` (card or `""`), `dial` (half points) with `spice` |
+| `leaders` | `{option, name, power, captured, blocked}`; `option` is the answer to `battle.leader`, `blocked` the reason or `""`. Name `""` = fight without a leader (house rule). Empty = nobody left: no leader and no cards |
+| `cards` | one per card in hand: `{name, weapon, defense, weapon_blocked, defense_blocked}` (the slots it fits, and why it may not go there) |
+| `weapon_none`, `defense_none` | whether the slot may stay empty |
+| `must_play` | when not empty, one of these cards must be in either slot (the Voice: play a worthless card) |
+| `kwisatz_haderach` | it may join this plan |
+| `dials` | one entry per amount of spice (index 0 = none): `{max, step}` in half points |
+
 **Back (#103).** Shipping, moving, Truthtrance and deals (`deal.*`, for the player making the offer) are chains of questions (where, how
 many, elite, which sector). Every question after the first has
 `allow_back: true`: submitting the value `"<back>"` re-asks the previous

@@ -55,7 +55,7 @@ Hover over any card, leader or faction, or its coloured name in the log, to prev
 The game shows one action at a time, with a caption over the board. [b]Pause[/b] (P) holds it, [b]Next[/b] (Space) moves on at once, and [b]Skip ahead[/b] (N) plays on until your next decision. Settings → Gameplay sets the speed, from Relaxed to Instant.
 
 [font_size=24]Battles[/font_size]
-When you fight, the [b]battle screen[/b] covers the board: you on the left, your opponent on the right. Pick your leader, a weapon and a defense from your hand, then dial your strength on the battle wheel (click or drag around it, or use the mouse wheel). Your opponent's plan stays hidden until both are revealed; then the result shows, and [b]Continue[/b] returns to the board.
+When you fight, the [b]battle screen[/b] covers the board: you on the left, your opponent on the right. Your plan has four slots: leader, weapon, defense and dial. Click any of them, in any order, to choose or change it; a card already in one slot moves to the other when you pick it there. Dial your strength on the battle wheel (click or drag around it, or use the mouse wheel); the total under your slots follows. Nothing is final until you press [b]Submit battle plan[/b], except the one part Atreides prescience makes you commit first. Cards the Voice forbids are shown as blocked. Your opponent's plan stays hidden until both are revealed; then the result shows, and [b]Continue[/b] returns to the board.
 
 [font_size=24]The menu[/font_size]
 [b]Menu[/b] or [b]Esc[/b] pauses the game: resume, change settings or quit to the main menu."""

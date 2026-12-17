@@ -2,9 +2,14 @@ extends PanelContainer
 
 # Battle screen (#56): covers the board while a battle involving a human
 # seat is fought. Shows both sides (faction, role, forces), each side's plan
-# (leader, weapon, defense, dial), asks your plan questions with dedicated
-# controls (leader portraits, card tiles, the battle wheel, traitor call,
-# keep-card), then the reveal and the result, until you press Continue.
+# (leader, weapon, defense, dial), lets you make yours, asks about traitors
+# and keeping cards, then shows the reveal and the result, until Continue.
+#
+# The plan is made on one screen (#153): click any of your four slots to
+# choose or change it, and submit once. The engine still asks one question at
+# a time: the first carries the plan sheet (context "plan"), and the others
+# are answered from the draft (battle_draft.gd) without showing anything.
+# With Atreides prescience one part is committed first, then locked.
 #
 # Driven by game.gd from engine events (details in snapshot_schema.md):
 #   BATTLE_STARTED          -> start(ev, viewer_faction)
@@ -25,10 +30,13 @@ signal closed
 
 const CardArt := preload("res://scripts/ui/card_art.gd")
 const GameData := preload("res://scripts/game/game_data.gd")
+const BattleDraft := preload("res://scripts/game/battle_draft.gd")
 const BattleWheel := preload("res://scenes/game/battle_wheel.gd")
 
 const TOPICS := ["battle.leader", "battle.kwisatz_haderach", "battle.weapon", "battle.defense", "battle.spice", "battle.dial",
 	"battle.traitor", "battle.keep_card"]
+const PLAN_TOPICS := ["battle.leader", "battle.kwisatz_haderach", "battle.weapon", "battle.defense", "battle.spice", "battle.dial"]
+const SLOTS := ["leader", "weapon", "defense", "dial"]
 const KH_STRENGTH := 2   # the Kwisatz Haderach adds 2 to its leader (#94)
 
 const SAND := Color("#d9a75b")
@@ -41,6 +49,8 @@ const SLOT_LEADER := Vector2(96, 124)
 const SLOT_CARD := Vector2(88, 124)
 const PICK_LEADER := Vector2(96, 120)
 const PICK_CARD := Vector2(96, 134)
+const PICKER_HEIGHT := 236   # the tallest picker, and
+const SIDES_HEIGHT := 306    # a side with every line under it, so Submit never moves
 
 ## Faction name per player index (from the snapshot).
 var faction_names: Array = []
@@ -53,7 +63,10 @@ var result: Dictionary = {}     # BATTLE_RESOLVED details, plus "message"
 var traitor_lines: Array[String] = []
 var viewer := ""                # whose side is on the left
 
-var _plans: Dictionary = {}     # faction -> {leader, leader_power, weapon, defense, dial} chosen so far
+var _drafts: Dictionary = {}    # faction -> BattleDraft, for this battle
+## The slot whose choices are shown while you make your plan.
+var active_slot := "leader"
+var _submit_hint: Label = null
 var _req: Dictionary = {}
 var _tracking := false          # between BATTLE_STARTED and BATTLE_RESOLVED
 var _skin = null
@@ -92,7 +105,7 @@ func start(ev: Dictionary, viewer_faction: String) -> void:
 	revealed = {}
 	result = {}
 	traitor_lines.clear()
-	_plans = {}
+	_drafts = {}
 	_req = {}
 	_tracking = true
 	viewer = viewer_faction if viewer_faction in [attacker(), defender()] else attacker()
@@ -133,7 +146,63 @@ func show_decision(req: Dictionary) -> void:
 		if f in [attacker(), defender()]:
 			viewer = f
 	visible = true
+	if str(req.get("topic", "")) in PLAN_TOPICS:
+		var text := str(req.get("context", {}).get("plan", ""))
+		var sheet: Variant = JSON.parse_string(text) if not text.is_empty() else null
+		if sheet is Dictionary:
+			if not _drafts.has(viewer):
+				_drafts[viewer] = BattleDraft.new()
+			draft().load_sheet(sheet)
+			active_slot = draft().asks() if draft().asks() != "plan" else _next_slot("leader")
+		else:
+			# Part of a plan already submitted (deferred: the game awaits
+			# `submitted` after this).
+			_req = {}
+			_render()
+			_answer_from_draft.call_deferred(req)
+			return
 	_render()
+
+## The plan of the faction on the left (null before its first question).
+func draft() -> BattleDraft:
+	return _drafts.get(viewer)
+
+## Making a battle plan right now.
+func is_planning() -> bool:
+	return str(_req.get("topic", "")) in PLAN_TOPICS
+
+func _answer_from_draft(req: Dictionary) -> void:
+	var value: String = draft().answer(req) if draft() != null else ""
+	var options: Array = req.get("options", [])
+	if str(req.get("kind", "")) == "select" and not options.has(value) and not (value.is_empty() and bool(req.get("allow_none", false))):
+		push_error("battle plan: %s is no answer to %s" % [value, req.get("topic", "")])
+		value = str(options[0]) if not options.is_empty() else ""
+	submitted.emit(value)
+
+# The first slot still to fill, starting after `slot`; `slot` when all are.
+func _next_slot(slot: String) -> String:
+	var from := SLOTS.find(slot)
+	for i in SLOTS.size():
+		var s: String = SLOTS[(from + i) % SLOTS.size()]
+		if not draft().is_set(s):
+			return s
+	return slot
+
+## Opens a slot's choices.
+func open_slot(slot: String) -> void:
+	if not is_planning() or draft().is_locked(slot) or (slot in ["weapon", "defense"] and draft().cards_closed()):
+		return
+	active_slot = slot
+	_render()
+
+## Submits the plan (or the part Atreides asked for) when it is complete.
+func submit_plan() -> void:
+	if not is_planning() or not draft().problem().is_empty():
+		return
+	var req := _req
+	_req = {}
+	_render()
+	_answer_from_draft(req)
 
 ## Closes the view; when a result is showing, first waits for Continue.
 func finish() -> void:
@@ -148,16 +217,17 @@ func _focus_primary(b: Button) -> void:
 	if b == primary and is_instance_valid(b) and b.is_inside_tree():
 		b.grab_focus()
 
+## (A plan that isn't complete is filled in first: only tests press it then.)
 func press_primary() -> void:
+	if is_planning() and not draft().problem().is_empty():
+		draft().fill_default()
+		_render()
 	if primary != null and primary.is_visible_in_tree() and not primary.disabled:
 		primary.pressed.emit()
 
 # --- Answering ---
 
-func _answer(value: String, remember := {}) -> void:
-	var plan: Dictionary = _plans.get(viewer, {})
-	plan.merge(remember, true)
-	_plans[viewer] = plan
+func _answer(value: String) -> void:
 	_req = {}
 	_render()
 	submitted.emit(value)
@@ -221,6 +291,7 @@ func _render() -> void:
 	var other := defender() if viewer == attacker() else attacker()
 	_fill_side(_left, viewer, true)
 	_fill_side(_right, other, false)
+	_left.custom_minimum_size.y = SIDES_HEIGHT if is_planning() else 0
 	_clear(_question)
 	_clear(_result_box)
 	primary = null
@@ -266,30 +337,9 @@ func _fill_side(box: VBoxContainer, faction: String, own: bool) -> void:
 	slots.add_theme_constant_override("separation", 8)
 	box.add_child(slots)
 	var hidden := plan.is_empty() and not own
-	# Leader
-	if plan.has("leader"):
-		var ln := str(plan.leader)
-		if ln.is_empty():
-			# No leader or Cheap Hero left: they fight without one, and without cards.
-			slots.add_child(CardArt.blank_tile("No leader", SLOT_LEADER))
-		elif ln == "Cheap Hero":
-			slots.add_child(CardArt.card_tile("Cheap Hero", _skin, SLOT_CARD))
-		else:
-			slots.add_child(CardArt.leader_tile(ln, int(plan.get("leader_power", 0)), _skin, SLOT_LEADER,
-				_leader_killed(faction)))
-	else:
-		slots.add_child(CardArt.blank_tile("?" if hidden else "Leader", SLOT_LEADER, hidden))
-	for slot in ["weapon", "defense"]:
-		if plan.has(slot):
-			var c := str(plan[slot])
-			slots.add_child(CardArt.card_tile(c, _skin, SLOT_CARD) if not c.is_empty()
-				else CardArt.blank_tile("No " + slot, SLOT_CARD))
-		else:
-			slots.add_child(CardArt.blank_tile("?" if hidden else slot.capitalize(), SLOT_CARD, hidden))
-	var dial := CardArt.blank_tile(BattleWheel.num_text(float(plan.dial)) if plan.has("dial") else ("?" if hidden else "Dial"),
-		Vector2(SLOT_CARD.x, SLOT_CARD.y), hidden or plan.has("dial"))
-	dial.tooltip_text = "Strength dialled on the battle wheel"
-	slots.add_child(dial)
+	for slot in SLOTS:
+		var tile := _slot_tile(slot, plan, hidden, faction)
+		slots.add_child(_slot_button(slot, tile) if own and is_planning() else tile)
 	if bool(plan.get("kwisatz_haderach", false)):
 		box.add_child(_label("With the Kwisatz Haderach: +%d, and this leader can't turn traitor" % KH_STRENGTH, 15, SAND))
 	if int(plan.get("spice", 0)) > 0:
@@ -305,6 +355,40 @@ func _fill_side(box: VBoxContainer, faction: String, own: bool) -> void:
 			text += " + Kwisatz Haderach %d" % kh
 		box.add_child(_label(text, 15, TEXT))
 
+func _slot_tile(slot: String, plan: Dictionary, hidden: bool, faction: String) -> Control:
+	match slot:
+		"leader":
+			if not plan.has("leader"):
+				return CardArt.blank_tile("?" if hidden else "Leader", SLOT_LEADER, hidden)
+			var ln := str(plan.leader)
+			if ln.is_empty():
+				# No leader or Cheap Hero left: they fight without one, and without cards.
+				return CardArt.blank_tile("No leader", SLOT_LEADER)
+			if ln == "Cheap Hero":
+				return CardArt.card_tile("Cheap Hero", _skin, SLOT_CARD)
+			return CardArt.leader_tile(ln, int(plan.get("leader_power", 0)), _skin, SLOT_LEADER, _leader_killed(faction))
+		"dial":
+			var dial := CardArt.blank_tile(BattleWheel.num_text(float(plan.dial)) if plan.has("dial") else ("?" if hidden else "Dial"),
+				SLOT_CARD, hidden or plan.has("dial"))
+			dial.tooltip_text = "Strength dialled on the battle wheel"
+			return dial
+	if not plan.has(slot):
+		return CardArt.blank_tile("?" if hidden else slot.capitalize(), SLOT_CARD, hidden)
+	var card := str(plan[slot])
+	return CardArt.card_tile(card, _skin, SLOT_CARD) if not card.is_empty() else CardArt.blank_tile("No " + slot, SLOT_CARD)
+
+# One of your slots while you plan: click it to choose or change it.
+func _slot_button(slot: String, tile: Control) -> Button:
+	var locked := draft().is_locked(slot)
+	var closed := slot in ["weapon", "defense"] and draft().cards_closed()
+	var b := _tile_button(tile, "Committed" if locked else "Closed" if closed else slot.capitalize())
+	b.set_meta("slot", slot)
+	b.disabled = locked or closed
+	b.toggle_mode = true
+	_mark_chosen(b, slot == active_slot and not b.disabled)
+	b.pressed.connect(open_slot.bind(slot))
+	return b
+
 ## A side's plan as far as this screen may show it: the revealed plan, or
 ## (for the side being asked) its own choices so far.
 func _plan_of(faction: String, own: bool) -> Dictionary:
@@ -319,7 +403,7 @@ func _plan_of(faction: String, own: bool) -> Dictionary:
 			"spice": int(revealed.get(pre + "spice", 0)),
 			"kwisatz_haderach": str(revealed.get(pre + "kwisatz_haderach", "")) == "1",
 		}
-	return _plans.get(faction, {}) if own else {}
+	return _drafts[faction].plan() if own and _drafts.has(faction) else {}
 
 func _leader_killed(faction: String) -> bool:
 	var key := "attacker_leader_killed" if faction == attacker() else "defender_leader_killed"
@@ -329,180 +413,207 @@ func _leader_killed(faction: String) -> bool:
 
 func _fill_question() -> void:
 	var topic := str(_req.get("topic", ""))
+	if is_planning():
+		_fill_planner()
+		return
 	var prompt: String = {
-		"battle.leader": "Choose your leader",
-		"battle.kwisatz_haderach": "The Kwisatz Haderach",
-		"battle.weapon": "Choose a weapon",
-		"battle.defense": "Choose a defense",
-		"battle.dial": "Dial your strength",
-		"battle.spice": "Spice for your forces",
 		"battle.traitor": "Traitor!",
 		"battle.keep_card": "Keep this card?",
 	}.get(topic, str(_req.get("prompt", "")))
 	var p := _label(prompt, 24, SAND)
 	_question.add_child(p)
 	match topic:
-		"battle.leader":
-			_ask_leader()
-		"battle.weapon", "battle.defense":
-			_ask_card(topic.trim_prefix("battle."))
-		"battle.spice":
-			_ask_spice()
-		"battle.dial":
-			_ask_dial()
-		"battle.kwisatz_haderach":
-			_ask_kwisatz_haderach()
 		"battle.traitor":
 			_ask_traitor()
 		"battle.keep_card":
 			_ask_keep_card()
 
-## Options look like "Stilgar (power:7)" (see battle_phase.cpp).
-static func parse_leader_option(opt: String) -> Dictionary:
-	var re := RegEx.create_from_string("^(.*) \\(power:(-?\\d+)\\)$")
-	var m := re.search(opt)
-	if m == null:
-		return {"name": opt, "power": 0}
-	return {"name": m.get_string(1), "power": int(m.get_string(2))}
+# The plan: what the open slot offers, then the Kwisatz Haderach and Submit.
+func _fill_planner() -> void:
+	var asks := draft().asks()
+	var voice := str(draft().sheet.get("voice", ""))
+	if not voice.is_empty():
+		_question.add_child(_label(voice, 18, RED, true))
+	if asks != "plan":
+		_question.add_child(_label("Atreides prescience: commit your %s first. They see it before the plans are revealed, and you can't change it after. The rest of your plan stays open." % asks, 18, SAND, true))
+	var picker := VBoxContainer.new()
+	picker.add_theme_constant_override("separation", 8)
+	picker.custom_minimum_size.y = PICKER_HEIGHT
+	_question.add_child(picker)
+	if draft().is_locked(active_slot):
+		picker.add_child(_label("Your %s is committed." % active_slot, 18, MUTED))
+	else:
+		match active_slot:
+			"leader":
+				_pick_leader(picker)
+			"dial":
+				_pick_dial(picker)
+			_:
+				_pick_card(picker, active_slot)
 
-func _ask_leader() -> void:
-	var row := _choice_row()
-	var captured := str(_req.get("context", {}).get("captured", "")).split(",", false)
-	for opt_v in _req.get("options", []):
-		var opt := str(opt_v)
-		var l := parse_leader_option(opt)
-		# House rule (#124): fighting without a leader is offered as an option.
-		var no_leader := opt.begins_with("No leader")
+	var bottom := HBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 16)
+	_question.add_child(bottom)
+	if bool(draft().sheet.get("kwisatz_haderach", false)):
+		var kh := CheckButton.new()
+		kh.name = "KwisatzHaderach"
+		kh.text = "Kwisatz Haderach +%d" % KH_STRENGTH
+		kh.tooltip_text = "It joins one territory a turn, and the leader it is with can't turn traitor. It can't go without a leader or Cheap Hero."
+		kh.disabled = not draft().can_send_kwisatz_haderach()
+		kh.set_pressed_no_signal(draft().kwisatz_haderach)
+		kh.toggled.connect(func(on: bool):
+			draft().kwisatz_haderach = on
+			_refresh_plan())
+		bottom.add_child(kh)
+	_submit_hint = _label("", 18, MUTED, true)
+	_submit_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_submit_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	bottom.add_child(_submit_hint)
+	var ok := _button("Submit battle plan" if asks == "plan" else "Commit your %s" % asks)
+	ok.custom_minimum_size = Vector2(260, 50)
+	ok.pressed.connect(submit_plan)
+	bottom.add_child(ok)
+	primary = ok
+	_refresh_submit()
+
+# Your side and the Submit button follow a change that leaves the choices
+# where they are (the wheel, the spice, the Kwisatz Haderach).
+func _refresh_plan() -> void:
+	_fill_side(_left, viewer, true)
+	_refresh_submit()
+
+func _refresh_submit() -> void:
+	var problem := draft().problem()
+	primary.disabled = not problem.is_empty()
+	_submit_hint.text = problem if not problem.is_empty() else "Click a slot to change it"
+
+func _chosen(slot: String) -> void:
+	active_slot = _next_slot(slot) if draft().asks() == "plan" else slot
+	_render()
+
+func _pick_leader(box: VBoxContainer) -> void:
+	box.add_child(_label("Choose your leader", 20, SAND))
+	var row := _choice_row(box)
+	for l in draft().leaders():
+		var none := str(l.name).is_empty()
 		var tile: Control
-		if no_leader:
+		if none:
 			tile = CardArt.blank_tile("No leader", PICK_LEADER)
 		elif l.name == "Cheap Hero":
-			tile = CardArt.card_tile("Cheap Hero", _skin, PICK_CARD)
+			tile = CardArt.card_tile("Cheap Hero", _skin, PICK_LEADER)
 		else:
-			tile = CardArt.leader_tile(l.name, l.power, _skin, PICK_LEADER)
-		var b := _tile_button(tile, opt if no_leader else "%s  (%d)%s" % [l.name, l.power,
-			"\ncaptured" if l.name in captured else ""])
-		b.set_meta("option", opt)
-		var remember := {"leader": "", "leader_power": 0} if no_leader else {"leader": l.name, "leader_power": l.power}
-		b.pressed.connect(func(): _answer(opt, remember))
-		row.add_child(b)
-		if primary == null:
-			primary = b
+			tile = CardArt.leader_tile(l.name, int(l.power), _skin, PICK_LEADER)
+		var caption := "No cards either" if none else "%s  (%d)%s" % [l.name, int(l.power), "\ncaptured" if bool(l.captured) else ""]
+		_add_choice(row, tile, caption, str(l.option), str(l.blocked), draft().leader.get("name") == l.name,
+			func():
+				draft().choose_leader(l)
+				_chosen("leader"))
 
-func _ask_card(slot: String) -> void:
-	var row := _choice_row()
-	for opt_v in _req.get("options", []):
-		var opt := str(opt_v)
-		var b := _tile_button(CardArt.card_tile(opt, _skin, PICK_CARD), opt)
-		b.set_meta("option", opt)
-		b.pressed.connect(func(): _answer(opt, {slot: opt}))
-		row.add_child(b)
-		if primary == null:
-			primary = b
-	if bool(_req.get("allow_none", false)):
-		var none := _button("No " + slot)
-		none.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		none.set_meta("option", "")
-		none.pressed.connect(func(): _answer("", {slot: ""}))
-		_question.add_child(none)
-		if primary == null:
-			primary = none
+func _pick_card(box: VBoxContainer, slot: String) -> void:
+	if draft().cards_closed():
+		box.add_child(_label("Without a leader or Cheap Hero you can't play cards.", 18, MUTED, true))
+		return
+	box.add_child(_label("Choose a " + slot, 20, SAND))
+	var row := _choice_row(box)
+	var other := BattleDraft.other_slot(slot)
+	for c in draft().cards_for(slot):
+		var card := str(c.name)
+		var caption := card
+		if draft().cards[other] == card and draft().cards[slot] != card:
+			caption = "From " + other
+		_add_choice(row, CardArt.card_tile(card, _skin, PICK_CARD), caption, card, draft().card_problem(slot, card),
+			draft().cards[slot] == card,
+			func():
+				draft().choose_card(slot, card)
+				_chosen(slot))
+	var empty := CardArt.blank_tile("No " + slot, PICK_CARD)
+	_add_choice(row, empty, "Leave empty", "", "" if bool(draft().sheet.get(slot + "_none", true)) else str(draft().sheet.voice),
+		draft().cards[slot] == "",
+		func():
+			draft().choose_card(slot, "")
+			_chosen(slot))
 
-func _ask_dial() -> void:
+# A choice for the open slot; a blocked one stays visible, with the reason.
+func _add_choice(row: HBoxContainer, tile: Control, caption: String, option: String, blocked: String, chosen: bool, pick: Callable) -> void:
+	var b := _tile_button(tile, caption if blocked.is_empty() else "Blocked")
+	b.set_meta("option", option)
+	b.toggle_mode = true
+	_mark_chosen(b, chosen)
+	b.pressed.connect(pick)
+	if not blocked.is_empty():
+		b.disabled = true
+		b.modulate = Color(1, 1, 1, 0.45)
+		if b.has_meta("card") or b.has_meta("leader"):
+			b.set_meta("note", blocked)
+	row.add_child(b)
+
+# The battle wheel, and (advanced combat, #123) the spice that makes forces
+# count fully.
+func _pick_dial(box: VBoxContainer) -> void:
+	var d := draft()
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 20)
+	row.add_theme_constant_override("separation", 24)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_question.add_child(row)
+	box.add_child(row)
 	var wheel := BattleWheel.new()
 	wheel.name = "Wheel"
-	var lo := int(_req.get("int_min", 0))
-	var hi := int(_req.get("int_max", 0))
-	# Advanced combat (#123): the wheel counts half points.
-	var half := str(_req.get("context", {}).get("half_steps", "0")) == "1"
-	var step := 0.5 if half else 1.0
-	wheel.halves = half
-	wheel.setup(hi, lo, _wheel_texture)
 	row.add_child(wheel)
 	var side := VBoxContainer.new()
-	side.add_theme_constant_override("separation", 10)
+	side.add_theme_constant_override("separation", 8)
 	side.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(side)
-	var plan: Dictionary = _plans.get(viewer, {})
-	var power := int(plan.get("leader_power", 0))
 	var info := _label("", 18, TEXT, true)
-	info.custom_minimum_size.x = 300
+	info.custom_minimum_size.x = 420
 	side.add_child(info)
-	var update := func(v: int):
-		info.text = "Commit %s of %s strength.\nWith your leader: %s.\nForces you dial are lost even if you win." % [
-			BattleWheel.num_text(v * step), BattleWheel.num_text(hi * step), BattleWheel.num_text(v * step + power)]
-	update.call(wheel.value)
-	wheel.changed.connect(update)
-	var steps := HBoxContainer.new()
-	steps.add_theme_constant_override("separation", 8)
-	side.add_child(steps)
-	for d in [-1, 1]:
-		var b := _button("−" if d < 0 else "+")
-		b.custom_minimum_size = Vector2(56, 44)
-		b.pressed.connect(func(): wheel.set_value(wheel.value + d))
-		steps.add_child(b)
-	var max_b := _button("Max")
-	max_b.pressed.connect(func(): wheel.set_value(hi))
-	steps.add_child(max_b)
-	var ok := _button("Confirm")
-	ok.custom_minimum_size = Vector2(200, 50)
-	ok.pressed.connect(func(): _answer(str(wheel.value), {"dial": wheel.value * step}))
-	side.add_child(ok)
-	primary = ok
+	var setting := [false]   # the wheel is following the draft, not the mouse
+	var show := func():
+		setting[0] = true
+		wheel.unit = d.dial_step() / 2.0
+		wheel.setup(d.dial_max() / d.dial_step(), maxi(0, d.dial) / d.dial_step(), _wheel_texture)
+		setting[0] = false
+		info.text = "%s of %s strength. Forces you dial are lost even if you win." % [
+			BattleWheel.num_text(maxi(0, d.dial) / 2.0), BattleWheel.num_text(d.dial_max() / 2.0)]
+	show.call()
+	# The dial counts as set once you touch it, also for 0.
+	var dial_to := func(v: int):
+		d.set_dial(v * d.dial_step())
+		show.call()
+		_refresh_plan()
+	wheel.changed.connect(func(v: int):
+		if not setting[0]:
+			dial_to.call(v))
+	side.add_child(_stepper("Dial", func(by: int): dial_to.call(wheel.value + by),
+		func(): dial_to.call(0), func(): dial_to.call(wheel.max_value)))
+	if d.spice_max() > 0:
+		var spice_info := _label("", 16, MUTED, true)
+		spice_info.custom_minimum_size.x = 420
+		var show_spice := func():
+			spice_info.text = "%d of your %d spice: each makes one of your %d forces count fully, the others count half. Paid win or lose (not if your traitor wins the battle)." % [
+				d.spice, int(d.sheet.get("spice", 0)), int(d.sheet.get("forces", 0))]
+		var set_spice := func(v: int):
+			d.set_spice(v)
+			show.call()
+			show_spice.call()
+			_refresh_plan()
+		show_spice.call()
+		var steps := _stepper("Spice", func(by: int): set_spice.call(d.spice + by),
+			func(): set_spice.call(0), func(): set_spice.call(d.spice_max()))
+		steps.name = "Spice"
+		side.add_child(steps)
+		side.add_child(spice_info)
 
-# Advanced combat (#123): spice that makes forces count fully.
-func _ask_spice() -> void:
-	var lo := int(_req.get("int_min", 0))
-	var hi := int(_req.get("int_max", 0))
-	var ctx: Dictionary = _req.get("context", {})
-	_question.add_child(_label("Each spice makes one force count fully; the others count half. You have %s spice and %s forces here. The spice is paid win or lose (not if your traitor wins the battle)." % [str(ctx.get("spice", "?")), str(ctx.get("forces", "?"))], 18, TEXT, true))
+func _stepper(caption: String, step: Callable, none: Callable, all: Callable) -> HBoxContainer:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	_question.add_child(row)
-	var amount := _label(str(hi), 28, SAND)
-	amount.custom_minimum_size.x = 60
-	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var value := [hi]
-	var set_v := func(v: int):
-		value[0] = clampi(v, lo, hi)
-		amount.text = str(value[0])
-	for d in [-1, 1]:
-		var b := _button("−" if d < 0 else "+")
-		b.custom_minimum_size = Vector2(56, 44)
-		b.pressed.connect(func(): set_v.call(value[0] + d))
+	row.add_theme_constant_override("separation", 8)
+	var l := _label(caption, 18, SAND)
+	l.custom_minimum_size.x = 60
+	row.add_child(l)
+	for entry in [["−", step.bind(-1)], ["+", step.bind(1)], ["None", none], ["Max", all]]:
+		var b := _button(entry[0])
+		b.custom_minimum_size = Vector2(56 if entry[0].length() == 1 else 90, 40)
+		b.pressed.connect(entry[1])
 		row.add_child(b)
-		if d < 0:
-			row.add_child(amount)
-	var none := _button("None")
-	none.pressed.connect(func(): set_v.call(lo))
-	row.add_child(none)
-	var all := _button("All %d" % hi)
-	all.pressed.connect(func(): set_v.call(hi))
-	row.add_child(all)
-	var ok := _button("Confirm")
-	ok.custom_minimum_size = Vector2(200, 50)
-	ok.pressed.connect(func(): _answer(str(value[0]), {"spice": value[0]}))
-	row.add_child(ok)
-	primary = ok
-
-func _ask_kwisatz_haderach() -> void:
-	var leader := str(_req.get("context", {}).get("leader", "your leader"))
-	_question.add_child(_label("Send the Kwisatz Haderach with %s: +%d strength, and %s can't turn traitor. It joins one territory a turn." % [leader, KH_STRENGTH, leader], 18, TEXT, true))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	_question.add_child(row)
-	var send := _button("Send the Kwisatz Haderach")
-	send.custom_minimum_size = Vector2(300, 54)
-	send.pressed.connect(func(): _answer("y", {"kwisatz_haderach": true}))
-	row.add_child(send)
-	var stay := _button("Not this battle")
-	stay.pressed.connect(func(): _answer("n", {"kwisatz_haderach": false}))
-	row.add_child(stay)
-	primary = send
+	return row
 
 func _ask_traitor() -> void:
 	var text := _label(str(_req.get("prompt", "")), 18, TEXT, true)
@@ -593,12 +704,12 @@ func _fill_result() -> void:
 
 # --- Helpers ---
 
-func _choice_row() -> HBoxContainer:
+func _choice_row(parent: Container) -> HBoxContainer:
 	var scroll := ScrollContainer.new()
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.custom_minimum_size.y = PICK_LEADER.y + 64
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_question.add_child(scroll)
+	parent.add_child(scroll)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	scroll.add_child(row)
@@ -625,6 +736,14 @@ func _tile_button(tile: Control, caption: String) -> Button:
 	cap.clip_text = true
 	box.add_child(cap)
 	return b
+
+# Shows a tile button as the chosen one: dark caption on the light button.
+func _mark_chosen(b: Button, chosen: bool) -> void:
+	b.set_pressed_no_signal(chosen)
+	if chosen:
+		for l in b.get_child(0).get_children():
+			if l is Label:
+				l.add_theme_color_override("font_color", b.get_theme_color("font_pressed_color", "Button"))
 
 func _button(text: String) -> Button:
 	var b := Button.new()
@@ -654,6 +773,13 @@ static func _clear(n: Node) -> void:
 func show_sample() -> void:
 	start({"territory": "Habbanya Ridge Flat", "details": {"attacker": "Harkonnen", "defender": "Bene Gesserit",
 		"attacker_forces": "20", "defender_forces": "17"}}, "Harkonnen")
-	_plans["Harkonnen"] = {"leader": "Feyd-Rautha", "leader_power": 6}
-	show_decision({"topic": "battle.weapon", "kind": "select", "actor_index": -1, "allow_none": true,
-		"options": ["Lasgun", "Chaumas", "Crysknife", "Maula Pistol", "Slip Tip", "Stunner", "Chaumurky", "Ellaca Drug"]})
+	var card := func(card_name: String, weapon: bool):
+		return {"name": card_name, "weapon": weapon, "defense": not weapon, "defense_blocked": "",
+			"weapon_blocked": "The Voice: you must not play a poison weapon" if card_name in ["Chaumas", "Chaumurky", "Ellaca Drug"] else ""}
+	show_decision({"topic": "battle.leader", "kind": "select", "actor_index": -1, "context": {"plan": JSON.stringify({
+		"asks": "plan", "voice": "The Voice: you must not play a poison weapon", "locked": {},
+		"leaders": [{"option": "Feyd-Rautha (power:6)", "name": "Feyd-Rautha", "power": 6, "captured": false, "blocked": ""}],
+		"cards": [card.call("Lasgun", true), card.call("Chaumas", true), card.call("Crysknife", true), card.call("Maula Pistol", true),
+			card.call("Slip Tip", true), card.call("Stunner", true), card.call("Chaumurky", true), card.call("Ellaca Drug", true)],
+		"weapon_none": true, "defense_none": true, "must_play": [], "kwisatz_haderach": true,
+		"dials": [{"max": 20, "step": 1}, {"max": 21, "step": 1}], "spice": 1, "forces": 20})}})

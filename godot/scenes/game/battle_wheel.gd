@@ -12,8 +12,9 @@ const TEXT := Color("#e8dcc4")
 
 var max_value := 0
 var value := 0
-## Values are half points (advanced combat, #123): shown as 4½.
-var halves := false
+## Strength per step of the wheel: 0.5 in half points (advanced combat, #123:
+## shown as 4½), 2 when every force counts double.
+var unit := 1.0
 var texture: Texture2D = null
 
 func _init() -> void:
@@ -100,11 +101,11 @@ func _draw() -> void:
 	draw_circle(c, r * 0.42, Color(0.05, 0.05, 0.07, 0.95))
 	var font := get_theme_default_font()
 	var big := int(r * 0.5)
-	var s := num_text(value / 2.0) if halves else str(value)
+	var s := num_text(value * unit)
 	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, big).x
 	draw_string(font, c + Vector2(-w / 2.0, big * 0.35), s, HORIZONTAL_ALIGNMENT_LEFT, -1, big, TEXT)
 	var small := 14
-	var cap := "of " + (num_text(max_value / 2.0) if halves else str(max_value))
+	var cap := "of " + num_text(max_value * unit)
 	var cw := font.get_string_size(cap, HORIZONTAL_ALIGNMENT_LEFT, -1, small).x
 	draw_string(font, c + Vector2(-cw / 2.0, big * 0.35 + 22), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, small, MUTED)
 	if has_focus():

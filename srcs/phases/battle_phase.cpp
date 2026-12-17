@@ -18,6 +18,7 @@
 #include <random>
 #include "events/event.hpp"
 #include "logger/event_logger.hpp"
+#include <nlohmann/json.hpp>
 
 namespace {
 
@@ -113,10 +114,18 @@ void removeOneCardInstance(std::vector<std::string>& cards, const std::string& c
 	}
 }
 
+// Hands the plan sheet (#153) to the first question of a battle plan: the UI
+// shows the whole plan on one screen and answers the others from it.
+void attachSheet(std::map<std::string, std::string>& context, std::string& sheet) {
+	if (sheet.empty()) return;
+	context["plan"] = sheet;
+	sheet.clear();
+}
+
 std::string selectBattleCard(PhaseContext& ctx, Player* player,
-	const std::vector<std::string>& available,
-	const std::string& label,
-	bool allowNone = true) {
+	const std::vector<std::string>& available, bool offense, bool allowNone, std::string& sheet,
+	bool foreseen = false) {
+	const std::string label = offense ? "offense" : "defense";
 	if (available.empty()) {
 		if (ctx.logger) {
 			ctx.logger->logDebug(player->getFactionName() + " has no " + label + " cards.");
@@ -128,12 +137,16 @@ std::string selectBattleCard(PhaseContext& ctx, Player* player,
 		DecisionRequest req;
 		req.kind = "select";
 		req.actor_index = player->getFactionIndex();
-		req.topic = (label == "offense") ? "battle.weapon" : "battle.defense";
-		req.prompt = player->getFactionName() + ", choose a " + label + " card:";
+		req.topic = offense ? "battle.weapon" : "battle.defense";
+		req.prompt = player->getFactionName() + ", choose a " + label + " card" +
+			(foreseen ? " (Atreides will see it):" : ":");
 		req.options = available;
 		req.allow_none = allowNone;
+		attachSheet(req.context, sheet);
 		auto resp = ctx.adapter->requestDecision(req);
-		return (resp && resp->valid) ? resp->payload_json : "";
+		const std::string card = (resp && resp->valid) ? resp->payload_json : "";
+		// An order from the Voice can't be dodged with an empty answer.
+		return card.empty() && !allowNone ? available.front() : card;
 	}
 
 	// The AI plays a real weapon or defense when it has one. The Lasgun comes
@@ -214,11 +227,11 @@ bool leaderAvailable(const Leader& leader, const std::string& territory) {
 
 // Whether the player has a leader or Cheap Hero to fight with here. A player
 // without one "must still battle, but they cannot play any Treachery Cards".
-bool canFieldLeader(const Player* player, const std::string& territory) {
+bool canFieldLeader(const Player* player, const std::string& territory, bool forbidCheapHero = false) {
 	for (const Leader* l : battleLeaders(player)) {
 		if (leaderAvailable(*l, territory)) return true;
 	}
-	return hasCheapHeroCard(player);
+	return hasCheapHeroCard(player) && !forbidCheapHero;
 }
 
 // The chosen leader fights here, and nowhere else this turn.
@@ -237,7 +250,7 @@ void markLeaderFielded(Player* player, const BattleLeaderChoice& choice, const s
 const char* const kNoLeaderOption = "No leader (and no cards)";
 
 BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player, int opponentIdx, const std::string& territory,
-	bool forceCheapHero = false, bool forbidCheapHero = false) {
+	std::string& sheet, bool forceCheapHero = false, bool forbidCheapHero = false) {
 	BattleLeaderChoice choice;
 	const std::vector<const Leader*> leaders = battleLeaders(player);
 	std::vector<int> available;
@@ -265,8 +278,7 @@ BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player, i
 		return hasCheapHeroCard(player) ? useCheapHero() : choice;
 	}
 	if (available.empty() && !cheapHeroAvailable) {
-		if (forbidCheapHero && hasCheapHeroCard(player)) return choice;
-		// No leader and no Cheap Hero: fight without one (#120).
+		// No leader and no Cheap Hero (or the Voice forbids it): fight without one (#120).
 		choice.valid = true;
 		choice.noLeader = true;
 		return choice;
@@ -309,6 +321,7 @@ BattleLeaderChoice selectBattleLeaderChoice(PhaseContext& ctx, Player* player, i
 		if (leaders[i]->capturedFrom >= 0) captured += (captured.empty() ? "" : ",") + leaders[i]->name;
 	}
 	if (!captured.empty()) req.context["captured"] = captured;
+	attachSheet(req.context, sheet);
 	auto resp = ctx.adapter->requestDecision(req);
 	if (!resp || !resp->valid || resp->payload_json.empty()) {
 		return choice;
@@ -380,7 +393,6 @@ struct BeneVoiceState {
 	// Table rule voiceExactCard (#124): the one card named (its kind is
 	// `target`); empty = any card of that kind.
 	std::string card;
-	bool worthlessSatisfied = false;
 };
 
 std::string beneVoiceTargetToString(BeneVoiceTarget target) {
@@ -479,28 +491,35 @@ bool voiceAffectsDefense(BeneVoiceTarget target) {
 		target == BeneVoiceTarget::WORTHLESS;
 }
 
-std::vector<std::string> applyVoiceConstraintToSlot(const std::vector<std::string>& cards,
-	const BeneVoiceState& voice, bool offenseSlot, bool& constraintApplied) {
-	constraintApplied = false;
-	const bool affectsSlot = offenseSlot ? voiceAffectsOffense(voice.target) : voiceAffectsDefense(voice.target);
-	if (!affectsSlot) {
-		return cards;
-	}
+// What a card slot may hold.
+struct SlotCards {
+	std::vector<std::string> options;
+	bool allowNone = true;
+};
+
+// The cards a player may put in a slot, given the Voice (when `obeys`) and the
+// card already committed to the other slot (nullptr = not chosen yet).
+// "Play a worthless card" is obeyed by either slot, so it only binds the last one.
+SlotCards slotCards(const Player* player, const BeneVoiceState& voice, bool obeys, bool offenseSlot,
+	const std::string* other) {
+	SlotCards slot;
+	slot.options = collectBattleCards(player, offenseSlot);
+	if (other) removeOneCardInstance(slot.options, *other);
+	if (!obeys || !(offenseSlot ? voiceAffectsOffense(voice.target) : voiceAffectsDefense(voice.target))) return slot;
+	if (voice.demandPlay && voice.target == BeneVoiceTarget::WORTHLESS &&
+		(!other || matchesVoice(*other, voice))) return slot;
 
 	std::vector<std::string> filtered;
-	for (const std::string& c : cards) {
-		bool match = matchesVoice(c, voice);
-		if ((voice.demandPlay && match) || (!voice.demandPlay && !match)) {
-			filtered.push_back(c);
-		}
+	for (const std::string& c : slot.options) {
+		if (matchesVoice(c, voice) == voice.demandPlay) filtered.push_back(c);
 	}
-
-	if (!filtered.empty() || !voice.demandPlay) {
-		constraintApplied = true;
-		return filtered;
+	if (!voice.demandPlay) {
+		slot.options = filtered;
+	} else if (!filtered.empty()) {   // can't obey: free choice
+		slot.options = filtered;
+		slot.allowNone = false;
 	}
-
-	return cards;
+	return slot;
 }
 
 BeneVoiceState prepareBeneVoiceForBattle(PhaseContext& ctx, int attackerIdx, int defenderIdx,
@@ -748,10 +767,17 @@ AtreidesPeekState prepareAtreidesPeekForBattle(PhaseContext& ctx, int attackerId
 bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& peek,
 	Player* opponent,
 	LockedBattleElement& locked,
-	BeneVoiceState& voice,
-	const std::string& territory) {
+	const BeneVoiceState& voice,
+	const std::string& territory, std::string& sheet) {
+	const bool obeys = voice.active && peek.opponentIdx == voice.targetIdx;
 	// Without a leader or Cheap Hero the opponent plays no cards.
-	const bool playsCards = canFieldLeader(opponent, territory);
+	const bool playsCards = canFieldLeader(opponent, territory,
+		obeys && !voice.demandPlay && voice.target == BeneVoiceTarget::CHEAP_HERO);
+	auto commitCard = [&](bool offense) {
+		if (!playsCards) return std::string();
+		const SlotCards slot = slotCards(opponent, voice, obeys, offense, nullptr);
+		return selectBattleCard(ctx, opponent, slot.options, offense, slot.allowNone, sheet, true);
+	};
 	if (!peek.active) {
 		return true;
 	}
@@ -766,9 +792,8 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 
 	switch (peek.element) {
 		case BattleElementToPeek::LEADER: {
-			const bool voiceApplies = voice.active && peek.opponentIdx == voice.targetIdx &&
-				voice.target == BeneVoiceTarget::CHEAP_HERO;
-			BattleLeaderChoice choice = selectBattleLeaderChoice(ctx, opponent, peek.sideIdx, territory,
+			const bool voiceApplies = obeys && voice.target == BeneVoiceTarget::CHEAP_HERO;
+			BattleLeaderChoice choice = selectBattleLeaderChoice(ctx, opponent, peek.sideIdx, territory, sheet,
 				voiceApplies && voice.demandPlay,
 				voiceApplies && !voice.demandPlay);
 			if (!choice.valid) {
@@ -785,18 +810,8 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 			break;
 		}
 		case BattleElementToPeek::WEAPON: {
-			std::vector<std::string> offenseChoices;
-			if (playsCards) offenseChoices = collectBattleCards(opponent, true);
-			if (voice.active && peek.opponentIdx == voice.targetIdx) {
-				bool constraintApplied = false;
-				offenseChoices = applyVoiceConstraintToSlot(offenseChoices, voice, true, constraintApplied);
-			}
-			locked.weapon = selectBattleCard(ctx, opponent, offenseChoices, "offense (locked)");
+			locked.weapon = commitCard(true);
 			locked.hasWeapon = true;
-			if (voice.active && voice.demandPlay && voice.target == BeneVoiceTarget::WORTHLESS &&
-				peek.opponentIdx == voice.targetIdx && matchesVoice(locked.weapon, voice)) {
-				voice.worthlessSatisfied = true;
-			}
 			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
 				"Atreides foresee " + opponent->getFactionName() + "'s weapon: " +
 					(locked.weapon.empty() ? std::string("none") : locked.weapon),
@@ -804,18 +819,8 @@ bool lockOpponentElementForAtreides(PhaseContext& ctx, const AtreidesPeekState& 
 			break;
 		}
 		case BattleElementToPeek::DEFENSE: {
-			std::vector<std::string> defenseChoices;
-			if (playsCards) defenseChoices = collectBattleCards(opponent, false);
-			if (voice.active && peek.opponentIdx == voice.targetIdx) {
-				bool constraintApplied = false;
-				defenseChoices = applyVoiceConstraintToSlot(defenseChoices, voice, false, constraintApplied);
-			}
-			locked.defense = selectBattleCard(ctx, opponent, defenseChoices, "defense (locked)");
+			locked.defense = commitCard(false);
 			locked.hasDefense = true;
-			if (voice.active && voice.demandPlay && voice.target == BeneVoiceTarget::WORTHLESS &&
-				peek.opponentIdx == voice.targetIdx && matchesVoice(locked.defense, voice)) {
-				voice.worthlessSatisfied = true;
-			}
 			ctx.announceSecret(EventType::FACTION_ABILITY_USED, "",
 				"Atreides foresee " + opponent->getFactionName() + "'s defense: " +
 					(locked.defense.empty() ? std::string("none") : locked.defense),
@@ -1055,11 +1060,100 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 	AtreidesPeekState atreidesPeek =
 		prepareAtreidesPeekForBattle(ctx, attackerIdx, defenderIdx, attacker, defender);
 	LockedBattleElement lockedElement;
+	// The plan sheet (#153): everything the battle screen needs to lay out a
+	// player's plan at once, as JSON (see snapshot_schema.md). `asks` is "plan",
+	// or the one part Atreides prescience makes them commit first.
+	auto makeSheet = [&](int idx, int eliteStrength, const std::string& asks) -> std::string {
+		if (!ctx.adapterFor(idx)) return "";
+		using json = nlohmann::json;
+		const Player* player = view.players[idx];
+		const bool obeys = beneVoice.active && idx == beneVoice.targetIdx;
+		const bool isLocked = asks == "plan" && lockedElement.active && idx == atreidesPeek.opponentIdx;
+		const bool voiceHero = obeys && beneVoice.target == BeneVoiceTarget::CHEAP_HERO;
+		const std::string order = !obeys ? std::string() :
+			std::string("The Voice: you must ") + (beneVoice.demandPlay ? "play " : "not play ") + voiceSubject(beneVoice);
+		json sheet = {{"asks", asks}, {"territory", territoryName}, {"voice", order},
+			{"locked", json::object()}, {"leaders", json::array()}, {"cards", json::array()}};
+
+		const bool mustHero = voiceHero && beneVoice.demandPlay && hasCheapHeroCard(player);
+		auto addLeader = [&](const std::string& option, const std::string& name, int power, bool captured, bool blocked) {
+			sheet["leaders"].push_back({{"option", option}, {"name", name}, {"power", power},
+				{"captured", captured}, {"blocked", blocked ? order : std::string()}});
+		};
+		for (const Leader* l : battleLeaders(player)) {
+			if (!leaderAvailable(*l, territoryName)) continue;
+			addLeader(l->name + " (power:" + std::to_string(l->power) + ")", l->name, l->power, l->capturedFrom >= 0, mustHero);
+		}
+		if (hasCheapHeroCard(player)) {
+			addLeader("Cheap Hero (power:0)", "Cheap Hero", 0, false, voiceHero && !beneVoice.demandPlay);
+		}
+		if (ctx.featureSettings.leaderlessByChoice && !sheet["leaders"].empty()) {
+			addLeader(kNoLeaderOption, "", 0, false, mustHero);
+		}
+
+		const std::string* lockedWeapon = isLocked && lockedElement.hasWeapon ? &lockedElement.weapon : nullptr;
+		const std::string* lockedDefense = isLocked && lockedElement.hasDefense ? &lockedElement.defense : nullptr;
+		const SlotCards weapons = slotCards(player, beneVoice, obeys, true, lockedDefense);
+		const SlotCards defenses = slotCards(player, beneVoice, obeys, false, lockedWeapon);
+		auto has = [](const std::vector<std::string>& v, const std::string& c) {
+			return std::find(v.begin(), v.end(), c) != v.end();
+		};
+		json mustPlay = json::array();
+		const bool eitherSlot = obeys && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
+			!(lockedWeapon && matchesVoice(*lockedWeapon, beneVoice)) &&
+			!(lockedDefense && matchesVoice(*lockedDefense, beneVoice));
+		for (const std::string& card : player->getTreacheryCards()) {
+			const bool w = isOffenseCard(card), d = isDefenseCard(card);
+			if (!w && !d) continue;
+			sheet["cards"].push_back({{"name", card}, {"weapon", w}, {"defense", d},
+				{"weapon_blocked", w && !has(weapons.options, card) ? order : std::string()},
+				{"defense_blocked", d && !has(defenses.options, card) ? order : std::string()}});
+			if (eitherSlot && matchesVoice(card, beneVoice)) mustPlay.push_back(card);
+		}
+		sheet["weapon_none"] = weapons.allowNone;
+		sheet["defense_none"] = defenses.allowNone;
+		sheet["must_play"] = mustPlay;   // one of these, in either slot
+
+		AtreidesAbility* kh = kwisatzHaderachOf(ctx, idx);
+		sheet["kwisatz_haderach"] = kh && kh->khAvailable(ctx.turnNumber, territoryName);
+
+		// The dial for each amount of spice, in half points.
+		auto [n, e] = view.map.getCombatUnitBreakdown(territoryName, idx);
+		const int maxSpice = needsNoSpice(ctx, idx) ? 0 : std::min(player->getSpice(), n + e);
+		const auto spiceBefore = planSpice;
+		sheet["dials"] = json::array();
+		for (int spice = 0; spice <= maxSpice; ++spice) {
+			planSpice[idx] = spice;
+			const bool halves = !needsNoSpice(ctx, idx) && spice < n + e;
+			// With nothing but forces worth 2, only even strengths exist.
+			const int step = halves ? 1 : (n == 0 && eliteStrength == 2) ? 4 : 2;
+			sheet["dials"].push_back({{"max", strengthHalves(ctx, idx, n + e, n, e, eliteStrength)}, {"step", step}});
+		}
+		planSpice = spiceBefore;
+		sheet["spice"] = player->getSpice();
+		sheet["forces"] = n + e;
+
+		if (isLocked) {
+			json& locked = sheet["locked"];
+			if (lockedElement.hasLeader) {
+				locked["leader"] = {{"name", lockedElement.leaderChoice.leaderName}, {"power", lockedElement.leaderChoice.leaderPower}};
+			}
+			if (lockedElement.hasWeapon) locked["weapon"] = lockedElement.weapon;
+			if (lockedElement.hasDefense) locked["defense"] = lockedElement.defense;
+			if (lockedElement.hasDial) {
+				locked["spice"] = planSpice[idx];
+				locked["dial"] = dialedHalves(ctx, idx, lockedElement.dialValue, n, e, eliteStrength);
+			}
+		}
+		return sheet.dump();
+	};
+
 	if (atreidesPeek.active) {
 		Player* opponent = view.players[atreidesPeek.opponentIdx];
 		const int opponentEliteStrength =
 			(atreidesPeek.opponentIdx == attackerIdx) ? attackerEliteStrength : defenderEliteStrength;
-		if (!lockOpponentElementForAtreides(ctx, atreidesPeek, opponent, lockedElement, beneVoice, territoryName)) {
+		planSheet = makeSheet(atreidesPeek.opponentIdx, opponentEliteStrength, battleElementToString(atreidesPeek.element));
+		if (!lockOpponentElementForAtreides(ctx, atreidesPeek, opponent, lockedElement, beneVoice, territoryName, planSheet)) {
 			return;
 		}
 		if (lockedElement.active && lockedElement.element == BattleElementToPeek::DIAL) {
@@ -1097,6 +1191,7 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 		const int foeIdx = playerIdx == attackerIdx ? defenderIdx : attackerIdx;
 		const bool thisIsLockedOpponent = (lockedElement.active && playerIdx == atreidesPeek.opponentIdx);
 		const bool thisIsVoiceTarget = (beneVoice.active && playerIdx == beneVoice.targetIdx);
+		planSheet = makeSheet(playerIdx, eliteStrength, "plan");
 
 		if (thisIsLockedOpponent && lockedElement.hasLeader) {
 			outChoice = lockedElement.leaderChoice;
@@ -1107,10 +1202,10 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 				forceCheapHero = beneVoice.demandPlay;
 				forbidCheapHero = !beneVoice.demandPlay;
 			}
-			outChoice = selectBattleLeaderChoice(ctx, player, foeIdx, territoryName, forceCheapHero, forbidCheapHero);
+			outChoice = selectBattleLeaderChoice(ctx, player, foeIdx, territoryName, planSheet, forceCheapHero, forbidCheapHero);
 			if (!outChoice.valid && forceCheapHero) {
 				// Cannot comply with "play cheap hero" -> may do as they wish.
-				outChoice = selectBattleLeaderChoice(ctx, player, foeIdx, territoryName);
+				outChoice = selectBattleLeaderChoice(ctx, player, foeIdx, territoryName, planSheet);
 			}
 			if (!outChoice.valid) return false;
 			markLeaderFielded(player, outChoice, territoryName);
@@ -1122,9 +1217,11 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 		outKH = false;
 		AtreidesAbility* kh = outChoice.noLeader ? nullptr : kwisatzHaderachOf(ctx, playerIdx);
 		if (kh && kh->khAvailable(ctx.turnNumber, territoryName)) {
+			std::map<std::string, std::string> facts = {{"territory", territoryName}, {"leader", outChoice.leaderName}};
+			attachSheet(facts, planSheet);
 			outKH = ctx.askYesNo(playerIdx, "battle.kwisatz_haderach",
 				"Send the Kwisatz Haderach with " + outChoice.leaderName + " (+2, and it can't turn traitor)?",
-				true, {{"territory", territoryName}, {"leader", outChoice.leaderName}});
+				true, facts);
 			if (outKH) kh->khUse(ctx.turnNumber, territoryName);
 		}
 
@@ -1133,68 +1230,20 @@ void BattlePhase::resolveDuel(PhaseContext& ctx, int attackerIdx, int defenderId
 			outWeapon.clear();
 			outDefense.clear();
 		} else {
-
-			if (thisIsLockedOpponent && lockedElement.hasWeapon) {
+			const bool weaponLocked = thisIsLockedOpponent && lockedElement.hasWeapon;
+			const bool defenseLocked = thisIsLockedOpponent && lockedElement.hasDefense;
+			if (weaponLocked) {
 				outWeapon = lockedElement.weapon;
-				if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
-					matchesVoice(outWeapon, beneVoice)) {
-					beneVoice.worthlessSatisfied = true;
-				}
 			} else {
-				std::vector<std::string> offenseChoices = collectBattleCards(player, true);
-				if (thisIsLockedOpponent && lockedElement.hasDefense) {
-					removeOneCardInstance(offenseChoices, lockedElement.defense);
-				}
-				bool offenseAllowNone = true;
-				if (thisIsVoiceTarget) {
-					bool constraintApplied = false;
-					offenseChoices = applyVoiceConstraintToSlot(offenseChoices, beneVoice, true, constraintApplied);
-					if (constraintApplied && beneVoice.demandPlay) {
-						offenseAllowNone = false;
-					}
-				}
-				outWeapon = selectBattleCard(ctx, player, offenseChoices, "offense", offenseAllowNone);
-				if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
-					matchesVoice(outWeapon, beneVoice)) {
-					beneVoice.worthlessSatisfied = true;
-				}
+				const SlotCards slot = slotCards(player, beneVoice, thisIsVoiceTarget, true,
+					defenseLocked ? &lockedElement.defense : nullptr);
+				outWeapon = selectBattleCard(ctx, player, slot.options, true, slot.allowNone, planSheet);
 			}
-
-			if (thisIsLockedOpponent && lockedElement.hasDefense) {
+			if (defenseLocked) {
 				outDefense = lockedElement.defense;
-				if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
-					matchesVoice(outDefense, beneVoice)) {
-					beneVoice.worthlessSatisfied = true;
-				}
 			} else {
-				std::vector<std::string> defenseChoices = collectBattleCards(player, false);
-				removeOneCardInstance(defenseChoices, outWeapon);
-				bool defenseAllowNone = true;
-				if (thisIsVoiceTarget) {
-					bool constraintApplied = false;
-					defenseChoices = applyVoiceConstraintToSlot(defenseChoices, beneVoice, false, constraintApplied);
-					if (constraintApplied && beneVoice.demandPlay) {
-						defenseAllowNone = false;
-					}
-
-					// Worthless command may be satisfied by either slot; if not yet satisfied and possible here, force it.
-					if (beneVoice.target == BeneVoiceTarget::WORTHLESS && beneVoice.demandPlay &&
-						!beneVoice.worthlessSatisfied) {
-						std::vector<std::string> worthlessOnly;
-						for (const std::string& c : defenseChoices) {
-							if (matchesVoice(c, beneVoice)) worthlessOnly.push_back(c);
-						}
-						if (!worthlessOnly.empty()) {
-							defenseChoices = worthlessOnly;
-							defenseAllowNone = false;
-						}
-					}
-				}
-				outDefense = selectBattleCard(ctx, player, defenseChoices, "defense", defenseAllowNone);
-				if (thisIsVoiceTarget && beneVoice.demandPlay && beneVoice.target == BeneVoiceTarget::WORTHLESS &&
-					matchesVoice(outDefense, beneVoice)) {
-					beneVoice.worthlessSatisfied = true;
-				}
+				const SlotCards slot = slotCards(player, beneVoice, thisIsVoiceTarget, false, &outWeapon);
+				outDefense = selectBattleCard(ctx, player, slot.options, false, slot.allowNone, planSheet);
 			}
 		}
 
@@ -1865,11 +1914,13 @@ int BattlePhase::advancedWheelChoice(PhaseContext& ctx, int playerIndex, int max
 		const int maxSpice = std::min(player->getSpice(), forces);
 		if (maxSpice > 0) {
 			int ai = plan.spice;
+			std::map<std::string, std::string> facts = {{"territory", territoryName}, {"forces", std::to_string(forces)},
+				{"spice", std::to_string(player->getSpice())}};
+			attachSheet(facts, planSheet);
 			spice = ctx.askNumber(playerIndex, "battle.spice",
 				player->getFactionName() + ", how much spice do you spend to support your forces? " +
 					"Each spice makes one force count fully; the others count half. It is paid win or lose.",
-				0, maxSpice, ai, {{"territory", territoryName}, {"forces", std::to_string(forces)},
-					{"spice", std::to_string(player->getSpice())}});
+				0, maxSpice, ai, facts);
 		}
 	}
 	planSpice[playerIndex] = spice;
@@ -1881,10 +1932,12 @@ int BattlePhase::advancedWheelChoice(PhaseContext& ctx, int playerIndex, int max
 	int halves = 0;
 	if (ctx.adapterFor(playerIndex)) {
 		const int step = halfSteps ? 1 : 2;
+		std::map<std::string, std::string> facts = {{"half_steps", halfSteps ? "1" : "0"}, {"spice", std::to_string(spice)}};
+		attachSheet(facts, planSheet);
 		halves = step * ctx.askNumber(playerIndex, "battle.dial",
 			player->getFactionName() + ", dial your strength (0-" + halfText(maxHalves) + ")" +
 				(halfSteps ? ", in steps of 1/2:" : ":"),
-			0, maxHalves / step, 0, {{"half_steps", halfSteps ? "1" : "0"}, {"spice", std::to_string(spice)}});
+			0, maxHalves / step, 0, facts);
 	} else {
 		// Exactly what the planned forces are worth.
 		halves = strengthHalves(ctx, playerIndex, std::min(plan.units, forces), n, e, eliteStrength);
@@ -1897,7 +1950,7 @@ int BattlePhase::dialedHalves(const PhaseContext& ctx, int playerIdx, int units,
 	int eliteAvailable, int eliteStrength) {
 	const int worth = strengthHalves(ctx, playerIdx, units, normalAvailable, eliteAvailable, eliteStrength);
 	auto it = planHalves.find(playerIdx);
-	return (ctx.featureSettings.advancedCombat && it != planHalves.end()) ? std::min(it->second, worth) : worth;
+	return it != planHalves.end() ? std::min(it->second, worth) : worth;
 }
 
 int BattlePhase::getBattleWheelChoice(PhaseContext& ctx, int playerIndex, int maxUnits,
@@ -1926,11 +1979,14 @@ int BattlePhase::getBattleWheelChoice(PhaseContext& ctx, int playerIndex, int ma
 		req.prompt = player->getFactionName() + ", enter battle strength (0-" + std::to_string(maxStrength) + "): ";
 		req.int_min = 0;
 		req.int_max = maxStrength;
+		attachSheet(req.context, planSheet);
 		auto resp = ctx.adapter->requestDecision(req);
 		int choice = 0;
 		if (resp && resp->valid) {
 			try { choice = std::stoi(resp->payload_json); } catch (...) {}
 		}
+		choice = std::max(0, std::min(choice, maxStrength));
+		planHalves[playerIndex] = 2 * choice;   // what was dialled counts, not what the elites could add
 		return convertStrengthToUnitCount(choice, normalAvailable, eliteAvailable, eliteStrength);
 	} else {
 		// The AI dials what its battle model likes best (ai_strategy.cpp).

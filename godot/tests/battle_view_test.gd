@@ -31,10 +31,6 @@ func _started(att := "Atreides", def := "Harkonnen") -> Dictionary:
 		"details": {"attacker": att, "defender": def, "attacker_forces": "10", "defender_forces": "6"}}
 
 func _test() -> Variant:
-	_check(BattleView.parse_leader_option("Duncan Idaho (power:2)") == {"name": "Duncan Idaho", "power": 2},
-		"leader options parse into name and power")
-	_check(BattleView.parse_leader_option("Cheap Hero (power:0)").name == "Cheap Hero", "Cheap Hero parses")
-
 	var view = BattleView.new()
 	view.size = Vector2(1100, 800)
 	root.add_child(view)
@@ -46,37 +42,109 @@ func _test() -> Variant:
 	_check(_texts(view).has("Battle for Arrakeen"), "the title names the territory")
 	_check(_texts(view).has("?"), "the opponent's plan is hidden")
 
-	# Leader: one button per option, answering with the option string.
-	var got := [""]
-	view.submitted.connect(func(v): got[0] = v)
+	# The plan: one screen, every slot open until you submit (#153).
+	var got: Array = []
+	view.submitted.connect(func(v): got.append(v))
 	_check(view.handles({"topic": "battle.leader"}), "the view handles battle.leader")
 	_check(not view.handles({"topic": "battle.casualties"}), "casualties stay in the side panel")
 	_check(not view.handles({"topic": ""}), "untagged questions stay in the side panel")
-	view.show_decision({"topic": "battle.leader", "kind": "select", "actor_index": 0,
-		"options": ["Duncan Idaho (power:2)", "Lady Jessica (power:5)"]})
-	var opts := _options(view)
-	_check(opts == ["Duncan Idaho (power:2)", "Lady Jessica (power:5)"], "a leader button per option (%s)" % [opts])
+	view.show_decision(_ask("battle.leader", 0, _sheet()))
+	_check(_options(view) == ["Duncan Idaho (power:2)", "Lady Jessica (power:5)"], "a leader button per option (%s)" % [_options(view)])
+	_check(view.primary.disabled and view.primary.text == "Submit battle plan", "nothing to submit yet")
 	_press_option(view, "Lady Jessica (power:5)")
-	_check(got[0] == "Lady Jessica (power:5)", "picking a leader submits its option")
 	_check(_leaders(view).has("Lady Jessica"), "your chosen leader fills your slot")
+	_check(view.active_slot == "weapon", "the next empty slot opens")
+	_check(_options(view) == ["Crysknife", "Kulon", "Baliset", ""], "weapons, worthless cards and none (%s)" % [_options(view)])
+	_press_option(view, "Kulon")
+	_check(view.draft().cards == {"weapon": "Kulon", "defense": null}, "a worthless card in the weapon slot")
+	# Changed my mind: the same card as a defense.
+	_press_option(view, "Kulon")
+	_check(view.draft().cards == {"weapon": null, "defense": "Kulon"}, "moves to the defense slot (%s)" % [view.draft().cards])
+	_check(view.active_slot == "dial", "then the dial opens")
+	_check(view.primary.disabled, "the dial must be set before submitting")
+	_put(view, "weapon", "Crysknife")
+	_put(view, "weapon", "Kulon")
+	_check(view.draft().cards == {"weapon": "Kulon", "defense": null}, "a card that can't take the other's place goes back to hand (%s)" % [view.draft().cards])
+	_put(view, "defense", "Baliset")
+	_put(view, "defense", "Kulon")
+	_check(view.draft().cards == {"weapon": "Baliset", "defense": "Kulon"}, "two cards that fit both slots swap (%s)" % [view.draft().cards])
+	_put(view, "weapon", "")
+	_check(view.draft().cards.weapon == "", "a slot can be emptied")
+	_press_slot(view, "leader")
+	_press_option(view, "Duncan Idaho (power:2)")
+	_check(view.draft().leader.name == "Duncan Idaho", "the leader can be changed")
 
-	# Weapon with "No weapon".
-	view.show_decision({"topic": "battle.weapon", "kind": "select", "actor_index": 0, "allow_none": true,
-		"options": ["Crysknife", "Lasgun"]})
-	_check(_options(view) == ["Crysknife", "Lasgun", ""], "card buttons plus No weapon (%s)" % [_options(view)])
-	_press_option(view, "")
-	_check(got[0] == "", "No weapon submits an empty value")
-
-	# Dial: the wheel and Confirm.
-	view.show_decision({"topic": "battle.dial", "kind": "int", "actor_index": 0, "int_min": 0, "int_max": 10})
+	# Spice and dial: advanced combat, half points.
+	_press_slot(view, "dial")
 	var wheel = _find(view, func(n): return n.name == "Wheel")
-	_check(wheel != null and wheel.max_value == 10, "the dial shows a wheel up to the maximum")
+	_check(wheel != null and wheel.max_value == 10 and wheel.unit == 0.5, "without spice the dial goes to 5 in halves")
 	wheel.set_value(7)
-	_check(wheel.value_at(wheel.size / 2.0 + Vector2(0, -50)) == 0, "the top of the wheel is 0")
-	_check(wheel.value_at(wheel.size / 2.0 + Vector2(0, 50)) == 5, "the bottom of an 11-slice wheel is 5")
-	_check(view.primary.text == "Confirm", "Confirm is the main action")
+	_check(view.draft().dial == 7 and _has_text(view, "Battle strength 5½ = dial 3½ + leader 2"), "the total follows the wheel")
+	_check(not view.primary.disabled, "the plan is complete")
+	wheel.set_value(10)
+	for b in _find(view, func(n): return n.name == "Spice").get_children():
+		if b is Button and b.text == "Max":
+			b.pressed.emit()
+	_check(view.draft().spice == 2 and view.draft().dial == 14, "a full dial stays full with more spice (%d)" % view.draft().dial)
+	var kh = _find(view, func(n): return n.name == "KwisatzHaderach")
+	kh.button_pressed = true
+	_check(_has_text(view, "Kwisatz Haderach 2"), "the Kwisatz Haderach counts in the total")
+	_check(got.is_empty(), "nothing was submitted on the way")
 	view.press_primary()
-	_check(got[0] == "7", "Confirm submits the dialled value (%s)" % got[0])
+	_check(got == ["Duncan Idaho (power:2)"], "submitting answers the first question (%s)" % [got])
+	for q in [_ask("battle.kwisatz_haderach", 0), _ask("battle.weapon", 0), _ask("battle.defense", 0), _ask("battle.spice", 0),
+			_ask("battle.dial", 0, {}, {"half_steps": "1"})]:
+		q["allow_none"] = true
+		q["options"] = ["Crysknife", "Kulon", "Baliset"]
+		view.show_decision(q)
+		_check(view.primary == null, "%s shows nothing" % q.topic)
+		await process_frame
+	_check(got.slice(1) == ["y", "", "Kulon", "2", "14"], "the rest is answered from the plan (%s)" % [got])
+
+	# The Voice: forbidden cards are shown blocked; an order must be obeyed.
+	view.start(_started(), "Atreides")
+	var sheet := _sheet()
+	sheet.voice = "The Voice: you must play a worthless card"
+	sheet.must_play = ["Kulon", "Baliset"]
+	sheet.cards[0].weapon_blocked = "The Voice: blocked"
+	view.show_decision(_ask("battle.leader", 0, sheet))
+	_press_option(view, "Lady Jessica (power:5)")
+	_check(_option_button(view, "Crysknife").disabled, "a forbidden card can't be chosen")
+	_check(_option_button(view, "Crysknife").get_meta("note") == "The Voice: blocked", "and says why")
+	view.draft().set_dial(4)
+	_check(view.draft().problem() == sheet.voice, "the plan must obey the Voice")
+	_press_option(view, "Baliset")
+	_check(view.draft().problem().is_empty(), "a worthless card in either slot does")
+
+	# Atreides prescience: one part is committed first, then locked.
+	view.start(_started(), "Atreides")
+	got.clear()
+	sheet = _sheet()
+	sheet.asks = "weapon"
+	view.show_decision(_ask("battle.weapon", 0, sheet))
+	_check(view.active_slot == "weapon" and view.primary.text == "Commit your weapon", "the weapon is asked first")
+	_press_option(view, "Kulon")
+	_press_slot(view, "leader")
+	_press_option(view, "Lady Jessica (power:5)")
+	view.press_primary()
+	_check(got == ["Kulon"], "only the weapon is committed (%s)" % [got])
+	sheet = _sheet()
+	sheet.locked = {"weapon": "Kulon"}
+	view.show_decision(_ask("battle.leader", 0, sheet))
+	_check(view.draft().leader.name == "Lady Jessica", "the rest of the draft is kept")
+	_check(_slot(view, "weapon").disabled, "the committed weapon is locked")
+	_check(_option_button(view, "Kulon").disabled, "and can't also be the defense")
+
+	# No leader left: no cards.
+	view.start(_started(), "Atreides")
+	sheet = _sheet()
+	sheet.leaders = []
+	view.show_decision(_ask("battle.dial", 0, sheet))
+	_check(view.active_slot == "dial" and _slot(view, "weapon").disabled, "without a leader the card slots are closed")
+
+	view.start(_started(), "Atreides")
+	view.show_decision(_ask("battle.leader", 0, _sheet()))
+	view.press_primary()
 
 	# Reveal and result.
 	view.handle_event({"type": "BATTLE_PLANS_REVEALED", "details": {
@@ -110,11 +178,12 @@ func _test() -> Variant:
 	# Hot-seat: each side sees only its own choices.
 	view.you = ""
 	view.start(_started(), "Harkonnen")
-	view.show_decision({"topic": "battle.leader", "kind": "select", "actor_index": 1,
-		"options": ["Feyd-Rautha (power:6)"]})
-	_press_option(view, "Feyd-Rautha (power:6)")
-	view.show_decision({"topic": "battle.leader", "kind": "select", "actor_index": 0,
-		"options": ["Duncan Idaho (power:2)"]})
+	var harkonnen := _sheet()
+	harkonnen.leaders = [{"option": "Feyd-Rautha (power:6)", "name": "Feyd-Rautha", "power": 6, "captured": false, "blocked": ""}]
+	view.show_decision(_ask("battle.leader", 1, harkonnen))
+	_check(view.draft().leader.name == "Feyd-Rautha", "an only leader is already chosen")
+	view.press_primary()
+	view.show_decision(_ask("battle.leader", 0, _sheet()))
 	_check(view.viewer == "Atreides", "the asked faction's side is on the left")
 	_check(not _leaders(view).has("Feyd-Rautha"), "Atreides doesn't see Harkonnen's leader before the reveal")
 	view.handle_event({"type": "TRAITOR_REVEALED", "message": "Feyd-Rautha was a traitor working for Atreides!"})
@@ -160,6 +229,41 @@ func _test() -> Variant:
 	return true
 
 # --- Helpers ---
+
+func _ask(topic: String, actor: int, sheet := {}, context := {}) -> Dictionary:
+	var ctx: Dictionary = context.duplicate()
+	if not sheet.is_empty():
+		ctx["plan"] = JSON.stringify(sheet)
+	var kind: String = {"battle.dial": "int", "battle.spice": "int", "battle.kwisatz_haderach": "yn"}.get(topic, "select")
+	return {"topic": topic, "kind": kind, "actor_index": actor, "context": ctx,
+		"options": sheet.get("leaders", []).map(func(l): return l.option) if topic == "battle.leader" else ["Kulon"]}
+
+## Advanced combat, 5 forces and 2 spice, with the Kwisatz Haderach.
+func _sheet() -> Dictionary:
+	return {"asks": "plan", "voice": "", "locked": {},
+		"leaders": [{"option": "Duncan Idaho (power:2)", "name": "Duncan Idaho", "power": 2, "captured": false, "blocked": ""},
+			{"option": "Lady Jessica (power:5)", "name": "Lady Jessica", "power": 5, "captured": false, "blocked": ""}],
+		"cards": [{"name": "Crysknife", "weapon": true, "defense": false, "weapon_blocked": "", "defense_blocked": ""},
+			{"name": "Kulon", "weapon": true, "defense": true, "weapon_blocked": "", "defense_blocked": ""},
+			{"name": "Baliset", "weapon": true, "defense": true, "weapon_blocked": "", "defense_blocked": ""}],
+		"weapon_none": true, "defense_none": true, "must_play": [], "kwisatz_haderach": true,
+		"dials": [{"max": 10, "step": 1}, {"max": 12, "step": 1}, {"max": 14, "step": 1}], "spice": 2, "forces": 5}
+
+func _option_button(view, opt: String) -> Button:
+	return _find(view, func(n): return n is Button and n.has_meta("option") and n.get_meta("option") == opt)
+
+func _slot(view, slot: String) -> Button:
+	return _find(view, func(n): return n is Button and n.has_meta("slot") and n.get_meta("slot") == slot)
+
+func _press_slot(view, slot: String) -> void:
+	_slot(view, slot).pressed.emit()
+
+func _put(view, slot: String, option: String) -> void:
+	_press_slot(view, slot)
+	_press_option(view, option)
+
+func _has_text(view, part: String) -> bool:
+	return _texts(view).any(func(t): return t.contains(part))
 
 func _options(view) -> Array:
 	var out := []
