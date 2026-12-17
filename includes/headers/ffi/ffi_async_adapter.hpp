@@ -38,6 +38,7 @@ enum class SessionState {
 	Idle,             // worker thread not yet launched
 	Running,          // worker advancing the engine
 	AwaitingDecision, // worker blocked in requestDecision; host should submit
+	AtBeat,           // paced session: worker stopped after an event; host steps on
 	Done,             // game ended cleanly; worker exited
 	Error,            // worker exited via unexpected exception
 };
@@ -86,5 +87,12 @@ public:
 private:
 	DecisionChannel* channel_;
 };
+
+// Paced sessions (#152): stops the worker right after an event until the host
+// calls step() again, so the snapshot shows exactly that moment. Runs inside
+// the event bus callback, so it never throws: once the session is cancelled it
+// returns at once, and the engine runs on to its next decision (which throws)
+// or to the end.
+void waitAtBeat(DecisionChannel& channel);
 
 } // namespace FFIAsync

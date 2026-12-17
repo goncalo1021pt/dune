@@ -9,6 +9,7 @@ extends Control
 # talks to Settings and calls `close()` when done.
 
 const DuneSkin := preload("res://scripts/dune_skin.gd")
+const Pacing := preload("res://scripts/game/pacing.gd")
 const ControlsInfo := preload("res://scripts/ui/controls_info.gd")
 
 const MUTED := Color(0.561, 0.529, 0.471)
@@ -102,6 +103,13 @@ func _build_gameplay() -> void:
 		Settings.set_value("ui", "skin", "<none>" if i == 0 else _skin_paths[i - 1]))
 	_row(grid, "Board skin", skin, "ui/skin",
 		"Board art for the map, menu and intro. Install more with tools/skin_import.py.")
+
+	var speed := OptionButton.new()
+	for item in Pacing.SPEEDS:
+		speed.add_item(item[1])
+	speed.item_selected.connect(func(i): Settings.set_value("game", "speed", Pacing.SPEEDS[i][0]))
+	_row(grid, "Game speed", speed, "game/speed",
+		"How long each action stays on screen. Instant runs straight to your next decision.")
 
 	var highlights := OptionButton.new()
 	for item in HIGHLIGHT_SPEEDS:
@@ -213,10 +221,11 @@ func _refresh() -> void:
 				(c as OptionButton).select(0 if v else 1)
 			"display/vsync", "ui/show_opponent_counts":
 				(c as CheckButton).button_pressed = v
-			"ui/board_highlights":
+			"ui/board_highlights", "game/speed":
+				var choices: Array = Pacing.SPEEDS if path == "game/speed" else HIGHLIGHT_SPEEDS
 				var i := 0
-				for k in HIGHLIGHT_SPEEDS.size():
-					if HIGHLIGHT_SPEEDS[k][0] == str(v):
+				for k in choices.size():
+					if choices[k][0] == str(v):
 						i = k
 				(c as OptionButton).select(i)
 			"ui/skin":

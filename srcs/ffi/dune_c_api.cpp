@@ -97,6 +97,7 @@ void worker_main(dune_session* s) {
 int stableStateToReturnCode(FFIAsync::SessionState state) {
 	switch (state) {
 		case FFIAsync::SessionState::AwaitingDecision: return DUNE_PENDING;
+		case FFIAsync::SessionState::AtBeat:           return DUNE_BEAT;
 		case FFIAsync::SessionState::Done:             return DUNE_DONE;
 		case FFIAsync::SessionState::Error:            return DUNE_ERR_INTERNAL;
 		default:                                       return DUNE_ERR_INTERNAL;
@@ -108,11 +109,11 @@ int stableStateToReturnCode(FFIAsync::SessionState state) {
 extern "C" {
 
 const char* dune_api_version(void) {
-	return "1.2";
+	return "1.3";
 }
 
 const char* dune_api_build_info(void) {
-	return "compiler=g++ std=c++17 schema_version=1 ffi_version=1.2";
+	return "compiler=g++ std=c++17 schema_version=1 ffi_version=1.3";
 }
 
 namespace {
@@ -240,7 +241,7 @@ namespace {
 // `seats` empty = every seat human; otherwise seats[i] = player i is human.
 dune_session_t* createInteractiveSession(unsigned int seed, int num_players,
 		const std::vector<bool>& seats, const GameFeatureSettings& rules = defaultFeatureSettings(),
-		const std::vector<std::string>& factions = {}) {
+		const std::vector<std::string>& factions = {}, bool paced = false) {
 	if (num_players < 2 || num_players > 6) return nullptr;
 	try {
 		auto session = std::make_unique<dune_session>();
@@ -258,9 +259,12 @@ dune_session_t* createInteractiveSession(unsigned int seed, int num_players,
 
 		dune_session* raw = session.get();
 		raw->subscription_id = raw->game->getEventBus().subscribe(
-			[raw](const GameEvent& e) {
-				std::lock_guard<std::mutex> lock(raw->queue_mutex);
-				raw->event_queue.push_back(e);
+			[raw, paced](const GameEvent& e) {
+				{
+					std::lock_guard<std::mutex> lock(raw->queue_mutex);
+					raw->event_queue.push_back(e);
+				}
+				if (paced) FFIAsync::waitAtBeat(raw->channel);
 			});
 
 		return session.release();
@@ -303,7 +307,7 @@ dune_session_t* dune_session_create_config(const char* config_json) {
 			seats.assign(static_cast<size_t>(players), false);
 			for (int i = 0; i < players; ++i) seats[static_cast<size_t>(i)] = (mask >> i) & 1u;
 		}
-		return createInteractiveSession(seed, players, seats, rules, factions);
+		return createInteractiveSession(seed, players, seats, rules, factions, c.value("paced", false));
 	} catch (...) {
 		return nullptr;
 	}
@@ -337,6 +341,12 @@ int dune_session_step(dune_session_t* session) {
 			return DUNE_ERR_INTERNAL;
 		}
 
+		// Paced: let the worker go on from the event it stopped after.
+		if (session->channel.state == FFIAsync::SessionState::AtBeat) {
+			session->channel.state = FFIAsync::SessionState::Running;
+			session->channel.cv.notify_all();
+		}
+
 		// Idle: spawn the worker on first step(). Transition to Running so
 		// the worker's first state observation is consistent.
 		if (session->channel.state == FFIAsync::SessionState::Idle) {
@@ -348,9 +358,7 @@ int dune_session_step(dune_session_t* session) {
 
 		// Wait for transition out of Running.
 		session->channel.cv.wait(lock, [&] {
-			return session->channel.state == FFIAsync::SessionState::AwaitingDecision ||
-			       session->channel.state == FFIAsync::SessionState::Done ||
-			       session->channel.state == FFIAsync::SessionState::Error;
+			return session->channel.state != FFIAsync::SessionState::Running;
 		});
 
 		return stableStateToReturnCode(session->channel.state);
@@ -398,9 +406,7 @@ int dune_session_submit_decision(dune_session_t* session, const char* in_json) {
 
 		// Wait for the next stable state (next decision, completion, or error).
 		session->channel.cv.wait(lock, [&] {
-			return session->channel.state == FFIAsync::SessionState::AwaitingDecision ||
-			       session->channel.state == FFIAsync::SessionState::Done ||
-			       session->channel.state == FFIAsync::SessionState::Error;
+			return session->channel.state != FFIAsync::SessionState::Running;
 		});
 
 		return stableStateToReturnCode(session->channel.state);

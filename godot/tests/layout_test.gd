@@ -27,7 +27,7 @@ const SCREENS := {
 
 # Params handed to on_route() like the Router would (worst-case content).
 const PARAMS := {
-	"game": {"preview": true},   # lay out the screen without an engine session
+	"game": {"preview": true, "paced": true},   # lay out the screen without an engine session
 	"game_battle": {"preview": true, "preview_battle": true},
 	"game_traitor": {"preview": true, "preview_traitor": true},
 	"game_bidding": {"preview": true, "preview_bidding": true},

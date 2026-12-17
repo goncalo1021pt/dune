@@ -60,6 +60,8 @@ const DEFAULTS := {
 		# Factions in play and yours in Play mode, or "Random" (#121).
 		"factions": ["Atreides", "Harkonnen", "Fremen", "Emperor", "Spacing Guild", "Bene Gesserit"],
 		"your_faction": "Random",
+		# How long each action stays on screen (#152): see game/pacing.gd SPEEDS.
+		"speed": "normal",
 	},
 }
 

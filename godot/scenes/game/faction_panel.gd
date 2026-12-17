@@ -26,6 +26,7 @@ const DEFAULT_HAND_LIMIT := 4
 var faction_name := ""
 
 var _skin = null
+var _shown: Dictionary = {}
 var _icon: TextureRect
 var _name: Label
 var _spice: Label
@@ -46,6 +47,10 @@ func _ready() -> void:
 func show_player(player: Dictionary, skin = null) -> void:
 	if _hand == null:
 		_build()
+	# Rebuilt only when something changed: the game refreshes after every event.
+	if visible and player == _shown and skin == _skin:
+		return
+	_shown = player.duplicate(true)
 	_skin = skin
 	faction_name = str(player.get("faction_name", ""))
 	_name.text = faction_name

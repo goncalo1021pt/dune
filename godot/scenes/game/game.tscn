@@ -143,6 +143,8 @@ columns = 3
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_font_sizes/normal_font_size = 16
+theme_override_font_sizes/italics_font_size = 16
+theme_override_font_sizes/bold_font_size = 18
 bbcode_enabled = true
 scroll_following = true
 

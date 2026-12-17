@@ -30,4 +30,12 @@ std::optional<DecisionResponse> FFIAsyncAdapter::requestDecision(const DecisionR
 	return resp;
 }
 
+void waitAtBeat(DecisionChannel& channel) {
+	std::unique_lock<std::mutex> lock(channel.mu);
+	if (channel.cancelRequested) return;
+	channel.state = SessionState::AtBeat;
+	channel.cv.notify_all();
+	channel.cv.wait(lock, [&] { return channel.state == SessionState::Running || channel.cancelRequested; });
+}
+
 } // namespace FFIAsync

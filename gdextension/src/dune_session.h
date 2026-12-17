@@ -33,6 +33,7 @@ public:
 		RESULT_DONE = 1,
 		RESULT_PENDING = 2,
 		RESULT_NO_EVENT = 3,
+		RESULT_BEAT = 4,   // paced session: stopped after an event (#152)
 		RESULT_ERR_ARG = -1,
 		RESULT_ERR_STATE = -2,
 		RESULT_ERR_INTERNAL = -3,

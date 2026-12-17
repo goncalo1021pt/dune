@@ -71,10 +71,9 @@ FFI_SMOKE_INTERACTIVE_SRC = $(TESTS_DIR)/ffi_smoke_interactive.c
 FFI_SMOKE_INTERACTIVE_BIN = $(TESTS_DIR)/ffi_smoke_interactive
 
 # Tests reuse the same object files as the engine — no need to recompile.
-# The C ABI surface (srcs/ffi/dune_c_api.cpp) is excluded because its
-# extern "C" symbols don't make sense in a doctest binary; the snapshot
-# builder is included so SnapshotBuilder/EventSerialization can be tested.
-TEST_FFI_OBJS = $(filter-out $(OBJS_DIR)/ffi/dune_c_api.o, $(FFI_OBJS))
+# The FFI sources are linked in too: the snapshot builder, the async adapter,
+# and the C ABI itself (paced sessions are tested through it).
+TEST_FFI_OBJS = $(FFI_OBJS)
 ENGINE_OBJS = $(CORE_OBJS) $(TEST_FFI_OBJS)
 
 # Color codes
