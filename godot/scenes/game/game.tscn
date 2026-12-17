@@ -130,7 +130,7 @@ script = ExtResource("3")
 layout_mode = 2
 theme_override_colors/font_color = Color(0.561, 0.529, 0.471, 1)
 theme_override_font_sizes/font_size = 17
-text = "Factions   ·   spice   ·   cards in hand"
+text = "Turn order   ·   spice   ·   cards in hand"
 
 [node name="Spice" type="GridContainer" parent="Layout/Side/Box"]
 layout_mode = 2

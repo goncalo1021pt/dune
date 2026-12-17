@@ -65,6 +65,10 @@ func _test() -> Variant:
 	stage.show_stage(true)
 	_check(_metas(stage, "card") == ["Weather Control"], "Weather Control is shown instead of the dials")
 
+	stage.note({"type": "FACTION_TURN_ORDER_CALCULATED", "phase": "STORM", "details": {"order": "Fremen,Emperor,Atreides"}}, false)
+	stage.show_stage()
+	_check(stage.kind == "order" and _texts(stage).has("1") and _texts(stage).has("3"), "then the turn order")
+
 	# Spice cards, one by one.
 	stage.note({"type": "PHASE_STARTED", "phase": "SPICE_BLOW"}, false)
 	_check(not stage.turns_up({"type": "SPICE_BLOWN", "phase": "STORM", "territory": "Meridian", "details": {}}), "spice the storm destroys is no card")

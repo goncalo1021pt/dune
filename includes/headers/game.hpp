@@ -189,6 +189,8 @@ class Game {
 		unsigned int getInitialSeed() const { return initialSeed; }
 		const GameFeatureSettings& getFeatureSettings() const { return featureSettings; }
 		const std::vector<int>& getTurnOrder() const;
+		// The sector of a player's marker at the edge of the board.
+		int getTokenSector(int playerIndex) const;
 
 		// Event bus accessor (used by tests, the FFI layer, and future Godot bridge).
 		const GameEventBus& getEventBus() const { return eventBus; }

@@ -19,6 +19,7 @@
 #include "player.hpp"
 #include "settings.hpp"
 
+#include <algorithm>
 #include <memory>
 #include <random>
 #include <string>
@@ -100,6 +101,33 @@ TEST_CASE("a worm strikes the pile's last territory, and the blow goes on to a t
 	CHECK(t.map.getSpiceInTerritory("Red Chasm") == 0);
 	CHECK(t.map.getSpiceInTerritory("Broken Land") == 8);
 	CHECK(t.spice.getDiscardPileA().back().territoryName == "Broken Land");
+}
+
+TEST_CASE("spice lands in the sector of its icon, and not at all in the storm") {
+	Table t(basic());
+	t.stormSector = 3;   // over Cielago North's icon; the territory spans 1 to 3
+	t.spice.stack({land("Cielago North", 8)});
+	t.blow();
+	CHECK(t.map.getSpiceInTerritory("Cielago North") == 0);
+	CHECK(t.log.has("the storm is over it, so no spice"));
+	CHECK(t.spice.getDiscardPileA().back().territoryName == "Cielago North");   // still turned over
+	t.stormSector = 1;   // over the territory, but not the icon
+	t.spice.stack({land("Cielago North", 8)});
+	t.blow();
+	CHECK(t.map.getSpiceInSector("Cielago North", 3) == 8);
+}
+
+TEST_CASE("every Spice card's territory has its icon in one of its sectors") {
+	GameMap map;
+	map.initializeMap();
+	int icons = 0;
+	for (const auto& terr : map.getTerritories()) {
+		if (terr.spicePresent.empty()) continue;
+		CAPTURE(terr.name);
+		CHECK(std::find(terr.sectors.begin(), terr.sectors.end(), terr.spiceSector) != terr.sectors.end());
+		++icons;
+	}
+	CHECK(icons == 15);
 }
 
 TEST_CASE("a second worm in a row does nothing in the basic game, and the blow still places spice") {

@@ -30,6 +30,7 @@ void GameMap::addTerritory(const std::string& name, terrainType terrain, int spi
 	// New version: store spice with explicit sector
 	if (spiceAmount > 0) {
 		newTerritory.spicePresent.push_back({spiceAmount, spiceSector});
+		newTerritory.spiceSector = spiceSector;
 	}
 	newTerritory.sectors = sectors;
 	newTerritory.hasTransporter = false;
