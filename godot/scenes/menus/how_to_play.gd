@@ -51,6 +51,9 @@ Then each faction's spice, and the log of everything that happened.
 [font_size=24]Reading cards, leaders and factions[/font_size]
 Hover over any card, leader or faction, or its coloured name in the log, to preview it; click to see it large with its rules. A faction's sheet shows its abilities under the rules you are playing, and what everyone can see of it now. Where a click would choose it, as in battle or Game Setup, right-click instead. The game waits while you read, and nothing is answered.
 
+[font_size=24]Reacting[/font_size]
+When a card of yours could change what is about to happen, such as a [b]Karama[/b] that stops another faction's power, the [b]React[/b] button appears with a countdown. Press it to stop the clock and decide; otherwise the game goes on. Settings → Gameplay sets the time, or no limit. When several people share the screen, everyone is asked at every such moment, so it never shows who holds a card.
+
 [font_size=24]Pace[/font_size]
 Cards and dials are turned up before they change the board: what moves the storm, each Spice card, who receives charity. An auction stays on screen from the first bid to the last, and a battle between other factions plays out on the battle screen by itself. What only you may know, such as the Fremen's next Storm Card, is marked [i]Only you see this[/i].
 The game shows one action at a time, with a caption over the board. [b]Pause[/b] (P) holds it, [b]Next[/b] (Space) moves on at once, and [b]Skip ahead[/b] (N) plays on until your next decision. Settings → Gameplay sets the speed, from Relaxed to Instant.

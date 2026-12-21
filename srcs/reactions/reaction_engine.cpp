@@ -22,6 +22,26 @@ bool playerHasCard(const Player* p, const std::string& name) {
 	return std::find(cards.begin(), cards.end(), name) != cards.end();
 }
 
+// Context of a question that offers a card play (#157): a UI shows it as a
+// chance to react, with a countdown that means "no". `asked`: the player
+// already said they react, so there is no countdown.
+std::map<std::string, std::string> reactContext(const std::string& card, const std::string& action, bool asked = false) {
+	return {{"react", asked ? "asked" : "1"}, {"card", card}, {"action", action}};
+}
+
+// What a faction is about to do, for the players who could stop it.
+std::string advantageAction(const std::string& faction, const std::string& label) {
+	if (label == "Voice") return faction + " will use the Voice";
+	if (label == "Prescience") return faction + " will use prescience";
+	if (label == "Capture") return faction + " will capture a leader";
+	if (label == "Spice Intercept") return faction + " will collect the spice paid for a card";
+	if (label == "Worm Riding") return faction + " will ride the sandworm";
+	if (label == "Worm Direction") return faction + " will choose where the sandworm strikes";
+	if (label == "Cross-Shipment") return faction + " will ship from one territory to another";
+	if (label == "Return Shipment") return faction + " will ship forces back to reserves";
+	return faction + " will use " + label;
+}
+
 // Static mapping from reaction-card name to the window in which it is legal.
 // Cards not listed are treated as not-a-reaction (always illegal via the
 // engine; ordinary play during BIDDING/BATTLE is unaffected since those
@@ -126,6 +146,50 @@ void ReactionEngine::logCardPlayed(PhaseContext& ctx, ReactionWindow w, const st
 	}
 }
 
+// --- Offering a card play (#157) -----------------------------------------
+
+bool ReactionEngine::offer(PhaseContext& ctx, const std::vector<int>& seats, const std::string& action,
+	const std::function<std::string(int)>& card, const std::function<bool(int, bool)>& play) {
+	std::vector<int> table;   // human seats that haven't answered yet
+	if (openReactions_) {
+		for (int s : seats) if (ctx.isHuman(s)) table.push_back(s);
+	}
+	while (!table.empty()) {
+		DecisionRequest req;
+		req.kind = "select";
+		req.topic = "react.window";
+		req.prompt = action + ". Does anyone react?";
+		req.context = {{"react", "table"}, {"action", action}};
+		for (int s : table) req.options.push_back(ctx.players[s]->getFactionName());
+		req.allow_none = true;
+		auto resp = ctx.adapter->requestDecision(req);
+		const std::string who = resp && resp->valid ? resp->payload_json : "";
+		const auto it = std::find_if(table.begin(), table.end(),
+			[&](int s) { return ctx.players[s]->getFactionName() == who; });
+		if (it == table.end()) break;
+		const int seat = *it;
+		table.erase(it);
+		if (!card(seat).empty()) {
+			if (play(seat, true)) return true;
+			continue;
+		}
+		// Bluffing, or a mistake: only they read this.
+		DecisionRequest nothing;
+		nothing.kind = "select";
+		nothing.actor_index = seat;
+		nothing.topic = "react.nothing";
+		nothing.prompt = who + ", you have no card to play now.";
+		nothing.context = {{"react", "asked"}, {"action", action}};
+		nothing.options = {"Go on"};
+		ctx.adapter->requestDecision(nothing);
+	}
+	for (int s : seats) {
+		if (openReactions_ && ctx.isHuman(s)) continue;
+		if (!card(s).empty() && play(s, false)) return true;
+	}
+	return false;
+}
+
 // --- Storm: BeforeStormMove (Weather Control) ----------------------------
 
 int ReactionEngine::dispatchBeforeStormMove(PhaseContext& ctx, int defaultMove,
@@ -135,47 +199,28 @@ int ReactionEngine::dispatchBeforeStormMove(PhaseContext& ctx, int defaultMove,
 
 	WindowGuard guard(*this, ReactionWindow::BeforeStormMove);
 
-	for (int idx : ctx.turnOrder) {
-		if (!playerHasCard(ctx.players[idx], "Weather Control")) continue;
-
-		bool play = false;
-		if (ctx.adapterFor(idx)) {
-			DecisionRequest req;
-			req.kind = "yn";
-			req.actor_index = idx;
-			req.prompt = ctx.players[idx]->getFactionName() +
-				", play Weather Control to set storm movement (0-10)?";
-			auto resp = ctx.adapter->requestDecision(req);
-			play = resp && resp->valid && resp->payload_json == "y";
-		} else {
-			const bool atomics = !ctx.map.shieldWallDestroyed() && playerHasCard(ctx.players[idx], "Family Atomics") &&
-				canReachShieldWall(ctx.map, idx, ctx.stormSector);
-			const int move = AiCards::weatherMove(ctx, idx, defaultMove, atomics);
-			play = move >= 0;
-			if (play) chosenMove = move;
-		}
-		if (!play) continue;
-
-		// Player accepted — ask for the override value.
-		if (ctx.adapterFor(idx)) {
-			DecisionRequest req;
-			req.kind = "int";
-			req.actor_index = idx;
-			req.prompt = "Enter storm movement sectors (0-10): ";
-			req.int_min = 0;
-			req.int_max = 10;
-			auto resp = ctx.adapter->requestDecision(req);
-			if (resp && resp->valid) {
-				try { chosenMove = std::stoi(resp->payload_json); } catch (...) {}
+	const std::string action = "The storm is about to move";
+	offer(ctx, ctx.turnOrder, action,
+		[&](int idx) { return playerHasCard(ctx.players[idx], "Weather Control") ? std::string("Weather Control") : ""; },
+		[&](int idx, bool asked) {
+			const std::string name = ctx.players[idx]->getFactionName();
+			if (ctx.isHuman(idx)) {
+				if (!ctx.askYesNo(idx, "react.weather_control", name + ", play Weather Control to set storm movement (0-10)?",
+						false, reactContext("Weather Control", action, asked))) return false;
+				chosenMove = ctx.askNumber(idx, "storm.weather_move", "Enter storm movement sectors (0-10): ", 0, 10, 0);
+			} else {
+				const bool atomics = !ctx.map.shieldWallDestroyed() && playerHasCard(ctx.players[idx], "Family Atomics") &&
+					canReachShieldWall(ctx.map, idx, ctx.stormSector);
+				const int move = AiCards::weatherMove(ctx, idx, defaultMove, atomics);
+				if (move < 0) return false;
+				chosenMove = move;
 			}
-		}
-
-		ctx.discardCard(ctx.players[idx], "Weather Control");
-		weatherControllerOut = idx;
-		logCardPlayed(ctx, ReactionWindow::BeforeStormMove, ctx.players[idx]->getFactionName(),
-			"Weather Control", "the storm moves " + std::to_string(chosenMove) + " sectors");
-		break;
-	}
+			ctx.discardCard(ctx.players[idx], "Weather Control");
+			weatherControllerOut = idx;
+			logCardPlayed(ctx, ReactionWindow::BeforeStormMove, name, "Weather Control",
+				"the storm moves " + std::to_string(chosenMove) + " sectors");
+			return true;
+		});
 
 	return chosenMove;
 }
@@ -212,11 +257,18 @@ bool ReactionEngine::canReachShieldWall(const GameMap& map, int player, int stor
 void ReactionEngine::dispatchFamilyAtomics(PhaseContext& ctx, int stormSector, int move) {
 	if (ctx.map.shieldWallDestroyed()) return;
 	WindowGuard guard(*this, ReactionWindow::BeforeStormMove);
-	for (int idx : ctx.turnOrder) {
+	const int to = (stormSector - 1 + move) % TOTAL_SECTORS + 1;
+	const std::string action = "The storm is about to move " + countOf(move, "sector", "sectors") + ", to sector " + std::to_string(to);
+	// Who stands near the Shield Wall is on the board for all to see.
+	std::vector<int> near;
+	for (int idx : ctx.turnOrder) if (canReachShieldWall(ctx.map, idx, stormSector)) near.push_back(idx);
+	offer(ctx, near, action,
+		[&](int idx) { return playerHasCard(ctx.players[idx], "Family Atomics") ? std::string("Family Atomics") : ""; },
+		[&](int idx, bool asked) {
 		Player* player = ctx.players[idx];
-		if (!playerHasCard(player, "Family Atomics") || !canReachShieldWall(ctx.map, idx, stormSector)) continue;
 		const std::string name = player->getFactionName();
-		const int to = (stormSector - 1 + move) % TOTAL_SECTORS + 1;
+		std::map<std::string, std::string> facts = reactContext("Family Atomics", action, asked);
+		facts.insert({{"from", std::to_string(stormSector)}, {"to", std::to_string(to)}, {"move", std::to_string(move)}});
 		if (!ctx.askYesNo(idx, "storm.family_atomics",
 				name + ", play Family Atomics? The storm is about to move " + countOf(move, "sector", "sectors") +
 					", from " + std::to_string(stormSector) + " to " + std::to_string(to) +
@@ -225,8 +277,8 @@ void ReactionEngine::dispatchFamilyAtomics(PhaseContext& ctx, int stormSector, i
 				// The AI: it must kill at least 4 more enemy forces than the storm alone.
 				AiCards::stormGain(ctx, idx, move, true) >= 4 &&
 					AiCards::stormGain(ctx, idx, move, true) - AiCards::stormGain(ctx, idx, move, false) >= 4,
-				{{"from", std::to_string(stormSector)}, {"to", std::to_string(to)}, {"move", std::to_string(move)}})) {
-			continue;
+				facts)) {
+			return false;
 		}
 		player->removeTreacheryCard("Family Atomics");   // out of the game, not discarded
 		ctx.map.destroyShieldWall();
@@ -247,8 +299,8 @@ void ReactionEngine::dispatchFamilyAtomics(PhaseContext& ctx, int stormSector, i
 			ctx.announce(EventType::UNITS_KILLED,
 				"Family Atomics kill " + countOf(total, "force", "forces") + " on the Shield Wall", "", wall->name);
 		}
-		return;
-	}
+		return true;
+	});
 }
 
 // --- Movement: AfterMovement (Hajr) --------------------------------------
@@ -263,16 +315,9 @@ bool ReactionEngine::dispatchAfterMovementHajr(PhaseContext& ctx,
 
 	WindowGuard guard(*this, ReactionWindow::AfterMovement);
 
-	bool playHajr = true; // AI default: always play
-	if (ctx.adapterFor(playerIndex)) {
-		DecisionRequest req;
-		req.kind = "yn";
-		req.actor_index = playerIndex;
-		req.prompt = player->getFactionName() +
-			", play Hajr for a second movement this phase?";
-		auto resp = ctx.adapter->requestDecision(req);
-		playHajr = resp && resp->valid && resp->payload_json == "y";
-	}
+	const bool playHajr = ctx.askYesNo(playerIndex, "react.hajr", player->getFactionName() +
+			", play Hajr for a second movement this phase?", true,   // the AI always does
+		reactContext("Hajr", "You may move a second time"));
 	if (!playHajr) return false;
 
 	ctx.discardCard(player, "Hajr");
@@ -377,13 +422,14 @@ int promptLeaderReviveIndex(PhaseContext& ctx, int playerIndex, const Player& pl
 
 // Whether and what to revive with a Tleilaxu Ghola or the Emperor's Karama:
 // one dead leader or up to `maxForces` forces. Nothing = the card is kept.
-AiCards::Revival chooseRevival(PhaseContext& ctx, int idx, const std::string& prompt, int maxForces) {
+AiCards::Revival chooseRevival(PhaseContext& ctx, int idx, const std::string& card, const std::string& action,
+	const std::string& prompt, int maxForces) {
 	const Player& player = *ctx.players[idx];
 	const bool hasDeadLeader = !player.getDeadLeaders().empty();
 	const int destroyedForces = player.getUnitsDestroyed() + player.getEliteUnitsDestroyed();
 	if (!hasDeadLeader && destroyedForces <= 0) return {};
 	if (!ctx.isHuman(idx)) return AiCards::revival(ctx, idx, maxForces);
-	if (!ctx.askYesNo(idx, "", prompt, false)) return {};
+	if (!ctx.askYesNo(idx, "react.revival", prompt, false, reactContext(card, action))) return {};
 	// Only ask which kind when there are both.
 	bool leader = hasDeadLeader;
 	if (hasDeadLeader && destroyedForces > 0) {
@@ -406,13 +452,9 @@ AiCards::Revival chooseRevival(PhaseContext& ctx, int idx, const std::string& pr
 bool askHandSwap(PhaseContext& ctx, int idx, const std::vector<int>& candIdx,
 	const std::vector<std::string>& candNames, int swappable, int& targetIdx, std::vector<std::string>& giveBack) {
 	const Player& harkonnen = *ctx.players[idx];
-	DecisionRequest ynReq;
-	ynReq.kind = "yn";
-	ynReq.actor_index = idx;
-	ynReq.prompt = harkonnen.getFactionName() +
-		", play Karama for a blind hand-swap with another player?";
-	auto ynResp = ctx.adapter->requestDecision(ynReq);
-	if (!ynResp || !ynResp->valid || ynResp->payload_json != "y") return false;
+	if (!ctx.askYesNo(idx, "react.hand_swap", harkonnen.getFactionName() +
+			", play Karama for a blind hand-swap with another player?", false,
+		reactContext("Karama", "You may swap cards blind with another player"))) return false;
 
 	DecisionRequest tReq;
 	tReq.kind = "select";
@@ -501,8 +543,8 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 	for (int idx : ctx.turnOrder) {
 		Player* player = ctx.players[idx];
 		if (!playerHasCard(player, "Tleilaxu Ghola")) continue;
-		const AiCards::Revival pick = chooseRevival(ctx, idx,
-			player->getFactionName() + ", play Tleilaxu Ghola for an extra revival?", 5);
+		const AiCards::Revival pick = chooseRevival(ctx, idx, "Tleilaxu Ghola",
+			"You may revive a leader or up to 5 forces", player->getFactionName() + ", play Tleilaxu Ghola for an extra revival?", 5);
 		std::string detail;
 		if (pick.leader >= 0) {
 			const std::string name = player->getDeadLeaders()[static_cast<std::size_t>(pick.leader)].name;
@@ -523,8 +565,8 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 	const int emperor = advancedKarama ? ctx.playerOf("Emperor") : -1;
 	if (emperor >= 0 && playerHasCard(ctx.players[emperor], "Karama")) {
 		Player* player = ctx.players[emperor];
-		const AiCards::Revival pick = chooseRevival(ctx, emperor,
-			"Emperor, play Karama for the Imperial revival (1 leader OR up to 3 forces)?", 3);
+		const AiCards::Revival pick = chooseRevival(ctx, emperor, "Karama",
+			"You may revive a leader or up to 3 forces", "Emperor, play Karama for the Imperial revival (1 leader OR up to 3 forces)?", 3);
 		std::string detail;
 		if (pick.leader >= 0) {
 			const std::string name = player->getDeadLeaders()[static_cast<std::size_t>(pick.leader)].name;
@@ -552,8 +594,9 @@ void ReactionEngine::dispatchAnytimeSafe(PhaseContext& ctx,
 
 		std::string target;
 		if (ctx.isHuman(idx)) {
-			if (!ctx.askYesNo(idx, "", player->getFactionName() +
-					", play Karama to summon a sandworm to a desert territory?", false)) continue;
+			if (!ctx.askYesNo(idx, "react.sandworm", player->getFactionName() +
+					", play Karama to summon a sandworm to a desert territory?", false,
+				reactContext("Karama", "You may send a sandworm to any desert territory"))) continue;
 			DecisionRequest selReq;
 			selReq.kind = "select";
 			selReq.actor_index = idx;
@@ -804,28 +847,28 @@ bool ReactionEngine::dispatchKaramaBlock(PhaseContext& ctx, int ownerIdx,
 	WindowGuard guard(*this, ReactionWindow::BeforeFactionAdvantage);
 	const std::string span = ctx.featureSettings.karamaWholePhase ? " for the rest of the phase" : "";
 
-	for (int idx : ctx.turnOrder) {
-		if (idx == ownerIdx) continue;
-		Player* opp = ctx.players[idx];
-		std::string karamaCard = findKaramaCard(*opp, ctx.featureSettings.beneGesseritWorthlessKarama);
-		if (karamaCard.empty()) continue;
+	const std::string owner = ctx.players[ownerIdx]->getFactionName();
+	const std::string action = advantageAction(owner, advantageLabel);
+	std::vector<int> others;
+	for (int idx : ctx.turnOrder) if (idx != ownerIdx) others.push_back(idx);
+	return offer(ctx, others, action,
+		[&](int idx) { return findKaramaCard(*ctx.players[idx], ctx.featureSettings.beneGesseritWorthlessKarama); },
+		[&](int idx, bool asked) {
+			Player* opp = ctx.players[idx];
+			const std::string karamaCard = findKaramaCard(*opp, ctx.featureSettings.beneGesseritWorthlessKarama);
+			if (!ctx.askYesNo(idx, "react.karama_block", opp->getFactionName() + ", play " + karamaCard +
+						" as Karama to block " + owner + "'s " + advantageLabel + span + "?",
+					AiCards::blocks(ctx, idx, ownerIdx, advantageLabel, battleAttacker_, battleDefender_),
+					reactContext(karamaCard, action, asked))) return false;
+			if (!applyKaramaPlay(*opp, ctx.treacheryDeck, karamaCard)) return false;
 
-		const bool play = ctx.askYesNo(idx, "", opp->getFactionName() + ", play " + karamaCard +
-				" as Karama to block " + ctx.players[ownerIdx]->getFactionName() + "'s " + advantageLabel + span + "?",
-			AiCards::blocks(ctx, idx, ownerIdx, advantageLabel, battleAttacker_, battleDefender_));
-		if (!play) continue;
-
-		if (!applyKaramaPlay(*opp, ctx.treacheryDeck, karamaCard)) continue;
-
-		logCardPlayed(ctx, ReactionWindow::BeforeFactionAdvantage, opp->getFactionName(), karamaCard,
-			std::string(karamaCard == "Karama" ? "" : "as a Karama, ") + "blocks " +
-				ctx.players[ownerIdx]->getFactionName() + "'s " + advantageLabel + span);
-		if (ctx.featureSettings.karamaWholePhase) {
-			phaseBlocks_.push_back({ctx.turnNumber, static_cast<int>(ctx.currentPhase), ownerIdx, advantageLabel});
-		}
-		return true;
-	}
-	return false;
+			logCardPlayed(ctx, ReactionWindow::BeforeFactionAdvantage, opp->getFactionName(), karamaCard,
+				std::string(karamaCard == "Karama" ? "" : "as a Karama, ") + "blocks " + owner + "'s " + advantageLabel + span);
+			if (ctx.featureSettings.karamaWholePhase) {
+				phaseBlocks_.push_back({ctx.turnNumber, static_cast<int>(ctx.currentPhase), ownerIdx, advantageLabel});
+			}
+			return true;
+		});
 }
 
 // --- BeforeShipment (Guild advanced Karama: stop one off-planet ship) ----
@@ -849,17 +892,16 @@ bool ReactionEngine::dispatchBeforeShipment(PhaseContext& ctx, int shipperIdx) {
 		}
 	}
 	if (guildIdx < 0 || guildIdx == shipperIdx) return false;
-	if (!playerHasCard(ctx.players[guildIdx], "Karama")) return false;
-
-	if (!ctx.askYesNo(guildIdx, "", "Spacing Guild, play Karama to stop " +
-			ctx.players[shipperIdx]->getFactionName() + "'s off-planet shipment?",
-			AiCards::stopsShipment(ctx, guildIdx, shipperIdx))) return false;
-
-	if (!applyKaramaPlay(*ctx.players[guildIdx], ctx.treacheryDeck, "Karama")) {
-		return false;
-	}
-
-	logCardPlayed(ctx, ReactionWindow::BeforeShipment, "Spacing Guild", "Karama",
-		"stops " + ctx.players[shipperIdx]->getFactionName() + "'s shipment");
-	return true;
+	const std::string shipper = ctx.players[shipperIdx]->getFactionName();
+	const std::string action = shipper + " will ship from off-planet";
+	return offer(ctx, {guildIdx}, action,
+		[&](int idx) { return playerHasCard(ctx.players[idx], "Karama") ? std::string("Karama") : ""; },
+		[&](int idx, bool asked) {
+			if (!ctx.askYesNo(idx, "react.stop_shipment", "Spacing Guild, play Karama to stop " + shipper +
+						"'s off-planet shipment?", AiCards::stopsShipment(ctx, idx, shipperIdx),
+					reactContext("Karama", action, asked))) return false;
+			if (!applyKaramaPlay(*ctx.players[idx], ctx.treacheryDeck, "Karama")) return false;
+			logCardPlayed(ctx, ReactionWindow::BeforeShipment, "Spacing Guild", "Karama", "stops " + shipper + "'s shipment");
+			return true;
+		});
 }

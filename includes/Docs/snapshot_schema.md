@@ -209,7 +209,7 @@ later PRs as hidden-information sites are converted.
 
 ## Versioning
 
-Additive since v1: paced sessions, `DUNE_BEAT` and `PHASE_STARTED` (API "1.3", #152); `players[].human` (API "1.1", #53); `players[].traitors_discarded`; event `details`,
+Additive since v1: `open_reactions` (API "1.4", #157); paced sessions, `DUNE_BEAT` and `PHASE_STARTED` (API "1.3", #152); `players[].human` (API "1.1", #53); `players[].traitors_discarded`; event `details`,
 the `BATTLE_PLANS_REVEALED` event and the decision `topic` (#56); the game
 log events (#85).
 
@@ -259,6 +259,8 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 
 | `topic` | `kind` | Asks |
 |---|---|---|
+| `setup.advisor` | select | Bene Gesserit with the advisors rule: the territory of their starting force |
+| `setup.prediction_faction` / `setup.prediction_turn` | select / int | the Bene Gesserit prediction |
 | `setup.traitor` | select | your traitor, from the leaders you drew |
 | `battle.choose` | select | which of your battles to fight first |
 | `battle.leader` | select | your leader; options are `"<name> (power:<n>)"`, or `"Cheap Hero (power:0)"`. Context `captured` (Harkonnen, only when there are any): the comma-separated names among them that are captured leaders |
@@ -291,6 +293,7 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `ally.support` | int | at the start of Bidding and of Ship and Move: how much of your spice your ally (context `ally`) may use this phase for `purpose` (`bids` / `shipments`), 0..your spice |
 | `ally.share` | yn | in place of `ally.support`, for the Emperor (`bids`) and the Guild (`shipments`): let the ally pay with all your spice this phase; it comes straight back to you |
 | `ally.gift` | int | Emperor, once a turn at the start of Bidding: spice to give the ally (context `ally`), 0..your spice |
+| `storm.weather_move` | int | Weather Control: how many sectors the storm moves |
 | `storm.family_atomics` | yn | a holder of Family Atomics who can reach the Shield Wall, once the storm's move is known (after Weather Control) and before it moves. Context: `from`, `to` (sectors), `move` |
 | `harkonnen.kill_captured` | yn | Harkonnen, after a won battle: kill the leader just captured (context `leader`, `from`) for 2 spice, instead of keeping it to fight with once |
 | `deal.spice_to` / `deal.spice_amount` | select / int | House rule `spice_gifts` (#124), as Bidding starts: whom to give spice (`Nobody` or a faction), and how much (context `player`) |
@@ -308,6 +311,16 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 | `move.count` | int | forces to move. Context: `from`, `to` |
 | `move.advisors` | yn | Bene Gesserit advisors moving where they may be either: stay advisors (context `territory`) |
 | `elite.count` | int | how many of the forces shipped or moved are elite |
+
+**Chances to react (#157).** A question that offers a card play carries context `react`,
+`card` and `action` (what is about to happen, as a sentence: "Atreides will use
+prescience"). A host may give it a time limit; running out means "no" (`"n"`, or `""`).
+
+| `react` | Meaning |
+|---|---|
+| `"1"` | the actor holds `card`: play it? (yn). Topics `react.karama_block`, `react.stop_shipment`, `react.weather_control`, `storm.family_atomics`, `react.hajr`, `react.revival`, `react.sandworm`, `react.hand_swap` |
+| `"table"` | `react.window` (select, `actor_index` -1, `allow_none`): with `create_config`'s `open_reactions`, the whole table is asked who reacts, at every moment where someone could, whether or not anyone holds a card. Options: faction names |
+| `"asked"` | the follow-up for who reacted, without a time limit: the yn above, or `react.nothing` (they hold no card for it) |
 
 **The battle plan sheet (#153).** The first question of a battle plan (whichever of
 `battle.leader`, `battle.kwisatz_haderach`, `battle.weapon`, `battle.defense`,

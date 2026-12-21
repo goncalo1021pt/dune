@@ -109,7 +109,7 @@ int stableStateToReturnCode(FFIAsync::SessionState state) {
 extern "C" {
 
 const char* dune_api_version(void) {
-	return "1.3";
+	return "1.4";
 }
 
 const char* dune_api_build_info(void) {
@@ -241,7 +241,7 @@ namespace {
 // `seats` empty = every seat human; otherwise seats[i] = player i is human.
 dune_session_t* createInteractiveSession(unsigned int seed, int num_players,
 		const std::vector<bool>& seats, const GameFeatureSettings& rules = defaultFeatureSettings(),
-		const std::vector<std::string>& factions = {}, bool paced = false) {
+		const std::vector<std::string>& factions = {}, bool paced = false, bool openReactions = false) {
 	if (num_players < 2 || num_players > 6) return nullptr;
 	try {
 		auto session = std::make_unique<dune_session>();
@@ -256,6 +256,7 @@ dune_session_t* createInteractiveSession(unsigned int seed, int num_players,
 		session->game->setInteractionAdapter(
 			std::make_unique<FFIAsync::FFIAsyncAdapter>(&session->channel));
 		if (!seats.empty()) session->game->setHumanSeats(seats);
+		session->game->setOpenReactions(openReactions);
 
 		dune_session* raw = session.get();
 		raw->subscription_id = raw->game->getEventBus().subscribe(
@@ -307,7 +308,8 @@ dune_session_t* dune_session_create_config(const char* config_json) {
 			seats.assign(static_cast<size_t>(players), false);
 			for (int i = 0; i < players; ++i) seats[static_cast<size_t>(i)] = (mask >> i) & 1u;
 		}
-		return createInteractiveSession(seed, players, seats, rules, factions, c.value("paced", false));
+		return createInteractiveSession(seed, players, seats, rules, factions, c.value("paced", false),
+			c.value("open_reactions", false));
 	} catch (...) {
 		return nullptr;
 	}

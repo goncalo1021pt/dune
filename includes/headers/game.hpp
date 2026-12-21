@@ -183,6 +183,8 @@ class Game {
 		// shorter vectors pad with AI. Must be called before runGame().
 		// Without a call, every seat is human in interactive mode.
 		void setHumanSeats(const std::vector<bool>& seats);
+		// One screen for several people: see ReactionEngine::setOpenReactions.
+		void setOpenReactions(bool on) { reactionEngine.setOpenReactions(on); }
 		// Whether player i's decisions go to the adapter (a human).
 		bool isHumanSeat(int playerIndex) const;
 		bool isGameEnded() const { return gameEnded; }

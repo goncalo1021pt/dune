@@ -12,6 +12,7 @@ const BINDINGS := [
 	["Toggle fullscreen", "F11 or Alt+Enter"],
 	["See a territory's name", "Hover over the board"],
 	["Answer with a place", "Click a highlighted territory or sector on the board"],
+	["React with a card", "R, or the React button, before the countdown ends; Space lets it happen"],
 	["Plan a shipment or move", "Left-click the board to choose places and add a force, right-click to take one off"],
 	["Back a step (where offered)", "Right-click the board, Backspace, or ← Back"],
 	["Read a card, leader or faction", "Hover over it; click (or right-click a choice) to see it large"],

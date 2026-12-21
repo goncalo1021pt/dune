@@ -62,6 +62,8 @@ const DEFAULTS := {
 		"your_faction": "Random",
 		# How long each action stays on screen (#152): see game/pacing.gd SPEEDS.
 		"speed": "normal",
+		# Seconds to react with a card (#157), 0 = no limit: see REACTION_TIMES there.
+		"reaction_time": 6,
 	},
 }
 
