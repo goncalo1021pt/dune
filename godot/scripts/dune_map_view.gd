@@ -207,6 +207,7 @@ func _draw() -> void:
 			_draw_destroyed_shield_wall()
 			_draw_storm_overlay_board()
 			_draw_units_and_spice()
+			_draw_player_markers()
 		_draw_hover_label()
 		return
 
@@ -216,6 +217,7 @@ func _draw() -> void:
 	_draw_destroyed_shield_wall()
 	_draw_storm_overlay()
 	_draw_units_and_spice()
+	_draw_player_markers()
 	_draw_polar_sink_label()
 
 func _draw_procedural_background() -> void:
@@ -774,6 +776,64 @@ func territory_center(territory_name: String) -> Vector2:
 				sum += q
 			return sum / best.size()
 	return _anchor_for(territory_name, sectors)
+
+# --- Player markers (turn order) ---
+
+## Each faction's marker at the edge of the board, in turn order:
+## [{faction, place (1 = first; 0 before the first storm), at, radius}].
+## The storm reaches the markers in this order.
+func player_markers() -> Array:
+	var out := []
+	var players: Array = _snapshot.get("players", [])
+	var placed: bool = storm_position().placed
+	var place := 0
+	for i in _snapshot.get("game", {}).get("turn_order", []):
+		place += 1
+		if int(i) >= players.size() or int(players[int(i)].get("token_sector", 0)) < 1:
+			continue
+		var p: Dictionary = players[int(i)]
+		var spot := _marker_spot(int(p.token_sector))
+		out.append({"faction": str(p.get("faction_name", "")), "place": place if placed else 0, "at": spot[0], "radius": spot[1]})
+	return out
+
+# The centre and radius of a marker just outside the board, beside a sector.
+func _marker_spot(sector: int) -> Array:
+	if _board_mode() and _skin.has_board:
+		var mid := _skin.sector_center_angle(sector)
+		var r := _skin.board_radius * _skin_scale
+		return [_skin_to_view(_skin.board_center) + Vector2(cos(mid), sin(mid)) * r * 1.085, r * 0.062]
+	var m := minf(size.x, size.y)
+	var a := (_sector_angle(sector) + _sector_angle(sector + 1)) * 0.5
+	return [size * 0.5 + Vector2(cos(a), sin(a)) * m * 0.478, m * 0.02]
+
+func _draw_player_markers() -> void:
+	for m in player_markers():
+		var at: Vector2 = m.at
+		var r: float = m.radius
+		var first: bool = m.place == 1
+		draw_circle(at + Vector2(1.5, 2.5), r, Color(0, 0, 0, 0.5))
+		draw_circle(at, r, faction_color_of(m.faction))
+		var tex: Texture2D = _skin.faction_icon_texture(m.faction) if _skin != null else null
+		if tex != null:
+			draw_texture_rect(tex, Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), false)
+		else:
+			_draw_centred_text(at, str(m.faction).left(1), int(r * 1.2), DuneMapData.faction_text_color(DuneMapData.faction_id(m.faction)))
+		draw_arc(at, r, 0, TAU, 40, PLAN_COLOR if first else Color(1, 1, 1, 0.85), 3.5 if first else 1.5, true)
+		if m.place > 0:
+			# Its place in the turn order, on the side away from the board.
+			var out := (at - (_skin_to_view(_skin.board_center) if _board_mode() and _skin.has_board else size * 0.5)).normalized()
+			var badge := at + out * r * 0.85
+			draw_circle(badge, r * 0.52, PLAN_COLOR if first else Color(0.05, 0.05, 0.07))
+			_draw_centred_text(badge, str(m.place), int(r * 0.8), Color.BLACK if first else Color.WHITE)
+
+func _get_tooltip(at: Vector2) -> String:
+	const PLACES := ["", "first", "second", "third", "fourth", "fifth", "last"]
+	for m in player_markers():
+		if at.distance_to(m.at) <= float(m.radius) * 1.3:
+			if m.place == 0:
+				return "%s: the first storm decides the turn order" % m.faction
+			return "%s: %s this turn. The storm reaches the markers in turn order." % [m.faction, PLACES[m.place]]
+	return ""
 
 ## The storm's wedge over `sector`, in view space (both map modes).
 func storm_wedge(sector: int) -> PackedVector2Array:

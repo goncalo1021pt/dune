@@ -83,7 +83,7 @@ TEST_CASE("every Spice card turned over is one event that names it") {
 			if (e.type == EventType::WORM_APPEARED) CHECK(e.details.at("card") == "Shai-Hulud");
 			if (e.type != EventType::SPICE_BLOWN || e.currentPhase != "SPICE_BLOW") continue;
 			CHECK(e.details.at("card") == e.territory);
-			CHECK(std::stoi(e.details.at("spice")) == e.spiceValue);
+			CHECK((e.details.count("in_storm") ? 0 : std::stoi(e.details.at("spice"))) == e.spiceValue);
 			++blows[e.turnNumber][e.details.at("pile")];
 		}
 		for (const auto& [turn, piles] : blows) {

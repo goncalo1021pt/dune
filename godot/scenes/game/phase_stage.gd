@@ -38,7 +38,7 @@ var you := ""
 var skin = null
 
 ## What is on the table: "", "setup", "storm", "spice", "charity", "revival",
-## "ship", "collection" or "strongholds".
+## "ship", "order", "collection" or "strongholds".
 var kind := ""
 var seats: Array = []      # setup: {faction, who, cards, traitors, seen_cards, seen_traitors}
 var storm: Dictionary = {} # {move, dials, weather_control, next}
@@ -112,12 +112,15 @@ func note(ev: Dictionary, secret: bool) -> void:
 	elif type in ["STORM_PLACED", "STORM_MOVED"]:
 		kind = "storm"
 		storm = d.duplicate()
+	elif type == "FACTION_TURN_ORDER_CALCULATED":
+		kind = "order"
+		turn_order = Array(str(d.get("order", "")).split(",", false))
 	elif hidden.has("storm_card"):
 		kind = "storm"
 		storm["next"] = int(hidden.storm_card)
 	elif _is_spice_card(ev):
 		kind = "spice"
-		spice.append({"card": str(d.card), "spice": int(d.get("spice", 0)), "pile": str(d.get("pile", "")), "text": str(ev.get("message", ""))})
+		spice.append({"card": str(d.card), "spice": int(d.get("spice", 0)), "pile": str(d.get("pile", "")), "in_storm": d.has("in_storm"), "text": str(ev.get("message", ""))})
 	elif type == "SPICE_CHARITY":
 		kind = "charity"
 		if not str(ev.get("player_faction", "")).is_empty():
@@ -180,6 +183,8 @@ func show_stage(turning := false) -> void:
 			_side.add_child(_charity_panel())
 		"revival":
 			_side.add_child(_revival_panel())
+		"order":
+			_side.add_child(_order_panel())
 		"ship":
 			_side.add_child(_ship_panel())
 		"collection":
@@ -274,6 +279,8 @@ func _spice_panel(turning: bool) -> Control:
 		box.add_child(_turned(TurnedCard.WORM, "", "Shai-Hulud", BIG_CARD, turning))
 	else:
 		box.add_child(_turned(TurnedCard.SPICE, str(newest.spice), newest.card, BIG_CARD, turning))
+		if newest.in_storm:
+			box.add_child(_label("In the storm: no spice", 16, Color("#e0664a"), true))
 	# What was turned over before it, newest first.
 	for i in range(spice.size() - 2, maxi(-1, spice.size() - 6), -1):
 		var c: Dictionary = spice[i]
@@ -302,6 +309,13 @@ func _revival_panel() -> Control:
 			var tile := CardArt.leader_tile(leader, GameData.leader_power(leader), skin, Vector2(84, 84))
 			tile.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			box.add_child(tile)
+	return box.get_parent()
+
+func _order_panel() -> Control:
+	var box := _side_box("Turn order")
+	for i in turn_order.size():
+		box.add_child(_faction_row(turn_order[i], str(i + 1)))
+	box.add_child(_label("The storm reaches their markers in this order", 14, MUTED, true))
 	return box.get_parent()
 
 # The turn order: who is done, and what the last one did.

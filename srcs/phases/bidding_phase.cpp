@@ -41,9 +41,10 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 	if (ctx.logger) {
 		ctx.logger->logDebug("=== Declaration ===");
 	}
-	std::vector<int> eligiblePlayers; // Players who can bid (< 4 cards)
+	// Players who can bid (< 4 cards), the First Player first (rulebook).
+	std::vector<int> eligiblePlayers;
 	
-	for (size_t i = 0; i < view.players.size(); ++i) {
+	for (int i : ctx.turnOrder) {
 		int handCount = view.players[i]->getTreacheryCards().size();
 		FactionAbility* ability = ctx.getAbility(i);
 		int maxCards = (ability) ? ability->getMaxTreacheryCards() : 4;
@@ -154,6 +155,7 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 			int probePlayer = eligiblePlayers[probeIdx];
 			if (std::find(eligibleThisCard.begin(), eligibleThisCard.end(), probePlayer) != eligibleThisCard.end()) {
 				startingPlayer = probePlayer;
+				startingBidderIndex = probeIdx;
 				break;
 			}
 		}
@@ -196,7 +198,7 @@ void BiddingPhase::execute(PhaseContext& ctx) {
 			winnerAbility->onCardWonAtAuction(ctx);
 		}
 		
-		// Rotate starting seat for next card regardless of who won.
+		// The next card is opened by the player to the right of who opened this one.
 		startingBidderIndex = (startingBidderIndex + 1) % static_cast<int>(eligiblePlayers.size());
 	}
 

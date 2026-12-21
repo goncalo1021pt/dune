@@ -490,6 +490,11 @@ const std::vector<int>& Game::getTurnOrder() const {
 	return turnOrder;
 }
 
+int Game::getTokenSector(int playerIndex) const {
+	const size_t i = static_cast<size_t>(playerIndex);
+	return i < playerTokenSectors.size() ? playerTokenSectors[i] : 0;   // 0: not placed yet
+}
+
 void Game::setTurnOrder() {
 	// Clear and recalculate turn order based on sector positions
 	// Counter-clockwise from storm sector (sector numbers increasing)
@@ -502,8 +507,9 @@ void Game::setTurnOrder() {
 	
 	for (int i = 0; i < playerCount; ++i) {
 		int tokenSector = playerTokenSectors[i];
-		// Distance counter-clockwise from storm to this player's token
-		int distance = (tokenSector - stormSector + TOTAL_SECTORS) % TOTAL_SECTORS;
+		// The First Player is the one "whose Player Marker the storm next
+		// approaches" (rulebook), so a marker under the storm comes last.
+		int distance = (tokenSector - stormSector - 1 + TOTAL_SECTORS) % TOTAL_SECTORS;
 		playersWithSectors.push_back({i, distance});
 	}
 	
@@ -573,6 +579,12 @@ void Game::processPhase() {
 	// Update turn order after storm phase
 	if (currentPhase == gamePhase::STORM) {
 		setTurnOrder();
+		std::string names, list;
+		for (int p : turnOrder) {
+			names += (names.empty() ? "" : ", ") + players[p]->getFactionName();
+			list += (list.empty() ? "" : ",") + players[p]->getFactionName();
+		}
+		ctx.announce(EventType::FACTION_TURN_ORDER_CALCULATED, "Turn order: " + names, "", "", {{"order", list}});
 	}
 }
 

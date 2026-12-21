@@ -54,6 +54,7 @@ to clients.
       "faction_name":     <string>,
       "human":            <bool>,          // v2.1: decided by a person (false = engine AI)
       "home_sector":      <int>,
+      "token_sector":     <int>,           // 1..18 (0 before setup): the player's marker at the edge of the board; the storm reaches them in turn order
       "spice":            <int>,
       "reserve":          { "normal": <int>, "elite": <int> },
       "deployed":         { "normal": <int>, "elite": <int> },
@@ -176,7 +177,8 @@ names dealt at setup; `details` has only how many), `card` (`BIDDING_STARTED`, `
 | `LEADER_REVIVED` | `details.leader`, `details.spice` |
 | `SPICE_COLLECTED` | in the Spice Collection phase without a faction: nobody collects |
 | `STRONGHOLDS_COUNTED` | Mentat Pause, before anyone wins (#156): `details.<stronghold>` = the factions holding it (comma-separated, `""` = nobody), `details.needed` and `details.needed_allied` = strongholds to win |
-| `SPICE_BLOWN` / `WORM_APPEARED` | in the Spice Blow phase, one event per Spice card turned over: `details.card` (the territory, or `"Shai-Hulud"`), `details.pile` (`A` / `B`, double blow only), `details.spice`. Without `details.card`, `SPICE_BLOWN` is spice the storm destroyed |
+| `SPICE_BLOWN` / `WORM_APPEARED` | in the Spice Blow phase, one event per Spice card turned over: `details.card` (the territory, or `"Shai-Hulud"`), `details.pile` (`A` / `B`, double blow only), `details.spice` (printed on the card; `spice_value` is what was placed: 0 with `details.in_storm`, when the storm is over the icon). Without `details.card`, `SPICE_BLOWN` is spice the storm destroyed |
+| `FACTION_TURN_ORDER_CALCULATED` | after the storm: `details.order`, comma-separated, first player first |
 | `SPICE_CHARITY` | a faction receives CHOAM Charity (`spice_value`); without a faction, nobody needed it |
 | `FACTION_ABILITY_USED` | a public faction power: Voice, the prescience question (not its answer), advisor flips |
 | `PLAYER_DEAL` | house rules (#124): spice given or cards traded between players, or an offer turned down; `details.to`, `details.spice`. Only the two players' private message names the cards |

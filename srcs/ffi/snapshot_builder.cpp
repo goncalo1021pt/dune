@@ -177,6 +177,7 @@ std::string buildSnapshotJson(const Game& game) {
 		const Player* p = game.getPlayer(i);
 		if (p) {
 			json pj = buildPlayerJson(*p, game.getFeatureSettings().atreidesKwisatzHaderach);
+			pj["token_sector"] = game.getTokenSector(i);   // player marker: decides the turn order
 			pj["human"] = game.isHumanSeat(i);   // #53: decided by a person
 			// #73: the ally's faction name, or "" (alliances are public).
 			const int ally = game.getMap().allyOf(i);
