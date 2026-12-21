@@ -43,6 +43,8 @@ func _test() -> Variant:
 		"private_details": {"traitors": "Duncan Idaho"}}, true)
 	stage.show_stage()
 	_check(_metas(stage, "card") == ["Lasgun"] and _metas(stage, "leader") == ["Duncan Idaho"], "yours face up, with your traitor")
+	stage.note({"type": "FACTION_ABILITY_USED", "phase": "SETUP", "message": "Bene Gesserit make a secret prediction"}, false)
+	_check(stage.kind == "", "the table goes once everything is dealt")
 	stage.note({"type": "FORCES_PLACED", "phase": "SETUP"}, false)
 	stage.show_stage()
 	_check(not stage.visible, "starting forces are shown on the board")
@@ -132,6 +134,30 @@ func _test() -> Variant:
 	stage.show_stage()
 	_check(_texts(stage).has("Arrakeen") and _texts(stage).has("Carthag") and _texts(stage).has("3 win the game; 4 for an alliance"), "the strongholds and what it takes to win")
 	stage.queue_free()
+
+	# The Bene Gesserit choose where they start on the board, not behind the table.
+	var router = root.get_node("Router")
+	router.transitions_enabled = false
+	router.go("game", {"seed": 19778, "players": 6, "mode": "play", "faction": 5, "paced": true, "rules": {"bene_gesserit_advisors": true}}, false)
+	var asked := {}
+	var covered := [0]
+	for i in 6000:
+		await process_frame
+		var game = current_scene
+		if game == null or not game.has_method("asking") or game.pace == null:
+			continue
+		game.pace.time_scale = 1000.0
+		if game.asking() == null:
+			continue
+		var topic := str(game.last_request.get("topic", ""))
+		if not topic.begins_with("setup."):
+			break
+		asked[topic] = game.map_view.choices.size()
+		if game.stage.visible:
+			covered[0] += 1
+		game.answer_default()
+	_check(asked.has("setup.prediction_faction") and asked.get("setup.advisor", 0) > 20, "the start is asked, with every territory on the board (%s)" % [asked])
+	_check(covered[0] == 0, "and the table never covers it")
 	return true
 
 func _turned(n: Node) -> Array:

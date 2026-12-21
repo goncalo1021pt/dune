@@ -52,7 +52,8 @@ void BeneGesseritAbility::placeStartingForces(PhaseContext& ctx) {
 			DecisionRequest req;
 			req.kind = "select";
 			req.actor_index = beneIndex;
-			req.prompt = "=== BENE GESSERIT ADVANCED START PLACEMENT ===\nChoose one territory for your starting peaceful advisor:";
+			req.topic = "setup.advisor";
+			req.prompt = "Choose the territory where you start with 1 force. It is a peaceful advisor where another faction has forces, and a fighter where nobody does.";
 			req.options = options;
 			auto resp = ctx.adapter->requestDecision(req);
 			if (resp && resp->valid && !resp->payload_json.empty()) {
@@ -314,7 +315,8 @@ void BeneGesseritAbility::choosePrediction(PhaseContext& ctx, int beneIndex) {
 		DecisionRequest fReq;
 		fReq.kind = "select";
 		fReq.actor_index = beneIndex;
-		fReq.prompt = "[Bene Gesserit] Secret Prediction: Choose the faction you predict will win:";
+		fReq.topic = "setup.prediction_faction";
+		fReq.prompt = "Make your secret prediction: which faction will win? If you are right about the faction and the turn, you win instead.";
 		fReq.options = factionOptions;
 		auto fResp = ctx.adapter->requestDecision(fReq);
 		if (fResp && fResp->valid) {
@@ -329,7 +331,8 @@ void BeneGesseritAbility::choosePrediction(PhaseContext& ctx, int beneIndex) {
 		DecisionRequest tReq;
 		tReq.kind = "int";
 		tReq.actor_index = beneIndex;
-		tReq.prompt = "Choose the turn number to predict (1-" + std::to_string(MAX_TURNS) + "): ";
+		tReq.topic = "setup.prediction_turn";
+		tReq.prompt = "On which turn will " + ctx.players[factionPick]->getFactionName() + " win (1-" + std::to_string(MAX_TURNS) + ")?";
 		tReq.int_min = 1;
 		tReq.int_max = MAX_TURNS;
 		auto tResp = ctx.adapter->requestDecision(tReq);

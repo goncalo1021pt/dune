@@ -103,6 +103,8 @@ func note(ev: Dictionary, secret: bool) -> void:
 		spice.clear()
 		charity.clear()
 	elif str(ev.get("phase", "")) == "SETUP":
+		# Only while dealing: what comes next needs the board.
+		kind = "setup" if d.has("cards") or d.has("traitors") else ""
 		for s in seats:
 			if s.faction == str(ev.get("player_faction", "")):
 				for what in ["cards", "traitors"]:

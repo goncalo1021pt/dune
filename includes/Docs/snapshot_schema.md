@@ -259,6 +259,8 @@ instead of a generic prompt. The `kind` and answer shape don't change.
 
 | `topic` | `kind` | Asks |
 |---|---|---|
+| `setup.advisor` | select | Bene Gesserit with the advisors rule: the territory of their starting force |
+| `setup.prediction_faction` / `setup.prediction_turn` | select / int | the Bene Gesserit prediction |
 | `setup.traitor` | select | your traitor, from the leaders you drew |
 | `battle.choose` | select | which of your battles to fight first |
 | `battle.leader` | select | your leader; options are `"<name> (power:<n>)"`, or `"Cheap Hero (power:0)"`. Context `captured` (Harkonnen, only when there are any): the comma-separated names among them that are captured leaders |

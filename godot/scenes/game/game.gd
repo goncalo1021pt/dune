@@ -406,8 +406,9 @@ func _run_interactive() -> void:
 		elif ship_move.handles(req):
 			panel = ship_move
 			ship_move.on_board = map_view.can_pick()
-		# Questions in the side column leave the table on screen.
-		stage.visible = stage.visible and panel in [decision_panel, react]
+		# Questions in the side column leave the table on screen, except the
+		# setup's, which covers the board you may have to choose on.
+		stage.visible = stage.visible and panel in [decision_panel, react] and stage.kind != "setup"
 		if not panel in [decision_panel, bidding_view, react]:
 			bidding_view.visible = false
 		panel.show_decision(req)
