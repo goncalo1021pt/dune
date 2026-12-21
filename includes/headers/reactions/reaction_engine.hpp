@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 #include "reactions/reaction_window.hpp"
@@ -36,6 +37,12 @@ public:
 	// Returns true if a reaction card with this name can legally be played
 	// in the currently-open window. Unknown card names default to false.
 	bool isReactionLegalNow(const std::string& cardName) const;
+
+	// Hot-seat (#157): people share one screen, so asking only the holder of a
+	// card would show who holds it. With open reactions, every moment where a
+	// player could stop an action or move the storm asks the whole table first
+	// (topic "react.window"), the same way whether or not anyone holds a card.
+	void setOpenReactions(bool on) { openReactions_ = on; }
 
 	// ---- Window dispatchers ----
 
@@ -189,6 +196,14 @@ public:
 
 private:
 	ReactionWindow currentWindow_ = ReactionWindow::None;
+	bool openReactions_ = false;
+
+	// Offers `seats` a card play, in order, until one is made. `card` names
+	// what a seat could play ("" = nothing); `play` asks it (`asked`: that
+	// player already said they react) and makes the play. With open
+	// reactions the human seats are asked as a table first.
+	bool offer(PhaseContext& ctx, const std::vector<int>& seats, const std::string& action,
+		const std::function<std::string(int)>& card, const std::function<bool(int, bool)>& play);
 
 	// Powers a Karama stopped for a whole phase (karamaWholePhase).
 	struct PhaseBlock { int turn; int phase; int owner; std::string label; };

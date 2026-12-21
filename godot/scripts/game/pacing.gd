@@ -56,6 +56,9 @@ const OWN_ACTION := 0.6
 ## The "game/speed" setting: [value, label, how much faster than Normal].
 const SPEEDS := [["slow", "Relaxed", 0.65], ["normal", "Normal", 1.0], ["fast", "Fast", 2.0], ["instant", "Instant", INF]]
 
+## The "game/reaction_time" setting: [seconds, label]; 0 = wait for an answer.
+const REACTION_TIMES := [[3, "Short (3 s)"], [6, "Normal (6 s)"], [12, "Long (12 s)"], [0, "No limit"]]
+
 ## Seconds an event stays on screen at Normal speed. `you` is your faction in
 ## Play mode ("" otherwise).
 static func seconds(ev: Dictionary, you: String) -> float:

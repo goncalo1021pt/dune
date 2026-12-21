@@ -28,6 +28,9 @@
  * v2.3 (#152, api version "1.3"): paced sessions. create_config's "paced" and
  *   the return code DUNE_BEAT. Only paced sessions return it.
  *
+ * v2.4 (#157, api version "1.4"): create_config's "open_reactions", for
+ *   several people at one screen: chances to react ask the whole table.
+ *
  * String ownership: every char* returned via an out-pointer is heap-allocated
  * by the engine. Callers MUST free it with dune_free(). Strings returned by
  * value (const char* from dune_api_version etc.) are static and not freed.

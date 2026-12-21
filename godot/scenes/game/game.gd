@@ -78,6 +78,8 @@ var last_request: Dictionary = {}
 var fremen_setup: Control = null
 ## Shipping and moving on one screen (#154, built in _ready).
 var ship_move: Control = null
+## Chances to react with a card, with a countdown (#157, built in _ready).
+var react: Control = null
 @onready var _turn_label: Label = $Layout/Side/Box/Header/Turn
 @onready var _detail_label: Label = $Layout/Side/Box/Detail
 @onready var _status_label: Label = $Layout/Side/Box/Status
@@ -112,6 +114,10 @@ func _ready() -> void:
 	ship_move = load("res://scenes/game/ship_move_panel.gd").new()
 	ship_move.name = "ShipMove"
 	decision_panel.add_sibling(ship_move)
+	react = load("res://scenes/game/react_panel.gd").new()
+	react.name = "React"
+	react.held = func(): return pace.held
+	decision_panel.add_sibling(react)
 	_menu_button.pressed.connect(pause.open)
 	map_view.territory_clicked.connect(_on_board_territory)
 	map_view.sector_clicked.connect(_on_board_sector)
@@ -162,6 +168,9 @@ func _ready() -> void:
 		if config.get("preview_setup", false):
 			moment.clear()
 			stage.show_sample()
+		if config.get("preview_react", false):
+			react.show_sample()
+			return
 		if config.get("preview_ship", false):
 			ship_move.faction_names = ["Spacing Guild"]
 			ship_move.on_board = true
@@ -199,6 +208,8 @@ func is_running() -> bool:
 ## or a result to Continue from), the traitor choice, or the side panel's
 ## decision. null while the engine or the AI is busy.
 func asking() -> Control:
+	if react != null and react.is_asking():
+		return react
 	if battle_view.is_open() and battle_view.primary != null:
 		return battle_view
 	if traitor_pick.visible:
@@ -291,6 +302,8 @@ func session_config() -> Dictionary:
 		c["human_mask"] = 1 << int(config.faction)
 	elif str(config.mode) == "watch":
 		c["human_mask"] = 0
+	else:
+		c["open_reactions"] = true   # one screen: ask the table, not the holder (#157)
 	return c
 
 func _run_ai() -> void:
@@ -379,7 +392,10 @@ func _run_interactive() -> void:
 		_refresh_faction_panel()
 		_status_label.text = ("Battle!" if in_battle else "Your move") if str(config.mode) == "play" else "Decision"
 		var panel = decision_panel
-		if in_battle:
+		if react.handles(req):
+			panel = react
+			_status_label.text = "React?"
+		elif in_battle:
 			panel = battle_view
 		elif traitor_pick.handles(req):
 			panel = traitor_pick
@@ -391,8 +407,8 @@ func _run_interactive() -> void:
 			panel = ship_move
 			ship_move.on_board = map_view.can_pick()
 		# Questions in the side column leave the table on screen.
-		stage.visible = stage.visible and panel == decision_panel
-		if panel != decision_panel and panel != bidding_view:
+		stage.visible = stage.visible and panel in [decision_panel, react]
+		if not panel in [decision_panel, bidding_view, react]:
 			bidding_view.visible = false
 		panel.show_decision(req)
 		if panel == decision_panel:
@@ -406,6 +422,7 @@ func _run_interactive() -> void:
 		decision_panel.hide_decision()
 		fremen_setup.hide_decision()
 		ship_move.hide_decision()
+		react.hide_decision()
 		decisions_made += 1
 		rc = _session.submit_decision(JSON.stringify({"value": value, "correlation_id": req.get("correlation_id", 0)}))
 		await get_tree().process_frame   # also where pausing holds the loop
@@ -805,6 +822,7 @@ func _refresh_snapshot() -> void:
 	decision_panel.faction_names = names
 	battle_view.faction_names = names
 	ship_move.faction_names = names
+	react.faction_names = names
 	traitor_pick.faction_names = names
 	var turn := int(game.get("turn", 0))
 	_turn_label.text = "Turn %d · %s" % [turn, str(game.get("phase", "")).capitalize()] if turn > 0 else "Setup"
@@ -929,3 +947,4 @@ func _apply_skin() -> void:
 	traitor_pick.set_skin(skin)
 	bidding_view.set_skin(skin)
 	stage.skin = skin
+	react.skin = skin

@@ -111,6 +111,13 @@ func _build_gameplay() -> void:
 	_row(grid, "Game speed", speed, "game/speed",
 		"How long each action stays on screen. Instant runs straight to your next decision.")
 
+	var reaction := OptionButton.new()
+	for item in Pacing.REACTION_TIMES:
+		reaction.add_item(item[1])
+	reaction.item_selected.connect(func(i): Settings.set_value("game", "reaction_time", Pacing.REACTION_TIMES[i][0]))
+	_row(grid, "Reaction time", reaction, "game/reaction_time",
+		"How long you have to press React when a card of yours could be played.")
+
 	var highlights := OptionButton.new()
 	for item in HIGHLIGHT_SPEEDS:
 		highlights.add_item(item[1])
@@ -221,11 +228,11 @@ func _refresh() -> void:
 				(c as OptionButton).select(0 if v else 1)
 			"display/vsync", "ui/show_opponent_counts":
 				(c as CheckButton).button_pressed = v
-			"ui/board_highlights", "game/speed":
-				var choices: Array = Pacing.SPEEDS if path == "game/speed" else HIGHLIGHT_SPEEDS
+			"ui/board_highlights", "game/speed", "game/reaction_time":
+				var choices: Array = {"game/speed": Pacing.SPEEDS, "game/reaction_time": Pacing.REACTION_TIMES}.get(path, HIGHLIGHT_SPEEDS)
 				var i := 0
 				for k in choices.size():
-					if choices[k][0] == str(v):
+					if str(choices[k][0]) == str(v):
 						i = k
 				(c as OptionButton).select(i)
 			"ui/skin":
